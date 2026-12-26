@@ -310,3 +310,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 原產生器只讀 docstring，忽略常數上方的 `#:` 註解。這會把 `DEFAULT_EVENT_BUFFER_CAPACITY` 和許多診斷碼列成孤立數值，有的註解本身也高估了限制。新增靜態解析，只取緊鄰模組屬性的 `#:` 行，原有的屬性 docstring 優先。每個常數保留自己的錨點和搜尋入口，主目錄把它們收在同一節。逐一核對 17 份原始檔裡的解釋和數值，沒有改值。掃描 30 個實作模組的 298 筆成員（包括一筆跨模組重複匯出），沒有缺少說明的名稱。新增測試會檢查產生器涵蓋的名稱。
 
 `runtime/streaming.py` 的 `_LifecycleGuard._record` 把最後一格保留給統計。設定容量為一，連送三次相同違規，清單長度一直是一，統計依次為一、二、三。`DIAG_SUPERSEDE_NONCONTIGUOUS` 在模組中有定義，且 `supersede_noncontiguous_old_ids` 是 [ST §5](../content/specification/streaming-segments.md#st-5) 診斷碼。它是本模組唯一沒有列在 `__all__` 的 `DIAG_*`，故只在參考頁說明落差。是否也要公開該名稱，留給 API 維護者決定。
+
+## 取樣率與 WAV 輸出
+
+舊 `audio/resampling.py` 將 `"fallback"` 解釋為實際執行內建方法。直接傳入相同取樣率時，`resample_with_backend` 沒有重採樣，仍會回傳這個字串。另一項行為差異是輸出長度。以 48 kHz 的雙聲道四個音框轉成 16 kHz，SciPy 得到兩個音框，內建方法得到一個。這會影響分段處理後的長度，故加上對齊提醒。是否統一取整規則與新增「未轉換」標記，留待討論。
+
+實際比較 `audio/wav.py` 的兩種寫法。`save_wav` 保留兩個聲道、可寫出零音框檔案，`encode_array_to_wav_bytes` 會混成單聲道、拒絕空輸入，且在混音後計算取代的非有限樣本數。一幀中的兩個 NaN 計作一個。兩者都受先前記錄的半精度問題影響。網址、取樣率與時長限制另以 186 種輸入及宣告組合、6 次實際轉換核對。

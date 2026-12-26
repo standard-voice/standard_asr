@@ -1,13 +1,9 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The audio input pipeline: from any user input to engine-ready audio.
+"""Prepare a recording or PCM frames for an engine.
 
-Input types and probing, format negotiation against engine properties,
-decoding and conversion, resampling, WAV encoding, and the byte-pinned PCM
-wire codec.
-
-This is an internal grouping package: import public names from
-:mod:`standard_asr` (application surface) or :mod:`standard_asr.engine`
-(engine-author surface) instead of from here.
+Use ``standard_asr`` for application input types and ``standard_asr.engine`` for the payload an
+engine receives. The submodules in this package also expose the individual decoding, conversion
+and resampling functions.
 """

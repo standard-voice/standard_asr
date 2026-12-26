@@ -221,3 +221,7 @@
 | `docs/content/reference/negotiation.md` | 判斷輸入是否適用 | 類型相容容易被誤認為可以成功解碼 | 放入缺檔路徑與實際轉換兩個例子 | 兩段 Python 和 186 組矩陣通過 |
 | `src/standard_asr/audio/negotiation.py` | 選擇途徑和檢查網址 | 混用路徑可行性和實際存取權 | 交代各輸入的偏好順序及 DNS 檢查範圍 | 公開符號和網址測試 |
 | `src/standard_asr/audio/conversion.py` | 執行轉換 | 缺少診斷清單和直通限制 | 補上 PreparedAudio.diagnostics、取樣率與長度限制 | 執行六種轉換，核對聲道、取樣率及診斷 |
+| `docs/content/reference/waveforms.md` | 重採樣與 WAV 寫入 | 檔頭頻率容易誤解成改變取樣率 | 補雙聲道上傳與長度差異 | 實跑 Python、兩種後端及網站 |
+| `src/standard_asr/audio/__init__.py` | 音訊套件 | 匯入途徑不清 | 指向呼叫者及作者匯入 | 語法樹 |
+| `src/standard_asr/audio/resampling.py` | 長度、頻率與演算法 | 把相同頻率誤述為使用內建方法 | 補取整、同頻回傳字串、波形邊界及演算法 | 雙後端、個別長度測試與語法樹 |
+| `src/standard_asr/audio/wav.py` | 記憶體與檔案輸出 | 空輸入和混音後統計未說清楚 | 分開兩種編碼結果、錯誤和副作用 | 兩種聲道、異常樣本、空檔與語法樹 |

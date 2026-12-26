@@ -1,15 +1,11 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Utility helpers for encoding audio.
+"""Write a WAV recording from floating-point samples.
 
-Two helpers live here:
-
-* :func:`encode_array_to_wav_bytes` -- encode a waveform to an in-memory WAV
-  byte buffer in canonical form (16-bit PCM LE, **mono**), used by the audio
-  negotiation layer when an array must be delivered to a file/bytes-only engine.
-* :func:`save_wav` -- write a waveform to a WAV file on disk, preserving the
-  channel count.
+Use :func:`encode_array_to_wav_bytes` for a mono file in memory. Use :func:`save_wav` to write the
+original channels to disk. Both use the signed 16-bit conversion in :func:`to_int16_pcm`. Convert
+``float16`` samples to ``float32`` first to avoid overflow at full scale.
 """
 
 from __future__ import annotations
@@ -31,17 +27,15 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class WavEncodeResult:
-    """Result of encoding a waveform to canonical WAV bytes.
+    """Inspect the encoded file and any changes made to the samples.
 
     Args:
-        data: The encoded WAV byte payload.
-        sample_rate: Sample rate written, in Hz.
-        downmixed: Whether multi-channel input was downmixed to mono.
-        sanitized_non_finite: Number of non-finite samples (NaN/Inf) that were
-            sanitized to ``0``/``+-1`` during the float->int16 cast. ``0`` when
-            the input was already all-finite. Lets the conversion layer emit a
-            ``non_finite_audio`` diagnostic so the sanitize is visible to the
-            caller, matching the array-delivery path.
+        data: Complete mono WAV file, including the header.
+        sample_rate: Rate in Hz written to the file.
+        downmixed: Whether the encoder averaged multiple channels.
+        sanitized_non_finite: Number of mono samples that needed NaN or infinity replacement after
+            any channel mixing. Two bad input samples in one frame can contribute just one to this
+            count.
     """
 
     data: bytes
@@ -56,31 +50,25 @@ def encode_array_to_wav_bytes(
     *,
     max_file_size: int | None = None,
 ) -> WavEncodeResult:
-    """Encode a waveform to an in-memory canonical WAV byte buffer.
+    """Encode a waveform as a mono WAV file in memory.
 
-    The output is always WAV / 16-bit PCM LE / **mono** (the canonical encoded
-    form). Multi-channel input is downmixed by averaging channels. The encode
-    never touches disk. When ``max_file_size`` is given, the encoded size is
-    pre-checked and a clear local error is raised before returning if exceeded.
-
-    The waveform MUST be a floating-point array in roughly ``[-1, 1]`` (an
-    amplitude, not raw PCM codes): a non-floating dtype, an empty array, or a
-    non-positive ``sample_rate`` fail loudly here rather than producing a
-    corrupted or degenerate WAV that an engine would reject opaquely later.
+    For multichannel input the encoder averages each frame's channels before quantizing. A
+    one-column array counts as mono. No temporary file is created.
 
     Args:
-        audio: Float waveform. Mono is 1D; multi-channel is
-            ``(n_samples, n_channels)``.
-        sample_rate: Sample rate of the waveform in Hz. MUST be ``> 0``.
-        max_file_size: Optional maximum encoded size in bytes.
+        audio: Floating-point amplitudes with shape ``(frames,)`` or ``(frames, channels)``.
+            Prefer ``float32`` in ``[-1, 1]``.
+        sample_rate: Actual sample rate in Hz. This function does not resample.
+        max_file_size: Maximum bytes in the complete file, including the header. The check runs
+            after encoding. It cannot limit peak memory.
 
     Returns:
-        A :class:`WavEncodeResult` with the encoded bytes and conversion flags.
+        A :class:`WavEncodeResult` containing the file, rate, channel conversion flag and count of
+        replaced samples.
 
     Raises:
-        AudioProcessingError: If ``sample_rate`` is not positive, the audio is
-            not a floating-point dtype, the audio is empty, the audio is not
-            1D/2D, or the encoded size exceeds ``max_file_size``.
+        AudioProcessingError: If the rate is below one, the input has a non-floating dtype, is
+            empty or has the wrong number of dimensions, or the encoded file exceeds the limit.
     """
     if sample_rate <= 0:
         raise AudioProcessingError(f"sample_rate must be > 0, got {sample_rate}")
@@ -131,31 +119,23 @@ def save_wav(
     path: str | os.PathLike[str],
     sample_rate: int = 16000,
 ) -> None:
-    """Write a float waveform to a WAV file on disk as 16-bit PCM.
+    """Write a 16-bit PCM WAV file, replacing the file at the supplied path.
 
-    The disk-writing companion to :func:`encode_array_to_wav_bytes`. Unlike that
-    canonical encoder (which always downmixes to mono), this **preserves the
-    channel count**: mono input uses 1 channel; 2D input is interpreted as
-    ``(n_samples, n_channels)`` and written with that many channels.
-
-    The input is treated as a Standard ASR-normalized waveform (a floating
-    amplitude in roughly ``[-1.0, 1.0]``). Values are clipped to ``[-1, 1]`` and
-    mapped to signed 16-bit PCM. A non-floating dtype, an array that is not
-    1D/2D, or a non-positive ``sample_rate`` fail loudly rather than writing a
-    corrupted or degenerate file.
+    The writer preserves the number of channels. It clips samples outside ``[-1, 1]`` and replaces
+    non-finite values without returning a count. An empty one-dimensional array writes a file with
+    zero frames.
 
     Args:
-        audio: Waveform array to save. Mono can be 1D; multi-channel is
-            ``(n_samples, n_channels)``.
-        path: Destination path for the ``.wav`` file. Accepts ``str`` or any
-            ``os.PathLike`` (for example, :class:`pathlib.Path`).
-        sample_rate: Sample rate to write (Hz). MUST be ``> 0``. Defaults to
-            ``16000``.
+        audio: Floating-point amplitudes, preferably ``float32``. Use shape ``(frames,)`` for mono
+            or ``(frames, channels)`` with at least one channel.
+        path: Destination in an existing directory.
+        sample_rate: Actual sample rate in Hz. This value goes into the header without resampling.
 
     Raises:
-        AudioProcessingError: If ``sample_rate`` is not positive, the audio is
-            not a floating-point dtype, or the audio is not 1D/2D.
-        OSError: If writing to ``path`` fails (permissions, disk, etc.).
+        AudioProcessingError: If the rate is below one, the samples have a non-floating dtype or
+            the input has neither one nor two dimensions.
+        ValueError: If the input has a channel dimension of length zero.
+        OSError: If the file cannot be opened or written.
     """
     if sample_rate <= 0:
         raise AudioProcessingError(f"sample_rate must be > 0, got {sample_rate}")

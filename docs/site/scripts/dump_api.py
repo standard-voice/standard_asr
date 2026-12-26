@@ -37,6 +37,8 @@ MODULE_PAGES = [
     "standard_asr.audio.input",
     "standard_asr.audio.loader",
     "standard_asr.audio.negotiation",
+    "standard_asr.audio.resampling",
+    "standard_asr.audio.wav",
     "standard_asr.audio.wire",
     "standard_asr.compliance",
     "standard_asr.contract.capabilities",

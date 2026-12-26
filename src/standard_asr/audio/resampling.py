@@ -1,22 +1,15 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Anti-aliasing sample-rate conversion.
+"""Change the sample rate of a waveform along its first axis.
 
-The standard never hard-fails on a sample-rate mismatch: it always has a
-numpy-only, anti-aliasing fallback resampler. The fallback is a clean-room
-Fourier-domain resampler (no vendored SoX/soxr), which is inherently
-band-limited and so anti-aliasing --
-never naive linear interpolation or decimation. When the optional ``[audio]``
-extra provides a higher-quality resampler, engines/the loader may use it on the
-hot path instead; the fallback exists so a missing extra is never fatal.
+Use :func:`resample_with_backend` when the caller needs to know which implementation ran. Use
+:func:`resample` for the built-in Fourier method. The input should contain finite floating-point
+amplitudes. Neither function normalizes the volume or clips the result.
 
-Algorithm note: :func:`_resample_fourier` re-derives the standard band-limited
-Fourier-resampling algorithm (the same approach ``scipy.signal.resample`` uses).
-The algorithm is not copyrightable; this is an independent implementation and no
-SoX/soxr/libsamplerate code is vendored. It matches
-``scipy.signal.resample`` to floating-point precision for both even- and
-odd-length transforms.
+The built-in method treats the recording as periodic. A discontinuity between its endpoints can
+affect samples near the edges. For a continuous stream, avoid resampling each chunk as a separate
+recording.
 """
 
 from __future__ import annotations
@@ -35,24 +28,23 @@ ResampleBackend = Literal["scipy", "fallback"]
 def resample_with_backend(
     audio: NDArray[np.floating], orig_sr: int, target_sample_rate: int
 ) -> tuple[NDArray[np.float32], ResampleBackend]:
-    """Resample, preferring scipy's polyphase resampler when ``[audio]`` is present.
+    """Resample with SciPy when available and report the implementation used.
 
-    The high-quality path (``scipy.signal.resample_poly``) is used when scipy is
-    importable; otherwise the built-in numpy anti-aliasing Fourier fallback is
-    used. The chosen backend is returned so callers can emit a truthful
-    ``resampled_with`` diagnostic (only label it ``fallback`` when the fallback
-    actually ran).
+    The function tries to import ``scipy.signal.resample_poly``. If the import fails, it uses
+    :func:`resample`. An error while running SciPy propagates to the caller.
 
     Args:
-        audio: Float waveform array (1D or 2D along axis 0).
+        audio: Nonempty waveform with shape ``(frames,)`` or ``(frames, channels)``.
         orig_sr: Original sample rate in Hz.
-        target_sample_rate: Target sample rate in Hz.
+        target_sample_rate: Requested sample rate in Hz.
 
     Returns:
-        A ``(resampled_float32, backend)`` pair.
+        A ``float32`` waveform and the backend name. SciPy rounds a fractional output length up.
+        The built-in method rounds to the nearest frame. Equal rates skip resampling and
+        report ``"fallback"`` even with SciPy installed.
 
     Raises:
-        ValueError: If a sample rate is non-positive or the input is empty.
+        ValueError: If either rate is zero or negative or the input is empty.
     """
     if orig_sr <= 0 or target_sample_rate <= 0:
         raise ValueError("Sample rates must be positive.")
@@ -85,21 +77,21 @@ def resample_with_backend(
 def resample(
     audio: NDArray[np.floating], orig_sr: int, target_sample_rate: int
 ) -> NDArray[np.float32]:
-    """Resample a waveform between sample rates (anti-aliasing, FFT-based).
-
-    Works on mono (1D) or multi-channel (2D ``(n_samples, n_channels)``) input
-    along the sample axis. Identity when the rates match.
+    """Change a waveform's sample rate with the built-in Fourier method.
 
     Args:
-        audio: Float waveform array.
+        audio: Nonempty floating-point samples, with one column per channel for multichannel
+            input.
         orig_sr: Original sample rate in Hz.
-        target_sample_rate: Target sample rate in Hz.
+        target_sample_rate: Requested sample rate in Hz.
 
     Returns:
-        The resampled waveform as ``float32``.
+        A ``float32`` waveform with the original channel count. The length is ``round(len(audio) *
+        target_sample_rate / orig_sr)``, with a minimum of one frame. Equal rates only convert the
+        dtype.
 
     Raises:
-        ValueError: If a sample rate is non-positive or the input is empty.
+        ValueError: If either rate is zero or negative or the input is empty.
     """
     if orig_sr <= 0 or target_sample_rate <= 0:
         raise ValueError("Sample rates must be positive.")
@@ -118,27 +110,23 @@ def resample(
 
 
 def _resample_fourier(x: NDArray[np.float64], num: int) -> NDArray[np.float64]:
-    """Resample ``x`` to ``num`` samples along axis 0 via the Fourier method.
+    """Change the number of frames along axis zero by resizing the Fourier spectrum.
 
-    Re-derivation of the standard band-limited Fourier resampling algorithm
-    (as used by ``scipy.signal.resample``): take the forward FFT, copy the
-    ``N = min(num, n_in)`` lowest-magnitude frequency bins into an output
-    spectrum of length ``num`` (zero-padding for upsampling, truncating for
-    downsampling), and -- crucially -- split the Nyquist bin **only when ``N`` is
-    even** so the real-valued symmetry is preserved. Inverting then rescaling by
-    ``num / n_in`` yields the resampled signal. Band-limiting in the frequency
-    domain provides the anti-aliasing guarantee.
+    This independent NumPy implementation keeps the lowest frequencies, pads the spectrum when
+    increasing the rate and removes high frequencies when reducing it. It uses no code from SoX,
+    ``soxr`` or ``libsamplerate``.
 
-    For odd ``N`` there is no single Nyquist bin to split: the highest retained
-    positive frequency and its conjugate are copied unchanged. Splitting in that
-    case (the previous bug) introduced aliasing/energy errors of order 1e-1.
+    For an even number of retained bins, the single Nyquist bin needs special handling. Merge the
+    pair when reducing the rate and split the bin when increasing it. For an odd count the
+    outermost pair already represents two distinct frequencies. Splitting it would change the
+    signal's energy.
 
     Args:
-        x: Input array (1D or 2D), real-valued.
-        num: Desired number of output samples along axis 0.
+        x: Real samples, optionally with a channel axis.
+        num: Number of output frames.
 
     Returns:
-        The resampled real array.
+        The real part of the inverse transform, scaled to preserve amplitude.
     """
     n_in = x.shape[0]
     spectrum = np.fft.fft(x, axis=0)
@@ -147,10 +135,8 @@ def _resample_fourier(x: NDArray[np.float64], num: int) -> NDArray[np.float64]:
     new_spectrum = np.zeros(out_shape, dtype=complex)
 
     n = min(num, n_in)
-    # Number of positive-frequency bins to copy, INCLUDING DC, EXCLUDING the
-    # Nyquist bin. For even n this is n // 2; for odd n it is (n + 1) // 2 - 1,
-    # that is, (n - 1) // 2, but copying through index n // 2 (inclusive) is correct
-    # for both parities because of how the negative side is mirrored below.
+    # Include DC and the positive frequencies below the Nyquist bin.
+    # When n is odd, index n // 2 still belongs to the positive side.
     half = (n + 1) // 2
 
     # Low (positive) frequencies including DC: indices [0, half).
