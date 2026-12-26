@@ -13,7 +13,7 @@
 | `.vale/styles/README.md` | 維護 Vale | 未區分規則來源與工具下載 | 保留授權、版本與更新流程 | 待核 |
 | `AGENTS.md` | 協作規範 | 過度承諾互換 | 對齊 mission，保留權威層級與檢查 | 待核 |
 | `CHANGELOG.md` | 發行變更 | 歷史記錄容易被當成現行手冊 | 保留版本、日期與事件 | 待核 |
-| `CLAUDE.md` | 工具轉介 | 只有一行轉介 | 核對目標 | 待核 |
+| `CLAUDE.md` | 工具轉介 | 只有一行轉介 | 保留 @AGENTS.md 單行指引 | 已核對 |
 | `CONTRIBUTING.md` | 提交、依賴與 CI | Node 版本錯誤，CI 清單漏項 | 分開必要步驟與政策 | 待核 |
 | `README.md` | 選擇與試用 | 重複推銷，前提不清 | 安裝、首次呼叫與閱讀路徑 | 待核 |
 | `RELEASING.md` | 發行與復原 | 設計和操作前提交錯 | 依流程重排，核對不可逆操作 | 待核 |
@@ -56,7 +56,7 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/cli.md` | 命令與退出狀態 | 長段落中藏有例外 | 按命令整理，另給操作流程 | 待核 |
 | `docs/content/specification/download-policy.md` | 下載與路徑 | 網路與預熱混淆 | 區分檢查、預熱和本機操作 | 待核 |
-| `docs/content/specification/protocol.md` | 協議義務 | 九章共用一頁，編號重複 | 保留簡體中文，拆章加規則錨點 | 待核 |
+| `docs/content/specification/protocol.md` | 協議義務 | 九章共用一頁，編號重複 | 同址保留規則索引，章節逐一對應下表 | 拆分比對完成，分章校訂見下表 |
 | `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 分開 HTTP、串流及範例 | 待核 |
 
 ## 設計起點與審查
@@ -131,4 +131,21 @@
 | `docs/internal/work_doc/sample.py` | 原型程式 | 舊匯入與 options | 標明年代，另給可執行範例 | 待核 |
 | `docs/site/app/(home)/page.tsx` | 首頁 | 範例不完整 | 改用能執行的呼叫 | 待核 |
 | `docs/site/components/streaming-timeline.tsx` | 互動字幕 | 空格、終態及顯示順序 | 以事件重播比對 | 待核 |
-| `docs/content/meta.json` | 全站導覽 | 手冊與規格混讀 | 依工作分組 | 待核 |
+| `docs/content/meta.json` | 全站導覽 | 手冊與規格混讀 | 首頁與教學優先。指南、作者、API 和規格各有自己的 meta.json | 已建置，待操作 |
+
+## 原 protocol.md 的章節去向（基準行號）
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/content/specification/audio-input.md` | 音频输入与采样率 | 原第 17–205 行 | 输入类型、转换顺序、远程地址的安全检查和重采样责任。 | 已拆頁，待核 |
+| `docs/content/specification/language-selection.md` | 语言选择 | 原第 209–298 行 | 指定语言、自动检测和候选语言列表的解析顺序。 | 已拆頁，待核 |
+| `docs/content/specification/capabilities.md` | 能力系统 | 原第 302–487 行 | 能力树、节点用途、查询方法和实例可收窄的范围。 | 已拆頁，待核 |
+| `docs/content/specification/runtime-parameters.md` | 请求参数 | 原第 491–672 行 | 标准选项和引擎专用参数的校验、降级与失败方式。 | 已拆頁，待核 |
+| `docs/content/specification/transcription-result.md` | 转写结果 | 原第 676–811 行 | 文本、分段、词、时间戳、声道、说话人和字幕的关系。 | 已拆頁，待核 |
+| `docs/content/specification/dependencies.md` | 依赖与兼容性 | 原第 815–856 行 | 核心依赖、插件冲突及 doctor 的诊断范围。 | 已拆頁，待核 |
+| `docs/content/specification/init-config.md` | 引擎配置 | 原第 860–910 行 | 模型身份、配置来源、凭据保护、延迟加载和预热。 | 已拆頁，待核 |
+| `docs/content/specification/artifact-lifecycle.md` | 推理工件与协议版本 | 原第 914–989 行 | 协议版本兼容性、工件状态、获取、刷新、进度和失败优先级。 | 已拆頁，待核 |
+| `docs/content/specification/streaming.md` | 流式接口与能力 | 原第 993–1114、1479–1587 行 | 流式输入和输出、会话入口、能力声明及示例。 | 已拆頁，待核 |
+| `docs/content/specification/streaming-events.md` | 事件与稳定文本 | 原第 1117–1284 行 | 事件字段、稳定文本的边界、心跳及音频时间。 | 已拆頁，待核 |
+| `docs/content/specification/streaming-segments.md` | 分段与替换 | 原第 1287–1370 行 | 分段状态、替换顺序、终态及关闭后的限制。 | 已拆頁，待核 |
+| `docs/content/specification/streaming-sessions.md` | 会话与错误处理 | 原第 1373–1476 行 | 发送与结束、超时、错误、重连、背压和同步接口。 | 已拆頁，待核 |

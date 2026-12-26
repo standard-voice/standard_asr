@@ -12,8 +12,16 @@ export async function GET(_req: Request, { params }: RouteContext<'/og/docs/[...
   const page = source.getPage(slug.slice(0, -1));
   if (!page) notFound();
 
+  // next/og otherwise downloads a font at build time for every CJK
+  // character. Use the chapter path on the card. The page and its
+  // Open Graph metadata retain the Chinese title and description.
+  const card =
+    page.data.lang === 'zh-Hans'
+      ? { title: 'Standard ASR protocol', description: page.slugs.join(' / ') }
+      : { title: page.data.title, description: page.data.description };
+
   return new ImageResponse(
-    <DefaultImage title={page.data.title} description={page.data.description} site={appName} />,
+    <DefaultImage {...card} site={appName} primaryColor="#3261ca" primaryTextColor="#aac6ff" />,
     {
       width: 1200,
       height: 630,

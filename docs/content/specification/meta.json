@@ -6,6 +6,20 @@
     "cli",
     "server-api",
     "download-policy",
+    "---Engine protocol · 中文---",
+    "init-config",
+    "capabilities",
+    "audio-input",
+    "language-selection",
+    "runtime-parameters",
+    "transcription-result",
+    "artifact-lifecycle",
+    "dependencies",
+    "---Streaming · 中文---",
+    "streaming",
+    "streaming-events",
+    "streaming-segments",
+    "streaming-sessions",
     "..."
   ]
 }

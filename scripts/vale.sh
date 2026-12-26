@@ -76,7 +76,24 @@ TARGETS=(README.md CONTRIBUTING.md AGENTS.md STYLE.md TERMINOLOGY.md RELEASING.m
 # stops matching what they say fails the selfcheck instead of silently
 # shrinking the corpus.
 EXEMPT_DIRS=(docs/internal docs/site work)
-EXEMPT_FILES=(docs/content/specification/protocol.md CHANGELOG.md)
+# Only the Chinese protocol chapters are outside the English standard.
+# Keep English specifications in the same directory under the gate.
+EXEMPT_FILES=(
+    docs/content/specification/protocol.md
+    docs/content/specification/audio-input.md
+    docs/content/specification/language-selection.md
+    docs/content/specification/capabilities.md
+    docs/content/specification/runtime-parameters.md
+    docs/content/specification/transcription-result.md
+    docs/content/specification/dependencies.md
+    docs/content/specification/init-config.md
+    docs/content/specification/artifact-lifecycle.md
+    docs/content/specification/streaming.md
+    docs/content/specification/streaming-events.md
+    docs/content/specification/streaming-segments.md
+    docs/content/specification/streaming-sessions.md
+    CHANGELOG.md
+)
 
 compose_exempt() {
     local parts=() entry
