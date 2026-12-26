@@ -23,7 +23,7 @@ With Git on your path, you can install the current development version of the co
 python -m pip install "standard-asr @ git+https://github.com/standard-voice/standard_asr.git@main"
 ```
 
-For a published release, use `python -m pip install standard-asr`. Check which commands that version provides with `standard-asr --help`. For example, release `0.1.1` lacks the `status` and `pull` commands used in the quickstart.
+For a published release, use `python -m pip install standard-asr`. Check which commands that version provides with `standard-asr --help`. Release `0.1.1` lacks the `status` and `pull` commands used in the quickstart. If your application already uses that release, [check what changes on upgrade](./upgrade.md).
 
 Either installation gives you a snapshot. To edit the source and run the tests, follow [Contributing](https://github.com/standard-voice/standard_asr/blob/main/CONTRIBUTING.md).
 

@@ -576,3 +576,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 發版前能中止的時機
 
 舊 `RELEASING.md:7–19,163–194` 讓人以為每次都有人工核准、重跑必定能續作。`.github/workflows/release.yml:332,479–512` 僅引用環境，且 `main` 已換版就不再補開 PR。按 `feat_plan/release-pipeline-redesign.md` §2.4 與 §6 分開保護設定與工作流。補充 `scripts/release_index.py:310` 只查有無證明包、AR.1 的完整凍結條件與站外設定前提。未改發行政策。81 個發版測試通過。在暫存副本模擬 `0.2.0rc1` 後再加一筆提交，正確選回前一筆。以 uv 0.11.21 在兩個獨立副本依工作流擷取同一段筆記並建置，wheel、sdist 分別得到相同 SHA-256，安裝、匯入與 CLI 正常。另實跑 PyPI `0.1.1` 的手動檢查。未觸發 Actions、查改外部保護設定或發佈。
+
+## 已發行版和開發版能否共用客戶端
+
+原 `CHANGELOG.md:38–44` 的改名敘述從開發中途算起。實裝 `standard-asr==0.1.1` 後匯出 42 個應用與 52 個引擎名稱，所有舊應用名仍在，引擎有 13 個舊名已不在。舊版 `ModelInfo` 位於 `standard_asr.server:223`，開發途中才有 `toolchain.server`。`main` 在 `plugins/discovery.py:388`。新設 `upgrade.md` 從已裝版本出發。兩版 `_scrub_event_for_client` 對同一語句的 `partial` 與 `final` 分別傳 `stable_until=3/null` 和 `stable_text="go "/"go back"`。新版拒收舊鍵，兩版路徑卻都是 `/v1`。比對 `list --strict`、`--strict-discovery`、`--json`、`status`、`pull`、時間欄位、配置鍵及公開匯出。新增範例測試。建議第一次凍結前討論如何讓獨立部署的客戶端辨識這個代差，未擅改路徑或相容語義。

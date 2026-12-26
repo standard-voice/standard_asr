@@ -7,7 +7,7 @@ description: Choose model keys, register a class or factory, test the wheel in a
 
 An installed plugin tells Python which presets it supplies through the `standard_asr.models` entry point group. Register one entry per preset. Applications can then [list and choose models](../app-developers/discover-and-use.md) without importing your package by name.
 
-For a complete project, start with [your first engine plugin](./adapt-an-asr-system.md). To check an installed one, go to [compliance testing](./compliance.md).
+For a complete project, start with [your first engine plugin](./adapt-an-asr-system.md). To check an installed one, go to [compliance testing](./compliance.md). To update an existing engine, check the [changes since 0.1.1](../upgrade.md#plugin).
 
 ## Choose the model key {#naming-rules}
 

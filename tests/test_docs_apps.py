@@ -449,6 +449,16 @@ def test_subtitles_keep_the_text_and_label_only_webvtt(
     assert "<v A>Ready?" in vtt and "<v B>Yes." in vtt
 
 
+def test_upgrade_example_uses_stable_text_on_both_events(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    (example,) = _examples("upgrade.md")
+    exec(compile(example, "upgrade.md", "exec", dont_inherit=True), {})
+    output = capsys.readouterr().out.strip()
+    assert output == "'go ' 'go back'"
+    assert f"`{output}`" in (_PAGES / "upgrade.md").read_text(encoding="utf-8")
+
+
 def test_troubleshooting_covers_library_errors(
     recording: None, capsys: pytest.CaptureFixture[str]
 ) -> None:

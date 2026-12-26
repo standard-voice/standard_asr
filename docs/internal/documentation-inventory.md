@@ -299,3 +299,4 @@
 | `docs/content/app-developers/settings.md` | 應用開發者處理未知外掛 | 只取得設定結構，沒有表單或保護憑證的流程 | 終端機依欄位產生提示，區分未填、無效與缺必要設定 | 真實終端機、兩個外掛、必填憑證、JSON、無法隱藏輸入等分支 |
 | `docs/content/tools/javascript.md` | 非 Python 整合者上傳與接收字幕 | 原客戶端仰賴 Python 的歸約器 | 兩支完整 Node.js 程式、一次失敗示範 | 新環境兩預設。真實 HTTP、WebSocket、關閉與錯誤。另重播九步字幕及中斷 |
 | `docs/site/scripts/client.test.mjs` | 維護者重跑跨語言範例 | 標準庫不執行 JavaScript | 在既有文件 CI 檢查兩支程式及替換事件 | Node 24 三項通過 |
+| `docs/content/upgrade.md` | 既有應用、WebSocket 客戶端與外掛移植 | 同為 /v1 卻用不同的穩定文字欄位 | 從兩套環境檢查，對照公開名稱與序列化範例 | 實裝 PyPI 0.1.1 與開發版，實跑 CLI 與兩版事件輸出，20 項應用測試 |

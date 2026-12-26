@@ -7,6 +7,8 @@ description: Send a WAV recording in chunks, read updates while sending, and dis
 
 Use one connection per recording. Send the audio format as JSON text, the samples as binary messages, then `end` as text. Read replies while sending. The server can wait for audio before it sends its first reply.
 
+If your server runs `standard-asr==0.1.1`, check [the event format change](../upgrade.md#events) before using this client. Both versions use `/v1`.
+
 This client uses Python 3.11 or later, the `websockets` library from the `server` extra, and Standard ASR's helpers for handling caption updates. To build a client without Python, [try the Node.js example](./javascript.md).
 
 [Start the local server](./http.md#start) in one terminal. In another, activate the same environment. Only the server loads the engine.
