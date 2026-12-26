@@ -184,3 +184,74 @@ def test_guide_minimal_engine_pins_its_protocol_version() -> None:
 
     assert "CURRENT_PROTOCOL_VERSION" not in source
     assert 'protocol_version: str = "0.2.0"' in source
+
+
+def _append_example(namespace: dict[str, Any], name: str, heading: str) -> None:
+    guide = _GUIDE.with_name(f"{name}.md")
+    source = _python_block_under_heading(guide.read_text(encoding="utf-8"), heading)
+    exec(compile(source, str(guide), "exec", dont_inherit=True), namespace)
+
+
+def test_guide_local_decoder(
+    minimal_engine_namespace: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from standard_asr import (
+        AudioProcessingError,
+        RuntimeParams,
+        TranscriptionError,
+        UnsupportedFeatureError,
+    )
+    from standard_asr.audio.wire import pcm16_encode
+
+    # The external decoder is optional. Check the bytes and call order at
+    # its boundary. A new decoder must start clean on the next recording.
+    received: list[bytes] = []
+    failure = RuntimeError("decoder failed")
+
+    class Decoder:
+        def start_utt(self) -> None:
+            self.started = True
+
+        def process_raw(self, data: bytes, *, full_utt: bool) -> None:
+            assert self.started and full_utt
+            received.append(data)
+
+        def end_utt(self) -> None:
+            self.started = False
+
+        def hyp(self) -> types.SimpleNamespace | None:
+            assert not self.started
+            if len(received) == 1:
+                return types.SimpleNamespace(hypstr="forward")
+            if len(received) == 2:
+                return None
+            raise failure
+
+    module = types.ModuleType("pocketsphinx")
+    monkeypatch.setattr(module, "Decoder", Decoder, raising=False)
+    monkeypatch.setitem(sys.modules, "pocketsphinx", module)
+    _append_example(minimal_engine_namespace, "batch", "## Try a local recognizer")
+    engine = minimal_engine_namespace["English"]()
+    assert engine.properties.model_name == "english"
+    samples = np.linspace(-1.0, 1.0, 16000, dtype=np.float32)
+    with pytest.raises(AudioProcessingError, match="mono"):
+        engine.transcribe((np.zeros((8000, 2), dtype=np.float32), 16000))
+    with pytest.raises(UnsupportedFeatureError):
+        engine.transcribe((samples, 16000), RuntimeParams(language="auto"))
+    assert not received
+    result = engine.transcribe((samples, 16000))
+    assert result.text == "forward"
+    assert result.duration == 1
+    assert received == [pcm16_encode(samples)]
+    assert engine.transcribe((samples, 16000)).text == ""
+    with pytest.raises(TranscriptionError) as info:
+        engine.transcribe((samples, 16000))
+    assert info.value.__cause__ is failure
+
+
+def test_guide_result_metadata() -> None:
+    namespace: dict[str, Any] = {}
+    _append_example(namespace, "batch", "## Add data an application can read")
+    assert namespace["result"].model_dump(mode="json")["extra"] == {
+        "alternatives": ["turn left", "turn right"]
+    }

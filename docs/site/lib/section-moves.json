@@ -150,5 +150,10 @@
     "synchronous-bridge": "/docs/app-developers/session-control/#synchronous-bridge",
     "deadlines": "/docs/app-developers/session-control/#deadlines",
     "diagnostics-mid-stream": "/docs/app-developers/session-control/#diagnostics-mid-stream"
+  },
+  "/docs/engine-authors/adapt-an-asr-system": {
+    "audio-you-receive": "/docs/engine-authors/batch/#audio-you-receive",
+    "segment-text-and-whitespace": "/docs/engine-authors/batch/#segment-text-and-whitespace",
+    "wire-visible-values-extra-diagnostics": "/docs/engine-authors/batch/#wire-visible-values-extra-diagnostics"
   }
 }

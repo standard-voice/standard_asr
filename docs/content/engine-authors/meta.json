@@ -3,6 +3,7 @@
   "defaultOpen": false,
   "pages": [
     "adapt-an-asr-system",
+    "batch",
     "plugin-entry-points",
     "..."
   ]
