@@ -1,0 +1,134 @@
+# 文件清單與舊頁對照
+
+基準為 `4a70a91` 的 75 份 Markdown。位置相對於儲存庫根目錄。未註明移動的檔案維持原路徑。拆頁時列出接手的頁面。原文可用 `git show "4a70a91:路徑"` 查閱。
+
+「待核」表示已盤點，仍要對照來源或執行驗證。「史料」表示已確認年代、用途及替代文件，未以今日的產品行為改寫當時的觀察。判斷依據和驗證範圍見[審查紀錄](./documentation-review.md)。
+
+## 專案協作與發行
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `.github/copilot-instructions.md` | 協作工具入口 | 重述規範 | 只留專案規範與術語的路標 | 待核 |
+| `.github/pull_request_template.md` | 送審證據 | 舊命令 pre-commit，缺文件檢查 | 改用實際檢查流程 | 待核 |
+| `.vale/styles/README.md` | 維護 Vale | 未區分規則來源與工具下載 | 保留授權、版本與更新流程 | 待核 |
+| `AGENTS.md` | 協作規範 | 過度承諾互換 | 對齊 mission，保留權威層級與檢查 | 待核 |
+| `CHANGELOG.md` | 發行變更 | 歷史記錄容易被當成現行手冊 | 保留版本、日期與事件 | 待核 |
+| `CLAUDE.md` | 工具轉介 | 只有一行轉介 | 核對目標 | 待核 |
+| `CONTRIBUTING.md` | 提交、依賴與 CI | Node 版本錯誤，CI 清單漏項 | 分開必要步驟與政策 | 待核 |
+| `README.md` | 選擇與試用 | 重複推銷，前提不清 | 安裝、首次呼叫與閱讀路徑 | 待核 |
+| `RELEASING.md` | 發行與復原 | 設計和操作前提交錯 | 依流程重排，核對不可逆操作 | 待核 |
+| `STYLE.md` | 英文寫作標準 | 規則與工具範圍交錯 | 精簡查找路徑，保留檢查表 | 待核 |
+| `TERMINOLOGY.md` | 術語及詞彙來源 | 過寬表格 | 分組釋義，保留用字限制 | 待核 |
+| `docs/compatibility-advisories.md` | 版本限制 | 政策與舊案例並列 | 區分例外和已解除的限制 | 待核 |
+
+## 使用指南與專案方向
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/content/app-developers/discover-and-use.md` | 選用與切換模型 | 音訊、參數、輸出擠在一起 | 保留發現和能力查詢，另寫請求與結果 | 待核 |
+| `docs/content/app-developers/errors.md` | 定位失敗 | 先列類別，缺少症狀 | 按階段導向處置及完整例外參考 | 待核 |
+| `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 先跑範例，另述事件與工作階段 | 待核 |
+| `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 可安裝的最小專案，另述實作與串流 | 待核 |
+| `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 聚焦識別、工廠與封裝，獨立驗證指南 | 待核 |
+| `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 待核 |
+| `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按任務分流 | 待核 |
+| `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版與相依衝突 | 待核 |
+| `docs/content/mission.md` | 取捨原則 | 目標寫成保證 | 以實例說明各角色責任 | 待核 |
+| `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 單一流程，補輸入和失敗分支 | 待核 |
+
+## Python 參考
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/content/reference/artifacts.md` | 推理工件 | 三種讀者混雜 | 分開操作、宣告與參考 | 待核 |
+| `docs/content/reference/capabilities.md` | 能力型別 | 缺少查詢選擇 | 補實例查詢和角色 | 待核 |
+| `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 按檢查時機列輸入 | 待核 |
+| `docs/content/reference/engine.md` | 作者匯入 | 常數淹沒基底類別 | 依實作工作導向方法 | 待核 |
+| `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 連結處置與結構化欄位 | 待核 |
+| `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
+| `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 連結輸出指南 | 待核 |
+| `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 送入、讀取、結束 | 待核 |
+| `docs/content/reference/wire.md` | PCM 編解碼 | 只提一種編碼 | 核對格式及單位 | 待核 |
+
+## 正式規格
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/content/specification/cli.md` | 命令與退出狀態 | 長段落中藏有例外 | 按命令整理，另給操作流程 | 待核 |
+| `docs/content/specification/download-policy.md` | 下載與路徑 | 網路與預熱混淆 | 區分檢查、預熱和本機操作 | 待核 |
+| `docs/content/specification/protocol.md` | 協議義務 | 九章共用一頁，編號重複 | 保留簡體中文，拆章加規則錨點 | 待核 |
+| `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 分開 HTTP、串流及範例 | 待核 |
+
+## 設計起點與審查
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/internal/design-notes/1 language code 设计.md` | 語言代碼設計 | 早期方案 | 對照現行語言規則 | 待核 |
+| `docs/internal/design-notes/2 runtime_params 设计.md` | 執行期參數 | 早期降級方案 | 對照參數規範 | 待核 |
+| `docs/internal/design-notes/3 feature flag 设计.md` | 功能旗標 | 已演變為能力樹 | 保留當時問題 | 待核 |
+| `docs/internal/design-notes/4 capabilities 调查.md` | 能力調查占位 | 原檔空白 | 標明無正文，不補寫歷史 | 待核 |
+| `docs/internal/design-notes/5 差距分析 2026-06-05.md` | 2026-06-05 差距分析 | 缺口有時效 | 保留方法、編號與日期 | 待核 |
+| `docs/internal/design-notes/6 核心设计决策 2026-06-06.md` | 2026-06-06 核心決策 | 後有修訂 | 串起同期審查 | 待核 |
+| `docs/internal/design-notes/7 设计审查综合 2026-06-06.md` | 2026-06-06 設計審查 | 多個提案有時序 | 對照後續清單 | 待核 |
+| `docs/internal/design-notes/8 验证综合与修订清单 2026-06-06.md` | 2026-06-06 驗證 | 結論仍待當時修訂 | 保留驗證軸 | 待核 |
+| `docs/internal/design-notes/9 审查清单 2026-06-06.md` | 2026-06-06 清單 | 舊路徑與未來工作 | 標明用途 | 待核 |
+
+## 功能設計
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/internal/feat_plan/capability-kinds.md` | 能力節點 | 名稱隨實作調整 | 對照 role、shape | 待核 |
+| `docs/internal/feat_plan/diarization-decisions.md` | 說話人決策 | 仍有 stable_until | 註明後續語義 | 待核 |
+| `docs/internal/feat_plan/diarization.md` | 說話人調查 | 證據與計畫並存 | 另指實際欄位 | 待核 |
+| `docs/internal/feat_plan/engine-metadata-surface.md` | 引擎中繼資料 | 與能力規則交錯 | 核對第四份宣告及端點 | 待核 |
+| `docs/internal/feat_plan/lazy-load.md` | 延遲載入 | 錯誤名稱已演變 | 連到下載政策 | 待核 |
+| `docs/internal/feat_plan/model-management.md` | 推理工件決策 | 推導不適合作為手冊 | 指向生命週期 | 待核 |
+| `docs/internal/feat_plan/release-pipeline-redesign.md` | 發行管線 | 事後分析與作業混讀 | 保留日期，連到執行手冊 | 待核 |
+| `docs/internal/feat_plan/streaming-cadence-and-tuning.md` | 串流頻率與調校 | 規劃與宣告有別 | 標示範圍和現行規則 | 待核 |
+
+## 原型
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/internal/legacy/README.md` | 原型索引 | 漏作者頁，稱網路協議待定 | 補足替代頁 | 待核 |
+| `docs/internal/legacy/api.md` | 原型伺服器 | 舊端點 | 封存並對照網路協議 | 待核 |
+| `docs/internal/legacy/features.md` | 原型旗標 | 已由能力樹取代 | 封存 | 待核 |
+| `docs/internal/legacy/for_asr_dev-properties.md` | 原型作者屬性 | 類別已變 | 封存 | 待核 |
+| `docs/internal/legacy/options.md` | 原型選項 | 已由 RuntimeParams 取代 | 封存 | 待核 |
+| `docs/internal/legacy/properties.md` | 原型屬性 | 與能力尚未分離 | 封存 | 待核 |
+| `docs/internal/legacy/protocol.md` | 原型協議 | 早期介面 | 封存 | 待核 |
+| `docs/internal/legacy/results.md` | 原型結果 | 欄位層次已變 | 封存 | 待核 |
+| `docs/internal/legacy/streaming.md` | 原型串流 | 舊事件失效 | 封存 | 待核 |
+
+## 研究與開放問題
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/internal/misc.md` | 待討論構想 | 部分已有答案 | 分開已解與未決 | 待核 |
+| `docs/internal/research/1 大規模 ASR 調查 2026-05-09.md` | 2026-05-09 跨服務調查 | 觀察有時效 | 保留樣本、證據與結論 | 待核 |
+| `docs/internal/research/2 FireRedASR.md` | FireRedASR 摘記 | 單一系統研究 | 保留研究範圍 | 待核 |
+| `docs/internal/research/3 streaming 补充调查 2026-06-05.md` | 2026-06-05 串流補充調查 | 原生能力未必是規格 | 保留可信度和待查項目 | 待核 |
+| `docs/internal/research/4 採樣率調查報告.md` | 採樣率調查 | 原生率與預設值有別 | 連到協商規則 | 待核 |
+| `docs/internal/research/5 流式活性与超时业界调查 2026-06-12.md` | 2026-06-12 活性與逾時 | 外部計時與預設不同 | 對照各階段期限 | 待核 |
+| `docs/internal/research/6 mlx-audio 模型原生能力調查 2026-06-18.md` | 2026-06-18 mlx-audio 調查 | 原生與外掛宣告不同 | 保留當時矩陣 | 待核 |
+
+## 早期工作筆記
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/internal/work_doc/ai.md` | 早期協作工具 | 仍提舊目錄 | 標明歷史做法 | 待核 |
+| `docs/internal/work_doc/master_prompt.md` | 提示文字 | 非專案指示 | 標明歷史素材 | 待核 |
+| `docs/internal/work_doc/notebook.md` | 功能筆記 | 想像中的命令 | 指向 CLI 規格 | 待核 |
+| `docs/internal/work_doc/plan.md` | 2025-06-29 計畫 | 原型與今日介面不同 | 保留起源與取捨 | 待核 |
+| `docs/internal/work_doc/todo.md` | 早期清單 | 非現行待辦 | 指向路線圖 | 待核 |
+| `docs/internal/work_doc/words.md` | 早期文案 | 包含 TTS 構想 | 標明範圍 | 待核 |
+
+## 網站及範例
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/site/README.md` | 建置與發佈 | 版本與驗證細節不足 | 依 CI 說明導覽、搜尋及連結 | 待核 |
+| `docs/internal/work_doc/sample.py` | 原型程式 | 舊匯入與 options | 標明年代，另給可執行範例 | 待核 |
+| `docs/site/app/(home)/page.tsx` | 首頁 | 範例不完整 | 改用能執行的呼叫 | 待核 |
+| `docs/site/components/streaming-timeline.tsx` | 互動字幕 | 空格、終態及顯示順序 | 以事件重播比對 | 待核 |
+| `docs/content/meta.json` | 全站導覽 | 手冊與規格混讀 | 依工作分組 | 待核 |
