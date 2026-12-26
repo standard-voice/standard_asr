@@ -11,6 +11,8 @@ A batch engine receives a recording in one call and returns one `TranscriptionRe
 
 Start with the [two files from the first plugin](./adapt-an-asr-system.md). Leave the test preset in place and add `my-engine/english`. It uses the American English model that ships with [PocketSphinx](https://github.com/cmusphinx/pocketsphinx). This example runs locally and needs no separate model download.
 
+For the complete implementation, see [`my_engine.py`](https://github.com/standard-voice/standard_asr/blob/main/docs/examples/pocketsphinx/my_engine.py). That version removes the fixed response and combines the batch and [live](./streaming.md#live-example) presets. You can [run it in a model picker](../two-engines.md) without copying the code.
+
 Use CPython 3.13 on a platform with a wheel for PocketSphinx 5.1.1, such as Linux on x86-64. If pip reports no matching distribution, check the Python version and the [available wheels](https://pypi.org/project/pocketsphinx/5.1.1/#files). If you already have a recognizer, skip to [the input you receive](#audio-you-receive).
 
 In `pyproject.toml`, replace the `dependencies` line in `[project]` with this one.

@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "quickstart",
+    "two-engines",
     "installation",
     "choose-a-plugin",
     "app-developers",

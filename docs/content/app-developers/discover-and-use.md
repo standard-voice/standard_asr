@@ -7,7 +7,7 @@ description: List installed presets, inspect an engine before loading it, and ch
 
 Suppose your application lets someone pick a recognizer for a recording. You can list the choices without importing any plugins. Load the plugin they select, check its settings, then create an engine for that selection.
 
-The examples build on one another and use the plugin from the [first transcription](../quickstart.md).
+The examples build on one another and use the plugin from the [first transcription](../quickstart.md). To see how a new plugin changes the available choices, [run a complete model picker](../two-engines.md#picker).
 
 ## List installed models {#1-discover-installed-engines}
 

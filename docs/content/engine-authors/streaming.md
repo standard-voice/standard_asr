@@ -20,6 +20,8 @@ Declare `streaming.emits_partials` separately if the recognizer can revise unfin
 
 Continue from the [PocketSphinx batch example](./batch.md#example). This preset keeps the batch method and handles both streaming inputs. It treats a short recording as one utterance. To adapt a different recognizer, keep the session structure and replace the decoder calls.
 
+If you [installed the completed example](../two-engines.md), you already have `my-engine/live`. Go straight to [trying both paths](#try-session). You can skip the install command there.
+
 Add this line under `[project.entry-points."standard_asr.models"]` in `pyproject.toml`.
 
 ```toml

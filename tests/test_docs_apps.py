@@ -12,6 +12,7 @@ import wave
 from collections.abc import AsyncGenerator, AsyncIterator
 from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
+from types import ModuleType
 from typing import Any, ClassVar, Literal
 
 import pytest
@@ -329,6 +330,66 @@ def test_selection_and_switching(recording: None) -> None:
     assert "device" in example["schema"]["properties"]
     assert not example["offer_speaker_labels"]
     assert example["result"].text == "Decoded 16000 samples"
+
+
+def test_picker_discovers_new_presets_without_an_application_edit(
+    recording: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (source,) = _examples("two-engines.md")
+    program = compile(source, "pick.py", "exec", dont_inherit=True)
+    example = _PAGES.parent / "examples" / "pocketsphinx" / "my_engine.py"
+    plugin = ModuleType("my_engine")
+    monkeypatch.setitem(sys.modules, plugin.__name__, plugin)
+    exec(compile(example.read_bytes(), str(example), "exec", dont_inherit=True), vars(plugin))
+    entries: list[EntryPoint] = []
+
+    def installed(*, group: str) -> EntryPoints:
+        assert group == "standard_asr.models"
+        return EntryPoints(entries)
+
+    def run(*args: str) -> None:
+        monkeypatch.setattr(sys, "argv", ["pick.py", *args])
+        exec(program, {})
+
+    monkeypatch.setattr(discovery, "entry_points", installed)
+    with pytest.raises(SystemExit, match="Install a plugin"):
+        run()
+
+    group = "standard_asr.models"
+    entries.append(EntryPoint("my-engine/english", "my_engine:English", group))
+    with pytest.raises(SystemExit) as exit_status:
+        run()
+    assert exit_status.value.code is None
+    assert capsys.readouterr().out == "my-engine/english\n"
+    run("my-engine/english")
+    assert capsys.readouterr().out.splitlines() == [
+        "Live captions: False",
+        "Language choice per recording: False",
+    ]
+    with pytest.raises(SystemExit, match="available model keys"):
+        run("faster-whisper/tiny")
+    entries.append(EntryPoint("faster-whisper/tiny", f"{__name__}:SampleEngine", group))
+    with pytest.raises(SystemExit) as exit_status:
+        run()
+    assert exit_status.value.code is None
+    assert capsys.readouterr().out.splitlines() == ["faster-whisper/tiny", "my-engine/english"]
+    run("faster-whisper/tiny", "speech.wav")
+    output = capsys.readouterr()
+    assert output.out.splitlines() == [
+        "Live captions: True",
+        "Language choice per recording: True",
+        "Decoded 16000 samples",
+    ]
+    assert "audio_conversion" in output.err
+
+    from standard_asr import ArtifactAcquisitionError
+
+    def blocked(*args: object) -> None:
+        raise ArtifactAcquisitionError("Denied", reason="downloads_disabled")
+
+    monkeypatch.setattr(SampleEngine, "_transcribe", blocked)
+    with pytest.raises(SystemExit, match="downloads_disabled.*standard-asr status faster-whisper"):
+        run("faster-whisper/tiny", "speech.wav")
 
 
 def test_subtitles_keep_the_text_and_label_only_webvtt(

@@ -7,13 +7,17 @@ description: Install a plugin, download a small model, and transcribe a local re
 
 Start with a short recording of someone speaking. Save it as `speech.wav` in your working directory. This example runs on your CPU with the [faster-whisper plugin](https://github.com/standard-voice/std-faster-whisper). The recording stays on your machine. You need internet access to install the software and download the model files.
 
+If you need [a sample recording](./two-engines.md#sample), you can use the one there with either recognizer. To try an English model that comes with its plugin, follow [Try two engines](./two-engines.md) instead.
+
 ## Install the plugin {#install}
 
-Use Git and Python 3.12 for this example. Create a virtual environment in your working directory. Use `python3` in place of `python` if your system requires it.
+Use Git and Python 3.12 or 3.13 for this example. Create a virtual environment in your working directory. Use `python3` in place of `python` if your system requires it.
 
 ```bash
 python -m venv .venv
 ```
+
+If Python reports that `ensurepip` is missing, [install the virtual environment package](./installation.md#verify) for your Python version and try again.
 
 On macOS or Linux, activate it in your shell.
 
@@ -87,6 +91,6 @@ If you see no text, play the file and check that it contains audible speech. An 
 
 ## Next steps {#next-steps}
 
-- [Choose another model](./app-developers/discover-and-use.md) and check which features it supports.
+- [Install a second plugin](./two-engines.md) and [check the features of each model](./app-developers/discover-and-use.md).
 - [Read the artifact report](./app-developers/model-files.md) before deploying to a machine without network access.
 - [Display live captions](./app-developers/streaming.md) while audio is arriving.

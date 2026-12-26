@@ -13,6 +13,8 @@ You can try this without a microphone. The program below sends a short recording
 
 Start with the [first transcription](../quickstart.md) plugin and downloaded model. Use a mono WAV file with 16-bit uncompressed PCM samples at 16 kHz. Save it as `speech.wav` next to this script, `captions.py`. If your recording has a different format, [convert it first](#convert).
 
+You can also use the [PocketSphinx example](../two-engines.md#english) and its short recording. In `main()`, replace `discover_models().create("faster-whisper/tiny", device="cpu")` with `discover_models().create("my-engine/live")`. This plugin runs on the CPU and has no `device` setting.
+
 ```python
 import asyncio
 import wave

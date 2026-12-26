@@ -7,7 +7,9 @@ description: Package a test engine in two files, discover it from a clean Python
 
 Start by connecting a test engine to the registry. It returns `hello` for every recording and adds a warning to the result. This lets you test installation, request validation, and discovery before you bring in a model.
 
-Create an empty directory with two files, `pyproject.toml` and `my_engine.py`. Use Python 3.12 or 3.13 and Git for the steps below.
+Create an empty directory with two files, `pyproject.toml` and `my_engine.py`. Use Python 3.12 or 3.13 and Git for the steps below. Choose 3.13 if you plan to try the PocketSphinx examples.
+
+To see where the tutorial leads, [try the finished plugin](../two-engines.md) first. It has two presets for real recordings. Use a separate environment for this tutorial because it builds the same package name with a test preset.
 
 ## Register one preset {#the-contract}
 
