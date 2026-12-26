@@ -141,17 +141,8 @@ def _canonical_metadata_name(descriptor: Any, cls: type, *, dotted: bool) -> str
 #: cleanup message is plugin-authored text this module does not vet.
 _CLEANUP_FAILED = " (its cleanup also raised)"
 
-#: The classification a verdict records, so a consumer picks its surface
-#: (compliance issue code, CLI report) from the VERDICT instead of
-#: re-analyzing the value (re-runs of untrusted introspection can raise,
-#: disagree with the first classification, or crash the error path).
-#:
-#: * ``"awaitable"`` -- the value is an awaitable (modality defect).
-#: * ``"wrong_type"`` -- the value is not an instance of any pinned type.
-#: * ``"unclassifiable"`` -- the classification itself could not be carried
-#:   out (hostile or broken type metadata made the introspection raise). A
-#:   value no consumer can safely classify cannot satisfy the contract, so
-#:   this is a defect, not a pass (fail-closed), reported with fixed text.
+#: A synchronous call returned an awaitable, returned a value of the wrong type, or could not be
+#: checked safely. All three outcomes violate the contract.
 SyncDefectKind = Literal["awaitable", "wrong_type", "unclassifiable"]
 
 

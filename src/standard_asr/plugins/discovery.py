@@ -60,6 +60,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 logger = logging.getLogger(__name__)
 
+#: Python entry point group that :func:`discover_models` scans for installed models.
 ENTRYPOINT_GROUP: str = "standard_asr.models"
 
 

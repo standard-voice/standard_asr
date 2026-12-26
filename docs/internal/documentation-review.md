@@ -304,3 +304,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 `audio/input.py` 的 `coerce_audio_input` 和 `audio/loader.py` 的 `decode_audio` 都把字串視為路徑。只有便利函式 `load_audio` 先去除兩端空白，再辨認 `data:` 開頭且含有 `;base64,` 的字串。前綴忽略大小寫，標記必須小寫。這點與裸 Base64 的處理、檔案和記憶體位元組用哪個解碼器、`max_bytes` 預設值都有關。新頁列出選擇方法，也用實際數值比較轉換型別與正規化。`max_bytes` 限制的是編碼內容，不能當成記憶體保證。`_guard_wav_nframes`、`_enforce_soundfile_info_ceiling` 和 `_load_with_ffmpeg` 檢查的是不同階段的大小。
 
 原本 `audio/loader.py:515–583` 的 `_read_wav_stdlib` 沒有攔截 `wave.open` 拋出的 `EOFError`，讀完也沒有比對宣告的音框數。以 Python 3.12.14 無音訊額外套件、3.13.5 含額外套件驗證兩種路徑，另透過第一個教學外掛呼叫 `transcribe`。空檔和只含 `RIFF` 的檔案都漏出 `EOFError`。把一秒的 16 kHz 單聲道 16 位元 WAV 刪去後半秒資料、保留原檔頭，外掛成功收到 0.5 秒，只有一般的轉換與示範診斷。疑難排解現在建議比對已知長度。值得優先討論是否把殘缺檔頭統一轉成 `AudioProcessingError`，以及明確拒絕短讀或要求診斷。此次不改解碼邏輯。
+
+## 公開常數與診斷碼
+
+原產生器只讀 docstring，忽略常數上方的 `#:` 註解。這會把 `DEFAULT_EVENT_BUFFER_CAPACITY` 和許多診斷碼列成孤立數值，有的註解本身也高估了限制。新增靜態解析，只取緊鄰模組屬性的 `#:` 行，原有的屬性 docstring 優先。每個常數保留自己的錨點和搜尋入口，主目錄把它們收在同一節。逐一核對 17 份原始檔裡的解釋和數值，沒有改值。掃描 30 個實作模組的 298 筆成員（包括一筆跨模組重複匯出），沒有缺少說明的名稱。新增測試會檢查產生器涵蓋的名稱。
+
+`runtime/streaming.py` 的 `_LifecycleGuard._record` 把最後一格保留給統計。設定容量為一，連送三次相同違規，清單長度一直是一，統計依次為一、二、三。`DIAG_SUPERSEDE_NONCONTIGUOUS` 在模組中有定義，且 `supersede_noncontiguous_old_ids` 是 [ST §5](../content/specification/streaming-segments.md#st-5) 診斷碼。它是本模組唯一沒有列在 `__all__` 的 `DIAG_*`，故只在參考頁說明落差。是否也要公開該名稱，留給 API 維護者決定。

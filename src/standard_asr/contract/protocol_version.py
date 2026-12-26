@@ -43,11 +43,8 @@ defined the feature.
 """
 
 _PROTOCOL_VERSION_PATTERN = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
-#: Upper bound for each version component. The protocol version is a
-#: cross-language wire token, and common JSON implementations cannot compare
-#: integers beyond 2**53 exactly; a 32-bit unsigned bound keeps every
-#: component exactly representable and comparable in every implementation
-#: language without arbitrary-precision arithmetic.
+#: Largest permitted major, minor or patch value. The unsigned 32-bit limit keeps comparisons
+#: exact across implementations.
 MAX_PROTOCOL_VERSION_COMPONENT: Final = 4_294_967_295
 
 #: Length of the largest canonical token (``4294967295.4294967295.4294967295``,

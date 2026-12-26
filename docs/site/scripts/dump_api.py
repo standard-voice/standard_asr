@@ -61,7 +61,7 @@ _AUTHOR_HOOKS = {
 # ``xref:`` Markdown link the renderer resolves against the symbol index.
 _ROLE_RE = re.compile(r":(?:class|func|meth|mod|data|attr|exc):`(~?)([A-Za-z0-9_.]+)`")
 
-# An reStructuredText literal block: a line ending in ``::``, a blank line,
+# A reStructuredText literal block: a line ending in ``::``, a blank line,
 # then an indented run. Markdown renders the indented run as code already;
 # this converts the marker and the block into an explicit fence.
 _LITERAL_BLOCK_RE = re.compile(r"::\n\n((?:(?:    .*)?\n)+(?:    .*)?)", re.MULTILINE)
@@ -377,13 +377,25 @@ def _serialize_attribute(attr: griffe.Attribute, name: str) -> dict[str, Any]:
     Returns:
         The neutral attribute record.
     """
+    description = _docstring_sections(attr)
+    if not description and attr.lineno and isinstance(attr.parent, griffe.Module):
+        # Python constants often carry their documentation immediately
+        # above the assignment. Only the explicit #: marker opts in.
+        lines = attr.module.lines
+        start = end = attr.lineno - 1
+        while start > 0 and lines[start - 1].startswith("#:"):
+            start -= 1
+        if start < end:
+            text = "\n".join(line[2:].removeprefix(" ") for line in lines[start:end])
+            description = [{"kind": "text", "value": _roles_to_xrefs(text)}]
     return {
         "kind": "attribute",
         "name": name,
+        "constant": isinstance(attr.parent, griffe.Module) and name.isupper(),
         "annotation": _annotation_tokens(attr.annotation),
         **_attribute_value_facts(attr.value),
         "labels": sorted(attr.labels),
-        "docstring": _docstring_sections(attr),
+        "docstring": description,
         "source": _source_location(attr),
     }
 
@@ -683,7 +695,8 @@ def _group_reexports(modules: list[dict[str, Any]], symbols: dict[str, Any]) -> 
                 definitions.append(member)
             else:
                 exports.append(name)
-        module["members"] = definitions
+        # Keep long lists of diagnostic codes after the types that use them.
+        module["members"] = sorted(definitions, key=lambda m: m.get("constant", False))
         module["reexports"] = exports
 
 

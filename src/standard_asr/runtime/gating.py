@@ -34,21 +34,22 @@ from standard_asr.contract.params import DiarizationRequest, ProviderParams, Run
 from standard_asr.contract.results import Diagnostic, to_json_value
 from standard_asr.runtime._text import is_combining_mark
 
-#: Alias of the contract-layer :data:`~standard_asr.contract.capabilities.ModeName`
-#: (kept under the runtime layer's established name; one Literal, one home).
+#: Inference mode for this request. See :data:`~standard_asr.contract.capabilities.ModeName`.
 Mode = ModeName
 
-#: Diagnostic codes the gating layer emits. These strings are
-#: part of the standard's contract -- applications match on them and the
-#: compliance suite (:mod:`standard_asr.compliance`) asserts engines surface
-#: them -- so they live here, in the module that emits them, as the single
-#: source of truth. A consumer hard-coding the literal instead of importing it
-#: would silently test (or log) the wrong contract after a rename.
+#: The mode does not support a request field. The core removed it in best-effort mode.
 DIAG_UNSUPPORTED_PARAMETER_IGNORED = "unsupported_parameter_ignored"
+#: The engine does not offer the requested timestamp granularity. The core dropped the request
+#: for timestamps.
 DIAG_UNSUPPORTED_GRANULARITY_IGNORED = "unsupported_granularity_ignored"
+#: The core shortened the prompt to fit the engine's token limit.
 DIAG_PROMPT_TRUNCATED = "prompt_truncated"
+#: The core shortened the list of phrase hints to fit the engine's limits.
 DIAG_PHRASE_HINTS_TRUNCATED = "phrase_hints_truncated"
+#: The engine accepts prompts but lacks native support for phrase hints. The core put the hints
+#: into a prompt.
 DIAG_GUIDANCE_DEGRADED_TO_PROMPT = "guidance_degraded_to_prompt"
+#: No complete phrase hint fit in the combined prompt. The diagnostic reports the loss.
 DIAG_GUIDANCE_DEGRADE_PHRASE_HINTS_DROPPED = "guidance_degrade_phrase_hints_dropped"
 
 #: Portable standard-set fields and their capability dot-path suffixes.

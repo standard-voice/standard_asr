@@ -142,7 +142,7 @@ export function sectionsToMarkdown(sections: DocSection[]): string {
   return blocks.join('\n\n');
 }
 
-function memberSignature(member: ApiMember): string {
+export function memberSignature(member: ApiMember): string {
   if (member.kind === 'class') return classSignatureOf(member);
   if (member.kind === 'attribute') {
     const annotation = member.annotation ? `: ${annotationText(member.annotation)}` : '';

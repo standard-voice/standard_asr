@@ -482,3 +482,32 @@ def test_reference_includes_plugin_hooks(reference: list[dict[str, Any]]) -> Non
         "_acquire_artifacts",
     }
     assert hooks["TranscriptionSession"] == {"_open", "_produce", "_close"}
+
+
+def test_public_names_have_descriptions(reference: list[dict[str, Any]]) -> None:
+    """A public name needs an explanation even if the value is a string literal."""
+    missing = [
+        f"{module['path']}.{member['name']}"
+        for module in reference
+        for member in module["members"]
+        if not member["docstring"]
+    ]
+    assert not missing
+
+
+def test_only_documentation_comments_describe_constants(tmp_path: Path) -> None:
+    """A regular comment above a constant is private. An attribute docstring wins."""
+    (tmp_path / "values.py").write_text(
+        "#: One line.\n#: Another line.\nFIRST = 1\n"
+        "# Keep out.\nSECOND = 2\n"
+        '#: Comment.\nTHIRD = 3\n"""Docstring."""\n',
+        encoding="utf-8",
+    )
+    pkg = griffe.load("values", search_paths=[tmp_path], docstring_parser=griffe.Parser.google)
+    entries = dump_api._serialize_module(pkg)["members"]
+    assert all(item["constant"] for item in entries)
+    assert [item["docstring"] for item in entries] == [
+        [{"kind": "text", "value": "One line.\nAnother line."}],
+        [],
+        [{"kind": "text", "value": "Docstring."}],
+    ]

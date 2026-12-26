@@ -57,6 +57,7 @@ export interface ApiFunction {
 export interface ApiAttribute {
   kind: 'attribute';
   name: string;
+  constant: boolean;
   /** Class attributes only: whether the field renders (set by dump_api). */
   published?: boolean;
   annotation: Annotation;
@@ -85,6 +86,10 @@ export interface ApiClass {
 }
 
 export type ApiMember = ApiClass | ApiFunction | ApiAttribute;
+
+export function isConstant(member: ApiMember): member is ApiAttribute & { constant: true } {
+  return member.kind === 'attribute' && member.constant;
+}
 
 export interface ApiModuleData {
   path: string;
@@ -230,6 +235,7 @@ export interface ApiTocEntry {
 export function apiToc(module: ApiModuleData): ApiTocEntry[] {
   const entries: ApiTocEntry[] = [];
   for (const member of module.members) {
+    if (isConstant(member)) continue;
     entries.push({ title: member.name, url: `#${member.name}`, depth: 2 });
     if (member.kind === 'class') {
       for (const method of member.methods) {
@@ -240,6 +246,9 @@ export function apiToc(module: ApiModuleData): ApiTocEntry[] {
         });
       }
     }
+  }
+  if (module.members.some(isConstant)) {
+    entries.push({ title: 'Constants', url: `#constants-${module.path}`, depth: 2 });
   }
   for (const group of exportGroups(module)) {
     entries.push({ title: group.title, url: `#${group.id}`, depth: 2 });

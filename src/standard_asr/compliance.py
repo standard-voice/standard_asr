@@ -3630,11 +3630,8 @@ class SupportsCapabilities(Protocol):
         ...
 
 
-#: Default per-phase timeout (seconds) for the sync-bridge check: session
-#: establishment and the bridged drive each receive this budget. THE single
-#: source of the value: the CLI's --bridge-timeout help and effective default
-#: both read it, so a change here can never leave the CLI silently applying
-#: (or --help advertising) a stale number.
+#: Seconds allowed for each phase of the sync bridge check. Opening a session and reading
+#: its events through the bridge each get a separate timeout.
 DEFAULT_SYNC_BRIDGE_TIMEOUT = 5.0
 
 

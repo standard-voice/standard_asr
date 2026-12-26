@@ -47,7 +47,7 @@
 | `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 連結處置與結構化欄位 | 待核 |
 | `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
 | `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 連結輸出指南 | 待核 |
-| `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 送入、讀取、結束 | 待核 |
+| `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 改按字幕、結果與診斷引導。保留舊模組標題錨點 | 核對診斷容額與替換行為，待整頁複讀 |
 | `docs/content/reference/wire.md` | PCM 編解碼 | 只提一種編碼 | 加入 audio.format，實跑三樣本 PCM 往返與單聲道檢查 | 四個程式區塊及 166 項相關測試通過，網站已建置 |
 
 ## 正式規格
@@ -204,7 +204,7 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/site/scripts/dump_api.py` | Python 簽名和欄位 | 漏繼承欄位、外掛方法和部分預設值 | 補齊實作方法與欄位。以模型執行結果比對 | 18 項測試通過，另比對 207 個欄位 |
+| `docs/site/scripts/dump_api.py` | Python 簽名和欄位 | 漏繼承欄位、外掛方法和部分預設值 | 讀取繼承欄位、實作方法和常數註解。合併匯入別名並維持舊書籤 | 21 項測試通過，另比對 207 個欄位及 298 個成員 |
 | `docs/site/components/api.tsx` | 參考頁 | 手機表格超寬、名稱截斷、方法簽名無效 | 改用可折行的定義清單，深層連結帶出類名 | 360 與 1280 像素各測四個連結，無超寬 |
 | `docs/site/lib/api-text.ts` | 搜尋和文字匯出 | 部分欄位看不出能否省略 | 與頁面共用欄位及方法資訊 | 已檢查 HTML、搜尋與 Markdown |
 

@@ -27,8 +27,8 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 
-#: Identifies which resampler produced a result: the high-quality scipy
-#: polyphase resampler (``[audio]`` extra), or the built-in numpy fallback.
+#: Which implementation resampled the waveform. The fallback uses NumPy when SciPy is
+#: unavailable.
 ResampleBackend = Literal["scipy", "fallback"]
 
 

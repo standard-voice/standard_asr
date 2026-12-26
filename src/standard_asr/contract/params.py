@@ -116,11 +116,8 @@ class DiarizationRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-#: Convenience constant for enabling diarization:
-#: ``RuntimeParams(diarization=DIARIZE)``. Parallels :data:`~standard_asr.contract.language.AUTO`
-#: for the ``language`` field -- the marker carries no state (frozen, no
-#: fields), so one shared instance reads better at call sites than an inline
-#: ``DiarizationRequest()``.
+#: Request speaker labels with ``RuntimeParams(diarization=DIARIZE)``. The shared request object
+#: is immutable.
 DIARIZE: Final[DiarizationRequest] = DiarizationRequest()
 
 

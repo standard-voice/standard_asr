@@ -146,10 +146,8 @@ class AudioBase64:
     value: str
 
 
-#: Cloud-storage URI schemes a provider engine can resolve with its own SDK
-#: credentials. Kept small and extensible-by-constant (no runtime registry):
-#: AWS S3 (``s3``), Google Cloud Storage (``gs``/``gcs``), Alibaba OSS (``oss``)
-#: and Azure ADLS Gen2 / Blob (``abfs``/``abfss``/``az``/``wasb``/``wasbs``).
+#: Accepted storage schemes in lowercase. Membership does not imply that a particular engine can
+#: read an object.
 STORAGE_URI_SCHEMES: frozenset[str] = frozenset(
     {"s3", "gs", "gcs", "oss", "abfs", "abfss", "az", "wasb", "wasbs"}
 )
@@ -198,10 +196,12 @@ class AudioStorageUri:
             )
 
 
-#: The discriminated union accepted by ``transcribe`` / ``start_transcription``.
+#: The six explicit wrappers for a recording. A wrapper identifies which kind of input the
+#: application supplied.
 AudioInput = AudioPath | AudioBytes | AudioArray | AudioUrl | AudioBase64 | AudioStorageUri
 
-#: Bare Python types accepted as a convenience and coerced to :data:`AudioInput`.
+#: A wrapper or a Python value accepted by :func:`coerce_audio_input`. A plain string always
+#: denotes a path.
 AudioInputLike = Union[
     AudioInput,
     str,

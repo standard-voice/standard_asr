@@ -76,77 +76,49 @@ from standard_asr.runtime.redaction import log_exception_safely, safe_exception_
 
 LOGGER = logging.getLogger(__name__)
 
+#: Kind of update carried by a :class:`TranscriptionEvent`. A recoverable error allows the
+#: stream to continue.
 EventType = Literal["partial", "final", "supersede", "progress", "done", "error"]
 
-#: Default seconds of total pipeline inactivity -- no event arriving AND no fed
-#: audio being consumed via :meth:`TranscriptionSession.audio_chunks` -- before
-#: the session synthesizes a terminal ``done_timeout`` error. This is a hang
-#: backstop for a stuck pipeline, NOT engine-liveness detection: an engine that
-#: legitimately emits nothing during user silence stays alive for as long as it
-#: keeps consuming audio (industry anchors stream liveness to audio
-#: flow, not result flow -- see docs/internal/research/5). After ``end_audio()`` there is
-#: nothing left to consume, so this bounds the engine's flush-and-``done``
-#: window (``done`` MUST arrive, bounded by a timeout).
+#: Seconds without either an event or consumption of an audio chunk before ``done_timeout`` ends
+#: the session. Use ``None`` to disable this deadline. A progress event can reset it even after
+#: the application finishes sending audio.
 DEFAULT_DONE_TIMEOUT: float | None = 300.0
 
-#: Default seconds without a *content* event (``partial`` / ``final`` /
-#: ``supersede``) before the session is force-terminated with
-#: ``stream_stalled``. ``None`` (the default) disables it: silence is a normal
-#: state for a live session, and no surveyed engine emits content on a schedule
-#: (docs/internal/research/5). Opt in where continuous speech is expected, or to detect
-#: a pathological engine that keeps consuming audio (or heartbeating) without
-#: ever producing content -- this deadline is NOT reset by ``progress``
-#: heartbeats or audio consumption.
+#: Seconds without a partial, final or supersede event before ``stream_stalled`` ends the
+#: session. Audio consumption and progress events do not reset it. The default allows silence of
+#: any length under this particular check.
 DEFAULT_MAX_IDLE: float | None = None
 
-#: Default absolute session wall-clock cap in seconds. ``None`` (the default)
-#: disables the cap -- long-lived sessions are legal out of the box. When set
-#: to a finite value it guarantees termination even if content and heartbeat
-#: events keep arriving forever.
+#: Elapsed time limit in seconds for a session. Activity cannot extend it. The default leaves
+#: this deadline off.
 DEFAULT_MAX_SESSION_SECONDS: float | None = None
 
-#: Default capacity (number of non-coalesced events) of the send-side event
-#: buffer before overflow (the send-side buffer is bounded; overflow emits
-#: an error). Coalesced partials do not count against this bound.
+#: Pending events count toward this limit. Once full, the buffer refuses a new partial slot or a
+#: progress event. It still accepts finals, replacements, errors and completion, so this setting
+#: cannot bound memory use.
 DEFAULT_EVENT_BUFFER_CAPACITY = 1024
 
-#: Default capacity (number of pending audio chunks) of the audio queue, so
-#: ``feed`` / ``send_audio`` exert real backpressure on a slow engine.
+#: Number of pending audio chunks the input queue can hold. When it fills, sending waits for the
+#: engine to consume audio.
 DEFAULT_AUDIO_QUEUE_MAXSIZE = 256
 
-#: Default capacity (number of chunks) of the bounded rolling audio buffer used
-#: to replay recent audio after an internal reconnect.
+#: Number of recent audio chunks the session retains for replay after a reconnect.
 DEFAULT_AUDIO_HISTORY_MAXLEN = 256
 
-#: Upper bound on the number of lifecycle-suppression diagnostics a single
-#: session's :class:`_LifecycleGuard` retains. Like every other session
-#: resource (event buffer, audio queue, audio history -- all bounded), the
-#: diagnostic channel is bounded so a misbehaving-but-usable engine that trips a
-#: clamp on (nearly) every event -- for example, a perpetually jittering audio cursor --
-#: cannot grow the list without limit over a multi-hour live session and slowly
-#: exhaust memory (every session buffer is bounded). On overflow the guard
-#: stops retaining individual entries and instead keeps a single aggregated
-#: ``diagnostics_truncated`` summary (per-code counts) as the final entry, so the
-#: overflow is reported honestly rather than silently dropped.
+#: Maximum entries for lifecycle diagnostics. The last slot holds counts by code. A limit of one
+#: therefore gives a summary starting with the first diagnostic.
 DEFAULT_MAX_GUARD_DIAGNOSTICS = 1000
 
-#: Code of the aggregated summary that replaces individual diagnostics once
-#: the bounded channel overflows. Public because it is a SINGLETON with
-#: cross-layer semantics: the guard keeps exactly one such entry and rewrites
-#: it in place as more diagnostics overflow, so a wire consumer forwarding
-#: the channel incrementally must treat a later occurrence as SUPERSEDING the
-#: one it already delivered (see the server's diagnostics delta frame) rather
-#: than appending beside it. Stable so a reader -- and the compliance suite
-#: -- can recognize a truncated diagnostic stream.
+#: The last entry summarizes overflow by code. Replace the previous summary when a new one
+#: arrives, including over WebSocket.
 DIAGNOSTICS_TRUNCATED_CODE = "diagnostics_truncated"
 
-#: Terminal event code emitted when required inference artifacts are not usable.
-#: The error ends the current session and makes no retry-timing claim.
+#: A required inference artifact is unavailable. This terminal error gives no retry time.
 ARTIFACT_UNAVAILABLE_CODE = "artifact_unavailable"
 
-#: Terminal event code emitted when inference-artifact acquisition fails.
-#: The error ends the current session, but can carry a retry delay for a new
-#: session when the source exception provides one.
+#: Acquisition failed and the session ended. A retry delay, if present, applies to a new
+#: session.
 ARTIFACT_ACQUISITION_FAILED_CODE = "artifact_acquisition_failed"
 
 #: Seconds per wait slice of the sync bridge's event pump. Event waits are
@@ -167,45 +139,53 @@ _INPUT_SOURCE_ERROR_DETAIL = "Audio input source failed during streaming."
 _ARTIFACT_UNAVAILABLE_DETAIL = "Required inference artifacts are unavailable."
 _ARTIFACT_ACQUISITION_FAILED_DETAIL = "Inference-artifact acquisition failed."
 
-#: Diagnostic codes the streaming layer emits (the lifecycle guard's event
-#: admission verdicts). Like the ``DIAG_*`` constants in
-#: :mod:`standard_asr.runtime.gating` and :mod:`standard_asr.contract.language`,
-#: a diagnostic ``code`` is a wire-visible contract consumers match on, so each
-#: lives here as the single source of truth -- a consumer hard-coding the
-#: literal would silently match the wrong contract after a rename. The
-#: reducer's timestamp disclosure
-#: (:data:`~standard_asr.contract.results.DIAG_SEGMENT_TIMESTAMPS_UNAVAILABLE`,
-#: re-exported below) is homed in :mod:`standard_asr.contract.results` because
-#: it describes a property of the RESULT that the renderers consume. (Terminal
-#: *event* codes such as ``done_timeout`` / ``backpressure`` are a different
-#: namespace: they are ``TranscriptionEvent.code`` values pinned by the spec's
-#: event table, not ``Diagnostic`` codes.)
+#: A replacement named an old segment the session has never seen.
 DIAG_SUPERSEDE_UNKNOWN_OLD_ID = "supersede_unknown_old_id"
+#: A replacement tried to retire a closed segment.
 DIAG_LIFECYCLE_CLOSED_SUPERSEDED = "lifecycle_closed_superseded"
+#: A replacement tried to retire the same segment again.
 DIAG_LIFECYCLE_RETIRED_RESUPERSEDED = "lifecycle_retired_resuperseded"
+#: A proposed replacement ID was already in use or had been retired.
 DIAG_SUPERSEDE_REINTRODUCES_SEGMENT = "supersede_reintroduces_segment"
+#: The old IDs do not name a contiguous block in reading order.
 DIAG_SUPERSEDE_NONCONTIGUOUS = "supersede_noncontiguous_old_ids"
+#: A replacement proposed fewer new segments than the number of distinct known speakers in the
+#: old block.
 DIAG_SUPERSEDE_CROSS_SPEAKER_MERGE = "supersede_cross_speaker_merge"
+#: A partial or final arrived for a segment that was closed or replaced.
 DIAG_LIFECYCLE_AFTER_TERMINAL = "lifecycle_after_terminal"
+#: A partial arrived after a final for the same segment.
 DIAG_LIFECYCLE_PARTIAL_AFTER_FINAL = "lifecycle_partial_after_final"
+#: A second final arrived for the same segment without closing it.
 DIAG_LIFECYCLE_FINAL_AFTER_FINAL = "lifecycle_final_after_final"
+#: An update broke a previous stable prefix before closing the segment.
 DIAG_STABLE_TEXT_REWRITTEN = "stable_text_rewritten"
+#: An update changed a speaker label that the engine had already committed to.
 DIAG_LOCKED_SPEAKER_REWRITTEN = "locked_speaker_rewritten"
+#: The event moved ``audio_processed_until`` backward.
 DIAG_AUDIO_CURSOR_DECREASED = "audio_cursor_decreased"
+#: An event supplied invalid stable text. In the default mode the session corrects the prefix
+#: before delivery.
 DIAG_STABLE_TEXT_CLAMPED = "stable_text_clamped"
+#: The stream completed with stable text in an open segment. That text is absent from the
+#: result.
 DIAG_STABLE_TEXT_ABANDONED = "stable_text_abandoned"
+#: The engine emitted a partial without declaring partial output.
 DIAG_STREAM_EXCEEDS_EMITS_PARTIALS = "stream_exceeds_emits_partials"
+#: A partial included a nonempty stable prefix without declared support.
 DIAG_STREAM_EXCEEDS_PARTIAL_STABILITY = "stream_exceeds_partial_stability"
+#: The engine sent a supersede event without declaring support for replacing segments.
 DIAG_STREAM_EXCEEDS_RE_SEGMENTS = "stream_exceeds_re_segments"
+#: The engine reported ``audio_processed_until`` without declaring timestamp support.
 DIAG_STREAM_EXCEEDS_TIMESTAMPS = "stream_exceeds_timestamps"
+#: An event included words without declared support for word timestamps.
 DIAG_STREAM_EXCEEDS_WORD_TIMESTAMPS = "stream_exceeds_word_timestamps"
+#: An event or one of its words named a speaker without declared support for diarization.
 DIAG_STREAM_EXCEEDS_DIARIZATION = "stream_exceeds_diarization"
+#: The engine promised closed segments but sent ``done`` while some segments had yet to close.
 DIAG_FINALITY_LEVEL_NOT_REACHED = "finality_level_not_reached"
 
-#: The diagnostic codes that report a stream the engine's streaming
-#: capabilities do not cover: the effective ones in a session, the ones passed
-#: to ``check_event_sequence`` in a compliance run. A session records each at
-#: most once, and ``check_event_sequence`` reports each under the same name.
+#: Codes for events that disagree with the streaming capabilities bound to the session.
 CAPABILITY_DIAGNOSTIC_CODES: frozenset[str] = frozenset(
     {
         DIAG_STREAM_EXCEEDS_EMITS_PARTIALS,

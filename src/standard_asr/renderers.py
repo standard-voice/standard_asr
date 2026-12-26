@@ -36,12 +36,9 @@ from typing import Literal, NamedTuple
 from standard_asr.contract.exceptions import SubtitleRenderingError
 from standard_asr.contract.results import Segment, TranscriptionResult
 
-#: The renderers' policy for segments that cannot render as VISIBLE cues:
-#: no measured span, or a measured span that quantizes to zero milliseconds
-#: on the output grid (players silently drop zero-duration cues). ``"error"``
-#: (the default) raises; ``"omit"`` keeps only the renderable cues (dropping
-#: the other segments' text from the file); ``"collapse"`` renders one
-#: whole-text cue with no per-segment timeline.
+#: Choose what to do with visible text that lacks a usable time span. Raise an error, omit those
+#: cues, or use one cue for the full text. A span that rounds to zero milliseconds also needs
+#: this decision.
 UnrenderablePolicy = Literal["error", "omit", "collapse"]
 
 #: Matches runs of two-or-more newlines (optionally with intervening blank

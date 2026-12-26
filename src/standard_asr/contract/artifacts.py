@@ -54,35 +54,62 @@ HttpsUrl = Annotated[
 _ArtifactId = Annotated[str, StringConstraints(pattern=_ARTIFACT_ID_PATTERN)]
 
 
+#: The engine can use this item for inference.
 ARTIFACT_READY: Final = "ready"
+#: The item is absent.
 ARTIFACT_MISSING: Final = "missing"
+#: Only part of the item is present.
 ARTIFACT_INCOMPLETE: Final = "incomplete"
+#: The item failed an integrity or layout check.
 ARTIFACT_CORRUPT: Final = "corrupt"
+#: Inspection could not establish the state of this item.
 ARTIFACT_UNKNOWN: Final = "unknown"
 
+#: All items required for this request are ready. Missing optional items do not prevent
+#: readiness.
 ARTIFACTS_READY: Final = "ready"
+#: A required item is missing, incomplete or corrupt.
 ARTIFACTS_UNAVAILABLE: Final = "unavailable"
+#: The report cannot confirm readiness and has no known failure of a required item.
 ARTIFACTS_UNKNOWN: Final = "unknown"
+#: Artifact management does not apply to this request.
 ARTIFACTS_NOT_APPLICABLE: Final = "not_applicable"
 
+#: The operator must accept terms before proceeding.
 ARTIFACT_ACTION_ACCEPT_TERMS: Final = "accept_terms"
+#: The operator must supply credentials or sign in.
 ARTIFACT_ACTION_AUTHENTICATE: Final = "authenticate"
+#: The provider requires approval for access.
 ARTIFACT_ACTION_REQUEST_ACCESS: Final = "request_access"
+#: The operator must supply the required files.
 ARTIFACT_ACTION_PROVIDE_ARTIFACTS: Final = "provide_artifacts"
+#: The operator must install an external dependency.
 ARTIFACT_ACTION_INSTALL_EXTERNAL: Final = "install_external"
+#: Read the accompanying message for the required action.
 ARTIFACT_ACTION_OTHER: Final = "other"
 
+#: The active download policy prevents acquisition.
 ARTIFACT_BLOCKER_DOWNLOADS_DISABLED: Final = "downloads_disabled"
+#: The operator must complete one or more actions before acquisition.
 ARTIFACT_BLOCKER_ACTION_REQUIRED: Final = "action_required"
+#: The engine cannot acquire this item itself.
 ARTIFACT_BLOCKER_UNSUPPORTED: Final = "unsupported"
 
+#: The engine is identifying what it needs to acquire.
 ARTIFACT_PROGRESS_RESOLVING: Final = "resolving"
+#: Artifact data is in transit.
 ARTIFACT_PROGRESS_TRANSFERRING: Final = "transferring"
+#: The engine is unpacking files.
 ARTIFACT_PROGRESS_EXTRACTING: Final = "extracting"
+#: The engine is converting files into a usable format.
 ARTIFACT_PROGRESS_CONVERTING: Final = "converting"
+#: The engine is checking the acquired files.
 ARTIFACT_PROGRESS_VERIFYING: Final = "verifying"
+#: The engine is finishing installation.
 ARTIFACT_PROGRESS_FINALIZING: Final = "finalizing"
+#: Progress counts bytes.
 ARTIFACT_PROGRESS_UNIT_BYTES: Final = "bytes"
+#: Progress counts files.
 ARTIFACT_PROGRESS_UNIT_FILES: Final = "files"
 
 _KNOWN_READINESS_VALUES = frozenset(

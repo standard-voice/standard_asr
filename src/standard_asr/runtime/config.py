@@ -69,7 +69,7 @@ from standard_asr.runtime.redaction import config_error_from_validation
 
 logger = logging.getLogger(__name__)
 
-#: Mask emitted in place of any secret-marked field value by ``public_dump``.
+#: Replacement for a secret field in :meth:`BaseConfig.public_dump`.
 SECRET_MASK = "**********"
 
 #: Pydantic types that genuinely mask their value in ``repr``/``str``/dump.
@@ -78,7 +78,7 @@ _SECRET_TYPES: tuple[type[Any], ...] = (SecretStr, SecretBytes)
 EngineNameT = TypeVar("EngineNameT", bound=str, covariant=True)
 _ConfigT = TypeVar("_ConfigT", bound="BaseConfig[Any]")
 
-#: Prefix for environment-variable credential fallback.
+#: Common prefix for environment variables read by :meth:`BaseConfig.from_env`.
 ENV_PREFIX = "STANDARD_ASR"
 
 

@@ -46,18 +46,17 @@ from standard_asr.contract.properties import (
 )
 from standard_asr.contract.results import Diagnostic
 
-#: Canonical fallback sample rate when a bare array omits its rate.
+#: Rate in Hz used for arrays without a sample rate in best-effort mode.
 ASSUMED_SAMPLE_RATE = 16000
 
-#: Diagnostic codes the conversion pipeline emits. The spec names these codes
-#: normatively (AI R3/R4/R6/R8), so -- like the ``DIAG_*`` constants in
-#: :mod:`standard_asr.runtime.gating` and :mod:`standard_asr.contract.language` --
-#: each is a wire-visible contract with a single source of truth here; several
-#: are emitted from more than one site in this module, where a repeated literal
-#: could silently drift.
+#: The core decoded a recording, mixed channels or encoded a waveform as WAV.
 DIAG_AUDIO_CONVERSION = "audio_conversion"
+#: A waveform contained NaN or infinity. The message says whether the conversion replaced those
+#: samples or passed them to the engine.
 DIAG_NON_FINITE_AUDIO = "non_finite_audio"
+#: The core changed the sample rate. The diagnostic names the resampler it used.
 DIAG_RESAMPLED_WITH = "resampled_with"
+#: The array lacked a sample rate. Check the original rate before relying on the timing.
 DIAG_ASSUMED_SAMPLE_RATE = "assumed_sample_rate"
 
 

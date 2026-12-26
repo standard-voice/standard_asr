@@ -23,12 +23,8 @@ from standard_asr.contract.exceptions import AudioProcessingError
 
 logger = logging.getLogger(__name__)
 
-#: The canonical streaming wire encoding: signed 16-bit PCM, little-endian.
-#: Use this instead of hardcoding the ``"pcm_s16le"`` string. It is the one
-#: encoding for which the standard ships a built-in codec (:func:`pcm16_encode` /
-#: :func:`pcm16_decode`); ``AudioFormat.encoding`` and ``wire_encodings`` remain
-#: open strings so engines MAY declare other encodings (for example, ``"mulaw"``) that
-#: carry their own transport.
+#: Encoding handled by :func:`pcm16_encode` and :func:`pcm16_decode`. Other encodings require
+#: their own codec.
 CANONICAL_WIRE_ENCODING: Final = "pcm_s16le"
 
 

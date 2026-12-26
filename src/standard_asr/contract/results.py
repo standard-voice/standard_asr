@@ -32,33 +32,16 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-#: Diagnostic code attached to a :class:`TranscriptionResult` whose ``segments``
-#: include entries without a full measured span (``start`` and/or ``end`` is
-#: ``None`` -- that is, :attr:`Segment.timestamp_status` is not ``"measured"``).
-#: The per-segment truth IS the nullable ``start``/``end`` values themselves;
-#: this result-level diagnostic is the aggregate disclosure ("N of M segments
-#: lack a usable span") consumers can surface without walking the list. It
-#: lives here -- not in the emitting reducer module -- because it describes a
-#: property of the RESULT; the language codes live in
-#: :mod:`standard_asr.contract.language` for the same reason.
+#: At least one segment lacks a measured start or end time. Check
+#: :attr:`Segment.timestamp_status` before rendering subtitles.
 DIAG_SEGMENT_TIMESTAMPS_UNAVAILABLE = "segment_timestamps_unavailable"
 
-#: Diagnostic code, at level ``"warning"``, for one view of a result -- the
-#: top level, or one :class:`ChannelResult` -- whose ``segments`` is a list and
-#: whose ``text`` is not those segment texts concatenated in list order (spec
-#: TR.1). :func:`text_segments_diagnostics` builds these diagnostics, and its
-#: docstring names the calls that attach them.
+#: The top-level text or a channel's text differs from its segments joined in list order. See
+#: :func:`text_segments_diagnostics`.
 DIAG_TEXT_SEGMENTS_MISMATCH = "text_segments_mismatch"
 
-#: Diagnostic code, at level ``"warning"``, for one view of a result: the
-#: top level, or one :class:`ChannelResult`. It marks a view whose own
-#: ``words`` is ``None`` while any of its segments carries a ``words`` list,
-#: even ``[]`` (spec TR.4). "Flat" in this code means the view's own list,
-#: as opposed to the lists inside its segments.
-#: :func:`missing_words_diagnostics` builds these diagnostics.
-#: :func:`~standard_asr.runtime.interface.finalize_result` fills the missing
-#: ``words`` where it can and attaches a diagnostic with this code for each
-#: view it found, whose message says when it filled the view.
+#: The result or a channel omitted its own word list although a segment supplied one, even an
+#: empty list. The diagnostic says whether the core filled the gap.
 DIAG_FLAT_WORDS_MISSING = "flat_words_missing"
 
 

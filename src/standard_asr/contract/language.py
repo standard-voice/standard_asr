@@ -12,28 +12,20 @@ from standard_asr.contract.capabilities import ModeName
 from standard_asr.contract.exceptions import UnsupportedFeatureError
 from standard_asr.contract.results import Diagnostic, to_json_value
 
-#: Reserved token meaning "let the engine auto-detect the language".
-#: This is NOT a BCP-47 tag; it is a Standard ASR reserved word.
+#: Ask the engine to detect the language. This reserved value is not a language tag.
 AUTO = "auto"
 
-#: Stable machine-readable diagnostic codes emitted by language resolution.
-#: A diagnostic ``code`` is a wire-visible contract: downstream consumers (the
-#: compliance suite, the server, applications) match on it, so it MUST have a
-#: single source of truth exported as a module constant -- a consumer
-#: hard-coding the literal would silently match (or log) the wrong contract
-#: after a rename. This mirrors the ``DIAG_*`` convention ``runtime.gating``
-#: established for its codes; keep the two modules consistent.
+#: The engine could not use the requested candidate list.
 DIAG_CANDIDATE_LANGUAGES_IGNORED = "candidate_languages_ignored"
+#: The core removed a candidate the engine cannot detect.
 DIAG_CANDIDATE_LANGUAGE_DROPPED = "candidate_language_dropped"
+#: The list exceeded the engine's limit. Earlier surviving candidates take priority.
 DIAG_CANDIDATE_LANGUAGES_TRUNCATED = "candidate_languages_truncated"
-#: The remaining language-family codes are emitted by the engine base's
-#: language-axis resolution (``EngineBase._resolve_language_axis``), which has
-#: the engine context (``default_language``, selectable set) this module never
-#: sees -- but their single source of truth still lives HERE, with the rest of
-#: the language-family codes, so a consumer imports every language diagnostic
-#: code from one contract module.
+#: The mode does not support a language override. The engine uses the configured default.
 DIAG_LANGUAGE_FELL_BACK = "language_fell_back"
+#: The language did not match a selectable tag. The engine uses the configured default.
 DIAG_LANGUAGE_NOT_SELECTABLE = "language_not_selectable"
+#: A less specific tag matched. The full requested tag still reaches the engine.
 DIAG_LANGUAGE_REFINEMENT_ACCEPTED = "language_refinement_accepted"
 
 _BCP47_RE = re.compile(r"^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$")

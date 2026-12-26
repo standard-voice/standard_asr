@@ -74,35 +74,18 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from standard_asr.contract._json_extra import JsonExtraModel
 
+#: Units an engine can advertise for time-aligned text.
 WordTimestampGranularityName = Literal["word", "segment", "char"]
 
-#: The closed set of mode-domain names (spec: the capability tree's top-level
-#: partitions). Homed here -- the module that DEFINES the mode domains -- so
-#: contract-layer signatures (for example, ``effective_candidate_languages``'s
-#: ``mode``) can use the precise type without importing upward from
-#: ``runtime.gating`` (which re-exports it as ``Mode``).
+#: The two inference modes. A feature available in one mode can be unavailable in the other.
 ModeName = Literal["batch", "streaming"]
 
 #: Mode values that count as "not supported" for nodes of the enum/mode shape.
 _UNSUPPORTED_MODES = frozenset({"none", "unsupported"})
 
-#: What a node is for: the ``role`` field of every typed capability node and
-#: constraint submodel. A container has none, and a raw ``x_*`` node has one
-#: only when its declaration writes it. The role is a separate axis from a
-#: capability node's shape (flag, bounded, or enum/mode).
-#: ``requestable``: an application can ask for the feature in a request; a
-#: standard node is requested through one ``RuntimeParams`` field, as
-#: ``diarization`` and ``word_timestamps`` are.
-#: ``trait``: a property, a behavior, or a promise of the engine that no
-#: standard ``RuntimeParams`` field requests, such as ``streaming_input`` or
-#: ``streaming.finality_level``. A supported trait node states a fact and
-#: grants nothing a request can ask for.
-#: ``constraints``: the machine-checkable bounds of one requestable feature,
-#: held in its ``constraints`` submodel, such as
-#: ``guidance.phrase_hints.constraints.max_terms``.
-#: There is no ``observation`` role: a declaration is static, so a fact that
-#: changes with the host machine lives outside the capability tree. Each
-#: node class fixes one value; this alias states the domain only.
+#: A requestable feature has a corresponding request field. A trait describes engine behavior,
+#: such as whether it emits partials. Constraints give the limits on a request, such as the
+#: number of phrase hints. A container has no role. An extension can declare one explicitly.
 CapabilityRole = Literal["requestable", "trait", "constraints"]
 
 #: Reserved prefix for experimental extension capabilities

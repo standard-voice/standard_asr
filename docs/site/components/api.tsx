@@ -11,9 +11,15 @@ import {
   type DocSection,
   type NamedItem,
   exportGroups,
+  isConstant,
   resolveSymbol,
 } from '@/lib/api';
-import { annotationText, classSignatureOf, mergedAttributeRows, signatureOf } from '@/lib/api-text';
+import {
+  classSignatureOf,
+  memberSignature,
+  mergedAttributeRows,
+  signatureOf,
+} from '@/lib/api-text';
 import { markdownToHtml } from '@/lib/markdown';
 import { codeToHtml } from 'shiki';
 import { gitConfig } from '@/lib/shared';
@@ -336,7 +342,6 @@ async function ClassDoc({ cls }: { cls: ApiClass }) {
           <SectionLabel>Attributes</SectionLabel>
           <NamedItems
             items={attributeRows}
-
             rowId={(item) => (item.name ? `${cls.name}.${item.name}` : undefined)}
           />
         </div>
@@ -353,10 +358,6 @@ async function ClassDoc({ cls }: { cls: ApiClass }) {
 }
 
 async function AttributeDoc({ attr }: { attr: ApiAttribute }) {
-  let code = attr.name;
-  if (attr.annotation) code += `: ${annotationText(attr.annotation)}`;
-  if (attr.default !== null) code += ` = ${attr.default}`;
-  if (attr.constraints.length > 0) code += `  # ${attr.constraints.join(', ')}`;
   return (
     <section className="flex flex-col gap-3">
       <MemberHeader
@@ -366,7 +367,7 @@ async function AttributeDoc({ attr }: { attr: ApiAttribute }) {
         source={attr.source}
         level={2}
       />
-      <Signature code={code} />
+      <Signature code={memberSignature(attr)} />
       <Sections sections={attr.docstring} />
     </section>
   );
@@ -379,15 +380,40 @@ function MemberDoc({ member }: { member: ApiMember }) {
 }
 
 export async function ApiModuleDoc({ module }: { module: ApiModuleData }) {
+  const constants = module.members.filter(isConstant);
   return (
     <div className="flex min-w-0 flex-col gap-10 [overflow-wrap:anywhere]">
       <div className="scroll-mt-28" id={`module-${module.path}`}>
         <code>{module.path}</code>
         <Sections sections={module.docstring} />
       </div>
-      {module.members.map((member) => (
-        <MemberDoc key={member.name} member={member} />
-      ))}
+      {module.members
+        .filter((member) => !isConstant(member))
+        .map((member) => (
+          <MemberDoc key={member.name} member={member} />
+        ))}
+      {constants.length > 0 ? (
+        <section>
+          <h2 id={`constants-${module.path}`} className="mt-0 scroll-mt-28">
+            Constants
+          </h2>
+          <dl className="divide-y border-y">
+            {constants.map((attr) => (
+              <div key={attr.name} id={attr.name} className="scroll-mt-28 py-3 target:bg-fd-accent">
+                <dt className="not-prose flex flex-wrap items-baseline gap-1">
+                  <a href={`#${attr.name}`} className="text-sm font-medium hover:underline">
+                    <code>{memberSignature(attr)}</code>
+                  </a>
+                  <SourceLink source={attr.source} />
+                </dt>
+                <dd className="m-0 text-sm [&_p]:my-1">
+                  <Sections sections={attr.docstring} />
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
       {exportGroups(module).map((group) => (
         <section key={group.id}>
           <h2 id={group.id} className="mt-0 scroll-mt-28">
