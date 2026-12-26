@@ -572,3 +572,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 新副本能否只看網站說明完成建置
 
 `docs/site/README.md:14` 先啟動才交代 Python 環境。依 `package.json` 的 `generate:api` 和 `ci.yml:545–601` 將同步前置，補上子目錄選單、移動章節、API 產生、前綴和匯出檔案。新副本直接跑四段命令（uv 0.11.21、Python 3.13、Node 24.22.3、pnpm 11.15.1）。開發伺服器實讀三頁，靜態站再讀三頁、搜尋檔、全站及單頁 Markdown。型別、三個 JS 測試、格式、建置與 8,210 筆離線連結通過，732 筆排除。`next dev` 在這個版本會另外產生兩個本機指引檔，指南提醒勿誤交。
+
+## 發版前能中止的時機
+
+舊 `RELEASING.md:7–19,163–194` 讓人以為每次都有人工核准、重跑必定能續作。`.github/workflows/release.yml:332,479–512` 僅引用環境，且 `main` 已換版就不再補開 PR。按 `feat_plan/release-pipeline-redesign.md` §2.4 與 §6 分開保護設定與工作流。補充 `scripts/release_index.py:310` 只查有無證明包、AR.1 的完整凍結條件與站外設定前提。未改發行政策。81 個發版測試通過。在暫存副本模擬 `0.2.0rc1` 後再加一筆提交，正確選回前一筆。以 uv 0.11.21 在兩個獨立副本依工作流擷取同一段筆記並建置，wheel、sdist 分別得到相同 SHA-256，安裝、匯入與 CLI 正常。另實跑 PyPI `0.1.1` 的手動檢查。未觸發 Actions、查改外部保護設定或發佈。

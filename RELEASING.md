@@ -1,86 +1,161 @@
 # Releasing Standard ASR
 
-This is the maintainer runbook for publishing the **`standard-asr`** core package with the Release workflow, [`.github/workflows/release.yml`](.github/workflows/release.yml). It covers the one-time setup, the three steps of a release, and what to do when a run fails.
+Use the [Release workflow](.github/workflows/release.yml) to publish the `standard-asr` core package. If a run stopped, [check what is already public](#when-a-run-fails) before starting another. For a new repository or publisher, complete the [one-time setup](#one-time-setup) first.
 
 ## Summary
 
-After the one-time setup exists, a release takes three actions from a maintainer:
+1. Merge the release pull request last. The commit that sets the version determines the files and notes that ship.
+2. Run **Release** from `main`. Review the TestPyPI rehearsal before approving PyPI when the `pypi` environment requires review. Without that protection, the workflow proceeds automatically.
+3. Merge the pull request that sets the next development version. Approve its CI runs if GitHub holds them.
 
-1. **Merge the release pull request**, `chore(release): vX.Y.Z`. It sets the version, adds the `CHANGELOG.md` section, and updates `uv.lock`.
-2. **Run the Release workflow from `main`.** Its jobs run in this order, each after the one before it succeeded:
-   1. `prepare` runs the guards, builds the release commit, smoke-tests the wheel and the sdist, and checks what both indexes already hold.
-   2. `publish-testpypi` uploads to TestPyPI, and `verify-testpypi` checks that TestPyPI holds this build, with attestations, and that it installs.
-   3. `publish-pypi` waits for a maintainer to approve the `pypi` environment, then uploads to PyPI.
-   4. `verify-pypi` runs the same checks against PyPI.
-   5. `github-release` creates the tag `vX.Y.Z` and the GitHub Release, with the CHANGELOG section as the notes.
-   6. `dev-bump` commits the next development version to a branch, opens its pull request, and assigns it to you.
-3. **Merge the dev-bump pull request.** GitHub holds its CI runs until you select **Approve workflows to run** in its merge box. Merge it after `checks-complete` passes.
+Two decisions are hard to undo. Uploading even one file to either index reserves its filename. The first public distribution of a new engine protocol generation freezes its semantics. The repository's TestPyPI rehearsal counts for filenames only.
 
-There are no long-lived PyPI API tokens: the publish jobs authenticate with Trusted Publishing. A run that fails can run again: a second run of the same version resumes the first, with the same bytes (see "When a run fails").
+## Cutting a release
 
-## Release architecture
+### Step 1 — the release pull request
 
-### What publishes
+Choose a [package version](#versioning-policy) and [check the protocol generation](#protocol-generations). This pull request example uses `0.2.0rc1` to illustrate a release candidate. Substitute the version you intend to publish.
 
-This repo publishes exactly one distribution: **`standard-asr`**. Engine plugins live in their own repositories (for example, `std-faster-whisper`, `std-mlx-audio`), each with its own PyPI project, trusted publisher, and release cadence. That keeps engine dependencies and licenses isolated from the core package.
+1. Set `project.version` in [pyproject.toml](pyproject.toml) to the normalized version, for example `"0.2.0rc1"`.
+2. In [CHANGELOG.md](CHANGELOG.md), move the unreleased changes under `## [0.2.0rc1] - YYYY-MM-DD` with the release date. Leave an empty `## [Unreleased]` above it and update the comparison links at the end. Review the text up to the next `## [` heading. These lines become the GitHub Release notes.
+3. Run `uv lock` to record the version. Check the version and build in a clean checkout. The last command **clears `dist/`**. Save any files you still need first.
 
-### Toolchain choices
+```bash
+uv version --short
+uv lock --check
+uv build --package standard-asr --no-sources --out-dir dist --clear --no-create-gitignore
+```
 
-- **Build frontend:** `uv build --package standard-asr --no-sources --out-dir dist --clear --no-create-gitignore`, run on a detached checkout of the release commit. `--no-sources` is intentional: it proves the package builds from standards-compliant publishable metadata instead of accidentally relying on workspace or local source overrides. `--no-create-gitignore` keeps uv from writing a `.gitignore` into `dist/`, where the digest guard accepts exactly the wheel and the sdist.
-- **Build uv:** the uv whose version is the lower bound of the `uv-build` requirement in `[build-system].requires` at the release commit. uv builds with its own bundled copy of `uv_build` when its version satisfies that requirement ([uv docs](https://docs.astral.sh/uv/concepts/build-backend/#bundled-build-backend)). The lower bound always does, so the release commit fixes the whole recipe, and a second run builds the same bytes. `UV_VERSION` in `release.yml` names the uv for the workflow's other commands: reading the version, the install checks, and the dev-bump commit.
-- **Build backend:** `uv_build`, capped to the current minor series in `pyproject.toml`. The cap is on the build tool, not a runtime dependency.
-- **Publish action:** `pypa/gh-action-pypi-publish`, using PyPI Trusted Publishing and PEP 740 attestations. uv can publish packages, but the PyPA action is PyPI's recommended GitHub Actions path for tokenless publishing and attestation upload. uv remains the source of truth for building and smoke testing the distribution files.
-- **Version source:** static `project.version` in `pyproject.toml`. The workflow creates the git tag `vX.Y.Z` from it, at the release commit.
+The printed version should match the literal in `pyproject.toml`. Expect one wheel and one source distribution (sdist). To reproduce the workflow's build, use [the uv version at the build requirement's lower bound](#toolchain-choices).
 
-### Trust boundaries
+Title the pull request `chore(release): vX.Y.Z`, substituting the full version. Wait for `checks-complete`. Squash the pull request or create a merge commit. That way the version, `uv.lock`, and notes arrive together on the first-parent history of `main`.
 
-The workflow runs seven jobs, and each holds only the permissions it needs:
+CI runs on the last commit of a push. Landing the commits separately can set the version in an earlier commit without a successful check or without the notes. Later changes on `main` go into the next release even while the version still looks the same. See [how to include a late fix](#a-fix-after-the-release-commit).
 
-| Job | Permissions | What it does |
-| --- | --- | --- |
-| `prepare` | `contents: read`, `checks: read` | Runs the guards, builds, smoke-tests, and uploads the workflow artifact `standard-asr-release`: the wheel, the sdist, and the release notes. |
-| `publish-testpypi` | `id-token: write`, `contents: read`; environment `testpypi` | Downloads the workflow artifact and uploads the wheel and the sdist to TestPyPI. |
-| `verify-testpypi` | `contents: read` | Checks the digests and the attestations on TestPyPI, and installs from it. |
-| `publish-pypi` | `id-token: write`, `contents: read`; environment `pypi` | Downloads the workflow artifact and uploads the wheel and the sdist to PyPI, after approval. |
-| `verify-pypi` | `contents: read` | Runs the same checks against PyPI. |
-| `github-release` | `contents: write` | Creates the tag and the GitHub Release, or confirms the ones that exist. |
-| `dev-bump` | `contents: write`, `pull-requests: write` | Commits the next development version to the branch `release/dev-bump-vX.Y.Z`, opens its pull request, and assigns it to the account that started the run. |
+### Step 2 — run the workflow
 
-The two publish jobs are the only ones that can request an OIDC token, and they only download the files `prepare` checked and upload them. This keeps the high-privilege jobs small and auditable.
+In GitHub, open **Actions → Release → Run workflow**. Select `main`. The workflow takes no other input.
 
-### Guards
+Read the `prepare` log when the job starts. Check the release commit and the list of later commits excluded from this build. If the commit is wrong, cancel before upload. Check the state of both indexes if the upload may have started.
 
-The `prepare` job stops the run, before anything is public, unless each check passes. The checks run in this order:
+When `publish-pypi` waits for review, inspect [the TestPyPI project](https://test.pypi.org/project/standard-asr/). Check the version, README, classifiers, project links, and metadata. Approve the `pypi` deployment only if these match your release. The workflow [checks the files and installs on both indexes](#checks-after-upload).
 
-1. **Default branch.** The run was started from the branch `main`: the check compares the full ref, `refs/heads/main`, because a tag named `main` has the same short name.
-2. **Normalized version.** `pyproject.toml` writes the version in the normalized form that uv prints, because the release commit search compares the written string.
-3. **Releasable version.** `scripts/release_version.py classify` refuses a development version and a version outside the versioning policy below, and decides whether the release is a pre-release.
-4. **Release commit.** `scripts/release_commit.py` finds the newest commit on the first-parent history of `main` that set the version, and a successful `checks-complete` check run must exist on it.
-5. **CHANGELOG section.** `CHANGELOG.md` at the release commit has a non-empty `## [X.Y.Z]` section, which becomes the release notes.
-6. **Tag and release.** A tag `vX.Y.Z` or a GitHub Release that already exists matches this run (`scripts/release_github.py check`).
-7. **Wheel hygiene.** The wheel contains only package source files (`.py`, `.pyi`, `py.typed`).
-8. **Smoke tests.** The wheel and the sdist import in isolated environments and report the version, and `standard-asr --help` runs from the wheel.
-9. **Digest guard.** `dist/` holds exactly the wheel and the sdist, and each index lacks the version or holds only files with this build's sha256 (`scripts/release_index.py guard`).
+After PyPI verification, the workflow creates the GitHub tag and release at the release commit. Avoid merging workflow changes until that finishes. Even an action update during the approval wait can require a [manual release command](#github-release).
 
-The distribution files go to TestPyPI for the rehearsal and to PyPI, the canonical channel for a pip package, for the release, with PEP 740 attestations on both. The GitHub Release carries the notes and GitHub's auto-generated source archives. The workflow never uploads wheels or sdists to the Release, so it stays compatible with immutable releases.
+To repeat the basic CLI check after publication, replace `0.1.1` with the version you released. The refresh option asks uv to revalidate its cached index entry.
 
-The [design case](docs/internal/feat_plan/release-pipeline-redesign.md) explains why the pipeline works this way.
+```bash
+uv run --isolated --no-project --refresh-package standard-asr --with "standard-asr==0.1.1" standard-asr --help
+```
+
+### Step 3 — the dev-bump pull request
+
+Open the pull request linked from the run summary. The `dev-bump` job assigns it to the person who started the run. If GitHub holds CI because the workflow token opened the pull request, select **Approve workflows to run** in the merge box. Merge promptly once `checks-complete` passes.
+
+The job checks the current tip of `main`. If the version has already changed, it stops without opening a pull request. Otherwise it uses `release/dev-bump-vX.Y.Z` and commits the next version and `uv.lock` with the subject `chore: bump version to <next>`. It preserves commits already on that branch. A final release such as `0.2.0` leads to `0.2.1.dev0`.
+
+Until the merge, a checkout from `main` can report the released version while including later changes. A dependency constraint cannot distinguish those builds. A new Release run can also resume the same publication. Once `main` declares a development version, the version check blocks publication.
+
+### Pre-releases
+
+Use the same workflow. It marks the GitHub Release as a pre-release. For `0.2.0rc1`, [the version script](scripts/release_version.py) chooses `0.2.0rc2.dev0` next. Alpha and beta numbers advance the same way. The next release pull request can choose another pre-release or the final version.
+
+An exact pin lets someone install a particular pre-release. To include pre-releases in pip's normal selection, use `--pre`. A pre-release on PyPI is public for the [protocol freeze](#protocol-generations).
+
+## When a run fails
+
+Find the last job that succeeded. Check both indexes, the tag, the GitHub Release, and the version on `main`. A failure after the PyPI upload can leave a working public package.
+
+To resume an unchanged build while `main` still declares that version, start **Release** again from `main`. It finds the same release commit. The digest check compares any existing files before the publish jobs skip them. The `pypi` environment can require approval again even if all files are present.
+
+### Prepare
+
+A failure here stops the run before any new upload. Use the log to find the relevant check.
+
+- **Branch or version.** Start from the default branch. For a development version, merge the release pull request first. If the written version fails a check, use the [policy](#versioning-policy) and the normalized spelling printed by uv in a new pull request. Write `0.2.0rc1` instead of `0.2.0-rc1`.
+- **No release commit.** Restore `fetch-depth: 0` for a shallow checkout. Otherwise inspect `git log --first-parent -p -- pyproject.toml` and find where the literal version first changed to this value.
+- **No successful `checks-complete`.** Wait for CI on the selected commit. A later push may have canceled that run. In that case, rerun the canceled CI workflow from **Actions** first.
+- **Missing or empty notes, unexpected wheel contents, or failed local smoke test.** [Correct the release commit](#a-fix-after-the-release-commit). Changing only the tip leaves the build unchanged.
+- **Extra files in `dist/`.** Check that the build step still clears the directory and uses `--no-create-gitignore`. Exactly the wheel and sdist belong there.
+- **Conflicting state.** Inspect [the index files](#upload-and-verification) or [the tag and release](#github-release) before retrying.
+
+### Upload and verification
+
+A waiting `publish-pypi` job needs the environment review described in [step 2](#step-2--run-the-workflow). For HTTP 403, compare the owner, repository, workflow filename, and environment with the [trusted publisher settings](#one-time-setup) on the failing index.
+
+If an upload stopped partway, a retry can supply the missing file when the existing file matches. If the index still lacks a file or a dependency download failed, check for an outage and retry. The verification jobs already allow time for the index to catch up.
+
+An unexpected filename, a different digest, or a file uploaded without an attestation requires a new version. The workflow cannot attach an attestation by uploading the same file again. If the package itself fails to install or import, ship corrected files under a new version. Yank a broken release on PyPI.
+
+### GitHub Release
+
+If this job fails, the package has passed verification on both indexes. Check `gh release view vX.Y.Z` before retrying a failed create command. A timeout can hide a successful release.
+
+- A conflicting tag, missing tag for an existing release, mismatched notes, or wrong pre-release flag needs investigation. Check the tag against the release commit and compare the notes with the changelog section at that commit. Resolve the discrepancy before retrying. Deleting a published release can permanently lose the tag name.
+- A draft can become visible only in the write-enabled job. Inspect it and either publish the correct draft or remove the unwanted draft before retrying.
+- If a ruleset blocks tag creation, review [the first-run checks](#7-checks-for-the-first-run-on-this-pipeline).
+- If workflow files differ from the default branch and the tag is missing, the workflow token cannot create the tag at that commit. The run may have warned about this in `prepare`. Download `standard-asr-release` and run the printed `gh release create` command as a maintainer from the directory containing `release-notes.md`. Check the target commit first. Then resume the workflow to open the dev-bump pull request.
+
+### Dev-bump
+
+The release is complete at this point. Recover the version change separately.
+
+- If branch or commit creation failed, resume the workflow. If necessary, open the change by hand. Use `uv version <next> --no-sync` with the next version from the log, then `uv lock`.
+- A branch with its own commits survives a retry. If it declares the wrong version, correct the version and `uv.lock` on that branch. Recreate the branch only after confirming no work would be lost.
+- If GitHub refuses to open the pull request, check [the Actions setting](#6-let-github-actions-open-pull-requests) and retry, or open the comparison link printed in the log.
+- If the pull request was closed without merging, reopen it or open another from the same branch. Change an incorrect base to `main`. If GitHub reports a merge while `main` still declares the release version, check the merge target and look for a later version change before retrying.
+- If GitHub omitted the assignee, assign yourself and follow [step 3](#step-3--the-dev-bump-pull-request).
+
+### After the dev-bump pull request merges
+
+A new run from the development version cannot resume an older release. If the GitHub Release is missing, get the release commit from the earlier `prepare` log. The workflow retains `standard-asr-release` for 90 days. Extract `release-notes.md` and confirm its contents against the release commit.
+
+The following is a command template. Replace the tag and commit, and append `--prerelease` for an alpha, beta, or release candidate.
+
+```text
+gh release create vX.Y.Z --repo standard-voice/standard_asr --target RELEASE_COMMIT_SHA --title vX.Y.Z --notes-file release-notes.md
+```
+
+### A fix after the release commit
+
+If any file of this version reached TestPyPI or PyPI, use a new version for the fix. Both indexes retain filenames.
+
+If neither index received a file, you can still choose a new version. To keep the number, merge a pull request that includes the fix, restores the previous development version, and updates `uv.lock`. Then merge the release change again. That creates a new first-parent commit setting the release version, this time with the fix.
+
+## Versioning policy
+
+The package version lives in `project.version` in [pyproject.toml](pyproject.toml). The Git tag adds a leading `v`. Use three numbers, optionally followed by a PEP 440 alpha, beta, or release candidate suffix. Examples include `0.2.0a1`, `0.2.0b1`, and `0.2.0rc1`. The workflow rejects development, post, local, and nonzero epoch versions.
+
+Before 1.0, a minor release may break compatibility. Call out breaking changes in the changelog. Keep patch releases backward compatible. From 1.0 onward, follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Yank a broken release on PyPI and ship a new patch. Never reuse a number for different files after an upload to either index.
+
+### Protocol generations
+
+An engine reports its contract in `properties.protocol_version`. Review [AR.1](docs/content/specification/protocol-version.md) and the [protocol constants](src/standard_asr/contract/protocol_version.py) independently of the package version.
+
+**Before the first public distribution of each `0.MINOR` generation**, check `CURRENT_PROTOCOL_VERSION`. Any distribution that outside consumers can rely on freezes the generation, including a wheel, sdist, or container image. Public alphas, betas, and release candidates count. The project's TestPyPI rehearsal is exempt. A breaking change after that point requires a new minor.
+
+At the first freeze, create the protocol ledger in the AR.1 specification. At each freeze, record the token, date, specification snapshot commit, compatibility classification, new feature minimums, superseded generations, and any temporary aliases with their limits. The package changelog records implementation releases.
+
+**Before 1.0**, rehearse the promotion on a branch. A `1.0.0rcN` package still declares and freezes the newest `0.N` generation. If a change breaks that contract, open another `0.MINOR` for the next candidate. Promote the last frozen contract unchanged for the final release. Keep the stable token out of public distributions until then.
+
+1. Set the current protocol to `1.0.0` and `SUPPORTED_PROTOCOL_MAJOR` to `1`. Keep the features promoted into the baseline in `PROTOCOL_FEATURE_MINIMUMS` and set their minimums to `1.0.0`.
+2. Decide how to treat plugins declaring the last frozen `0.N.P`. Follow AR.1 for coordinated upgrades, a temporary alias, or dual support during the candidate period. Normalize an alias before all comparisons. Record the alias decision, the policy for supporting more than one major, and the promotion in the ledger. Revisit support for multiple majors before introducing major 2.
+3. Update the [wire declaration](docs/content/specification/server-api.md) in the same release. Add `1.0.x` to `/v1` if the representation stays the same. Otherwise open a new wire version.
+4. Point the first-party plugins at the promoted core and run their compliance suites before publishing.
+
+Before protocol 1.1, decide how an older core should represent a newer minor over `/v1`. Options include exposing the common subset, filtering unfamiliar requestable capabilities, or setting a minimum core version. Update the wire declaration with that decision.
 
 ## One-time setup
 
-Do this once per index. These are external settings and cannot be committed to the repo.
+Check the actual account and repository settings. They live outside the workflow file.
 
 ### 1. Prerequisites
 
-- PyPI and TestPyPI accounts with 2FA enabled.
-- Administrator access to `standard-voice/standard_asr`.
-- The workflow file committed at `.github/workflows/release.yml`.
-
-Use pending publishers if the `standard-asr` project does not exist yet. A pending publisher creates the project on first successful upload, but it does not reserve the name before that first upload.
+Use PyPI and TestPyPI accounts with two-factor authentication and administrator access to `standard-voice/standard_asr`. Commit [release.yml](.github/workflows/release.yml) before setting up the publishers.
 
 ### 2. Configure the PyPI trusted publisher
 
-On <https://pypi.org/manage/account/publishing/> add a pending GitHub publisher:
+Use the project's publishing settings if `standard-asr` exists. For a new project, [add a pending publisher](https://pypi.org/manage/account/publishing/). The first successful upload creates the project. A pending entry alone does not reserve its name.
 
 | Field | Value |
 | --- | --- |
@@ -90,205 +165,95 @@ On <https://pypi.org/manage/account/publishing/> add a pending GitHub publisher:
 | Workflow name | `release.yml` |
 | Environment name | `pypi` |
 
-If the project already exists, add the same publisher under the project's settings instead of the account-level pending publisher page.
-
 ### 3. Configure the TestPyPI trusted publisher
 
-Repeat the same setup on <https://test.pypi.org/manage/account/publishing/>, but set:
-
-| Field | Value |
-| --- | --- |
-| Environment name | `testpypi` |
-
-PyPI and TestPyPI are separate services. Configure both.
+TestPyPI requires its own registration. Use the same fields in the project settings or [TestPyPI pending publishers](https://test.pypi.org/manage/account/publishing/), with `testpypi` as the environment.
 
 ### 4. Create the GitHub environments
 
-In GitHub: **Settings -> Environments**.
+In **Settings → Environments**, create both environments. Trusted Publishing uses the environment names. Do not store PyPI secrets.
 
-| Environment | Used by | Protection |
-| --- | --- | --- |
-| `pypi` | `publish-pypi` -> PyPI | A required reviewer for the first one or two releases on this pipeline (design case, section 2.4). Turn on "Prevent self-review" once a second maintainer can approve. |
-| `testpypi` | `publish-testpypi` -> TestPyPI | None: the rehearsal runs in every release without an approval. |
-
-Do not add PyPI secrets. Trusted Publishing does not use them.
+- `testpypi` runs the rehearsal without approval.
+- `pypi` requires a reviewer for the first one or two releases on the new pipeline. Enable **Prevent self-review** when a second maintainer can approve. The [release design](docs/internal/feat_plan/release-pipeline-redesign.md) calls for removing the initial review requirement after that trial. Keep the environment itself.
 
 ### 5. Protect `main`
 
-Branch protection for `main` should require exactly the aggregate `checks-complete` status. The release workflow requires the same status on the release commit.
+Require the aggregate `checks-complete` status on `main`. This is the single required check. The workflow looks for a successful GitHub Actions run with that name on the release commit.
 
 ### 6. Let GitHub Actions open pull requests
 
-The `dev-bump` job opens its pull request with the workflow token, and GitHub allows that only where the repository does. In GitHub: **Settings -> Actions -> General**, under **Workflow permissions**, turn on **Allow GitHub Actions to create and approve pull requests**, and save. Leave the default workflow permissions above it at read access. A repository in an organization starts from the organization's choice: if you cannot turn the box on here, an organization owner turns on the same box under the organization's **Settings -> Actions -> General** first.
+In **Settings → Actions → General → Workflow permissions**, leave the default at read access. Enable **Allow GitHub Actions to create and approve pull requests** and save. If unavailable, ask an organization owner to enable the same setting for the organization first.
 
-Without it, the job fails after the release is complete and prints the link that opens the pull request by hand (see "When a run fails").
-
-The same box lets a workflow approve a pull request. While `main` requires no approving review, such an approval changes nothing. If a ruleset on `main` ever requires one, any workflow that holds `pull-requests: write` could give it, `dependency-review.yml` included, so look at this setting again then.
+This lets `dev-bump` open its pull request. It also lets workflows with `pull-requests: write` approve pull requests. Review this setting again if `main` starts requiring an approving review, including the permissions of [dependency review](.github/workflows/dependency-review.yml).
 
 ### 7. Checks for the first run on this pipeline
 
-Before the first run:
+Confirm that both publishers name `release.yml` and their respective environments. Check that the `release-tags` ruleset lets the workflow token create a tag, with a bypass if needed. Tag creation happens after PyPI publication.
 
-- Check that the `release-tags` ruleset lets the GitHub Actions token create tags. The `github-release` job creates `vX.Y.Z` through `gh release create` after PyPI is live, so a ruleset that blocks it stops the run there. Give the token a bypass if the ruleset needs one (design case, sections 5 and 7).
-- Check that both trusted publishers name the workflow `release.yml` and their environment, `pypi` or `testpypi`.
+The [release plan](docs/internal/feat_plan/release-pipeline-redesign.md) leaves immutable releases and the `release-tags` deletion rule off until several clean releases. Maintainers decide when that condition is met.
 
-When the first dev-bump pull request opens:
+Inspect the first dev-bump commit for GitHub's **Verified** badge. The workflow uses `createCommitOnBranch`, which GitHub signs when supported. A rule requiring signed commits can block an unsigned one.
 
-- Check that its commit shows GitHub's "Verified" badge. The job makes the commit through the GraphQL mutation `createCommitOnBranch`, which GitHub signs "if supported" ([GraphQL reference](https://docs.github.com/en/graphql/reference/commits#mutation-createcommitonbranch)). A ruleset that requires signed commits would block the merge of an unsigned one.
+## Release architecture
 
-## Cutting a release
+### What publishes
 
-### Step 1 — the release pull request
+This repository publishes one distribution, `standard-asr`. Each index receives the wheel and sdist with PEP 740 attestations. The GitHub Release carries the notes and GitHub's source archives. The workflow uploads no distribution files there.
 
-1. Decide the version using the policy below.
-2. Set `version = "X.Y.Z"` in `pyproject.toml`.
-3. Move the `[Unreleased]` content of `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` section, and add a fresh empty `## [Unreleased]` section above it. The workflow takes the release notes from this section.
-4. Update the compare links at the bottom of `CHANGELOG.md`.
-5. Run `uv lock`, because `uv.lock` records the project's version.
+### Trust boundaries
 
-Local sanity checks:
+Jobs run in the order below. The two publish jobs can request OpenID Connect tokens. They download the checked artifact and pass the distributions to the PyPA publish action using Trusted Publishing. No long-lived PyPI token is required.
 
-```bash
-uv version --short
-uv lock --check
-uv build --package standard-asr --no-sources --out-dir dist --clear --no-create-gitignore
-```
+| Job | GitHub permissions | Result |
+| --- | --- | --- |
+| `prepare` | `contents: read`, `checks: read` | Uploads `standard-asr-release` with the wheel, sdist, and notes. |
+| `publish-testpypi` | `contents: read`, `id-token: write` | Uploads through `testpypi`. |
+| `verify-testpypi` | `contents: read` | Checks the files and installs the rehearsal build. |
+| `publish-pypi` | `contents: read`, `id-token: write` | Uploads through `pypi`. |
+| `verify-pypi` | `contents: read` | Checks the files and installs the public build. |
+| `github-release` | `contents: write` | Creates or confirms the tag and GitHub Release. |
+| `dev-bump` | `contents: write`, `pull-requests: write` | Opens or finds the next development version pull request and assigns it. |
 
-The printed version must be `X.Y.Z`.
+### Toolchain choices
 
-Title the pull request `chore(release): vX.Y.Z`, and merge it after `checks-complete` passes, as one commit on `main`: squash it, or use a merge commit. The workflow releases the commit on `main` that set the version, and CI runs once per push, on its last commit. If the pull request's commits land on `main` one by one, an earlier commit can become the release commit, one without a `checks-complete` run or without the CHANGELOG section.
+The release commit pins the build recipe. The workflow checks it out detached and uses the uv version at the lower bound of `uv-build` in `[build-system].requires`. The upper bound keeps the backend in the chosen minor series. This uv can use its [bundled backend](https://docs.astral.sh/uv/concepts/build-backend/#bundled-build-backend) and also runs the local smoke tests. The workflow's separate `UV_VERSION` supplies uv for reading the version, checking index installs, and updating the development version.
 
-Merge the release pull request last, after everything the release should contain, and run the workflow right after it merges. The release contains `main` up to the release commit: a pull request merged after it goes to the next version, even though `main` still declares `X.Y.Z`. And a pull request that changes a workflow, a Dependabot update of an action included, makes the release step stop for a manual command ("When a run fails") if it merges before the run finishes, including while the run waits for the `pypi` approval.
+The [build command](#step-1--the-release-pull-request) disables local source overrides with `--no-sources` to exercise publishable metadata. `--no-create-gitignore` keeps `dist/` free of files the digest check would reject.
 
-### Step 2 — run the workflow
+### Guards
 
-1. GitHub -> **Actions** -> **Release** -> **Run workflow**. Select `main`; there are no inputs.
-2. Read the log of the `prepare` job. It prints the release commit and the commits on `main` after it, which are not part of this release. If the release commit is not the one you expect, cancel the run: nothing is public yet.
-3. When the run pauses before `publish-pypi`, look at the rehearsal on <https://test.pypi.org/project/standard-asr/>: the README, the classifiers, the project URLs, and the metadata should render correctly. Then approve the `pypi` environment.
-4. The run uploads to PyPI, checks PyPI, creates the GitHub Release `vX.Y.Z` at the release commit, and opens the dev-bump pull request.
+The `prepare` job makes these checks before upload.
 
-The workflow checks each index after its upload, so these checks need no manual step:
+1. Compare the full ref with the repository's default branch, normally `refs/heads/main`. A tag called `main` fails.
+2. Compare the written version with `uv version --short` and [classify it](scripts/release_version.py).
+3. [Find the newest first-parent commit](scripts/release_commit.py) that set this version. Require `checks-complete` on that commit and a nonempty changelog section there.
+4. [Compare any tag and release](scripts/release_github.py) with the expected commit, notes, and pre-release flag.
+5. Build the two distributions. Within `standard_asr/`, the wheel may contain only Python source, `.pyi` stubs, and `py.typed`. Import both distributions in isolated environments, check their versions and exports, and run `standard-asr --help` from the wheel.
+6. [Check the distribution files](scripts/release_index.py). Require exactly the two expected filenames locally. Each index must either lack this version or hold only matching filenames and SHA-256 digests. A matching subset permits resuming an interrupted upload.
 
-- **Files.** The index holds every built file with the same sha256, and each file has a PEP 740 attestation on the index's integrity API.
-- **TestPyPI install.** `standard-asr==X.Y.Z` comes from TestPyPI alone, without its dependencies, and the dependencies, read from the installed package's metadata, come from PyPI alone. Each install names its one index with `--default-index`: uv's `--index` would only put TestPyPI in front of PyPI, so a package TestPyPI does not serve would come from PyPI and the check would pass on the wrong index. TestPyPI also hosts packages named `numpy` and `pydantic`, so taking only `standard-asr` from it keeps them out of the check. Then the job runs `uv pip check`, imports the package, checks its version, and runs `standard-asr --help`.
-- **PyPI install.** `standard-asr==X.Y.Z` installs from PyPI in an isolated environment, imports, reports the version, and runs `standard-asr --help`.
+### Checks after upload
 
-To check by hand after the release:
+On each index, verification waits for both digests to match. It also checks that the integrity API returns a nonempty list of attestation bundles for each file. This check establishes the presence of a bundle. It does not verify its signature or publisher identity.
 
-```bash
-uv run --isolated --no-project --refresh-package standard-asr --with "standard-asr==X.Y.Z" standard-asr --help
-```
+The TestPyPI check gets only `standard-asr` from TestPyPI, using `--no-deps` and `--default-index`. Adding TestPyPI with `--index` would still allow fallback to PyPI. The job reads the installed metadata, installs the core dependencies from PyPI alone, and runs `uv pip check`. That keeps unrelated packages with the same dependency names on TestPyPI out of the environment.
 
-`--refresh-package` makes uv revalidate its cached copy of the index page, which it may otherwise reuse for several minutes. The install checks in the workflow pass it on every attempt too.
-
-### Step 3 — the dev-bump pull request
-
-The `dev-bump` job commits `chore: bump version to <next>` to the branch `release/dev-bump-vX.Y.Z`. It sets the next development version, `X.Y.(Z+1).dev0` after a final release or `X.Y.Zrc(N+1).dev0` after `X.Y.ZrcN`, and updates `uv.lock`. Then it opens the pull request from that branch and assigns it to the account that started the run, so GitHub notifies you by default. The run's summary page links to it too.
-
-1. Open the pull request. GitHub holds the CI runs of a pull request that the workflow token opens ([GitHub docs](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)), so select **Approve workflows to run** in its merge box. A pull request you opened yourself runs CI at once.
-2. Wait for `checks-complete` to pass.
-3. Merge it.
-
-Until it merges, `main` still declares `X.Y.Z`, and a second run of the workflow resumes the release. After it merges, the first guard stops every new run from `main` until the next release pull request merges.
-
-Merge it right after its CI passes. Until it merges, an install from `main`, which the first-party plugins use, reports version `X.Y.Z` while it contains the commits after the release, so a requirement such as `standard-asr>=X.Y.Z` cannot tell the two apart.
-
-### Pre-releases
-
-A version such as `X.Y.ZaN`, `X.Y.ZbN`, or `X.Y.ZrcN` rides the same pipeline. The GitHub Release is marked as a pre-release, and the dev-bump pull request sets the next pre-release number as a development version, such as `X.Y.Zrc(N+1).dev0`, so the next release pull request can choose the next pre-release or the final version. Installers skip a pre-release unless asked: pip needs `--pre` or an exact pin. A pre-release on PyPI is still public; see "Protocol generations".
-
-## When a run fails
-
-Read the error in the job that failed. A second run of the same version resumes the first: it finds the same release commit, builds the same bytes, skips the files the indexes already hold, and finishes what is left. To start it, run the workflow from `main` again. It waits for the `pypi` approval again, even when PyPI already holds every file.
-
-| Step | What the log says | What is public | What to do |
-| --- | --- | --- | --- |
-| `prepare` | "Run the release workflow from 'main'." | Nothing new | Start the run from the branch `main`, not from a tag or another branch. |
-| `prepare` | "pyproject.toml writes the version as" one form, "which uv normalizes to" another. | Nothing new | Write the normalized form that the message names (`0.2.0rc1`, not `0.2.0-rc1`) in `pyproject.toml`, in a new release pull request. |
-| `prepare` | The version is "a development version". | Nothing new | No release pull request has merged since the last release, which is the normal state between releases. Merge the release pull request, then run the workflow. |
-| `prepare` | The version is "outside the versioning policy", or "not a PEP 440 version". | Nothing new | Set a version the policy allows in a new release pull request. |
-| `prepare` | "No commit on the first-parent history" sets the version. | Nothing new | The normalized-version check runs first, so this should not happen. If it does, read the first-parent history of `pyproject.toml` on `main` (`git log --first-parent -p -- pyproject.toml`) to see which commit set the version, and how. |
-| `prepare` | "The checkout is shallow". | Nothing new | The `prepare` checkout in `release.yml` must keep `fetch-depth: 0`. Restore it, then run again. |
-| `prepare` | "No successful 'checks-complete' check run". | Nothing new | Wait for CI on the release commit, then run again. A push to `main` cancels the CI run still in progress for the commit before it, so if the run on the release commit was canceled, re-run it from the **Actions** tab first. |
-| `prepare` | CHANGELOG.md "has no section". | Nothing new | The notes come from the release commit, so the section needs a new release commit: see "A fix after the release commit". |
-| `prepare` | The tag "points at" another commit, the release "exists but its tag does not", or it has "notes that differ" or the wrong pre-release flag. | The tag or the release | Find out how the tag or the release got there before you change anything. Make it match this run (the tag at the release commit, the notes equal to the CHANGELOG section, the pre-release flag that fits the version), then run again. |
-| `prepare` | The wheel "ships unexpected non-source files", or a smoke test fails. | Nothing new | Fix the source: see "A fix after the release commit". |
-| `prepare` | `dist/` "holds" other files, and "a release of X.Y.Z is exactly" the wheel and the sdist. | Nothing new | The build wrote a file besides the wheel and the sdist. The build step in `release.yml` must keep `--no-create-gitignore`; fix it, then run again. |
-| `prepare` | An index "already holds" the version "with other content". | Files of `X.Y.Z` on that index | The index keeps filenames forever, and this build cannot match its files. Release a new version. |
-| `publish-testpypi`, `publish-pypi` | HTTP 403 from the trusted publisher. | Nothing new on that index | The publisher fields on the index must match the owner, the repository, the workflow filename, and the environment exactly. Fix them, then run again. |
-| `publish-pypi` | The job waits. | The rehearsal on TestPyPI | The `pypi` environment needs approval. Review and approve the deployment. |
-| `publish-testpypi`, `publish-pypi` | The upload failed partway. | Some files of `X.Y.Z` on that index | Run again. The digest guard confirms that the files the index holds are this build, and the publish uploads the rest. |
-| `verify-testpypi`, `verify-pypi` | The index "still lacks" a file, or the install failed. | `X.Y.Z` on that index | The job retries for several minutes before it fails, so an index or a dependency download lagged or failed for longer than that. Run again. If the package itself fails to install or import, its bytes are wrong. On TestPyPI, `X.Y.Z` is then spent, and the fix ships as a new version; on PyPI, also yank `X.Y.Z`. |
-| `verify-testpypi`, `verify-pypi` | The index holds a file "with other content", or "has no attestation" for one. | `X.Y.Z` on that index | The index keeps those filenames, and a file uploaded without an attestation never gets one. Release a new version. |
-| `github-release` | "a draft release" for the tag exists. | `X.Y.Z` on both indexes | `prepare` cannot see drafts, because GitHub lists them only to a token with write access. Publish the draft or delete it, then run again. |
-| `github-release` | A tag or release check fails. | `X.Y.Z` on both indexes | As for the same check in `prepare`. |
-| `github-release` | The workflow files at the release commit "differ from the default branch's". | `X.Y.Z` on both indexes | A workflow change merged after the release commit, and GitHub lets a token create a tag at such a commit only if it may change workflows, which the workflow token never may. `prepare` warned about it at the start of the run. Run the `gh release create` command the log prints, with your own credentials, from a directory that holds `release-notes.md` from the run's workflow artifact `standard-asr-release`. Then run the workflow again: it finds the release, and the dev-bump job opens its pull request. |
-| `github-release` | `gh release create` failed. | `X.Y.Z` on both indexes; the release may exist | Look at the release first (`gh release view vX.Y.Z`), because a timeout can leave it created. If the `release-tags` ruleset refused the tag, let the GitHub Actions token create tags. Then run again. |
-| `dev-bump` | Creating the branch or the commit failed. | The release is complete | Run the workflow again: the job keeps a branch that already holds its commit, and opens its pull request. If it fails again, make the change by hand in a pull request: `uv version <next>`, then `uv lock`. |
-| `dev-bump` | The dev-bump branch "declares version" something other than the next development version. | The release is complete; the branch holds commits a person added | The job keeps a branch's own commits, so it does not change them. Set the version on the branch to the one the message names (`uv version <next>`, then `uv lock`), or delete the branch so that the next run commits it. Then run the workflow again. |
-| `dev-bump` | "GitHub refused to open a pull request". | The release is complete; the branch holds its commit | When GitHub's message says that GitHub Actions may not create pull requests, turn the setting on (one-time setup, step 6) and run the workflow again. Or open the pull request yourself from the link the log prints. |
-| `dev-bump` | The pull request "was closed without merging". | The release is complete | A person closed it, so the job does not open another. Reopen it and merge it, or open a new one from the branch. |
-| `dev-bump` | The pull request "was merged, yet" `main` "still declares the released version". | The release is complete | The message says which: something set the version on `main` back to `X.Y.Z`, or the pull request merged into another branch. Find out why before you run the workflow again. |
-| `dev-bump` | The pull request "merges into" another branch, "not main". | The release is complete; the pull request is open | Change its base branch to `main`, then run the workflow again. |
-| `dev-bump` | "GitHub did not assign" the pull request. | The release is complete; the pull request is open | Assign it yourself, then merge it as step 3 says. |
-
-### After the dev-bump pull request merges
-
-A second run of `X.Y.Z` resumes only while `main` declares `X.Y.Z`. Once the dev-bump pull request merges, the first guard stops every new run of it from `main`. If the GitHub Release is still missing then, create it by hand at the release commit, with the command the workflow uses:
-
-```bash
-gh release create vX.Y.Z --repo standard-voice/standard_asr --target <release commit> --title vX.Y.Z --notes-file release-notes.md
-```
-
-Add `--prerelease` for a pre-release. The `prepare` log of the earlier run prints the release commit, and that run's workflow artifact `standard-asr-release` holds `release-notes.md` for 90 days.
-
-### A fix after the release commit
-
-The release commit is the commit that set the version, so a fix merged after it is not part of the release. What to do depends on whether any file of `X.Y.Z` reached an index:
-
-- **A file reached TestPyPI or PyPI.** `X.Y.Z` is spent, because both indexes keep filenames forever. Merge the fix and release a new version.
-- **No file reached either index.** The number is still free, but the fix needs a new release commit. Merge the fix in a pull request that also sets `version` back to the development version `main` declared before the release pull request, and runs `uv lock`. Then merge the release pull request for `X.Y.Z` again: the newest commit that sets the version becomes the release commit. Releasing the next version instead also works.
-
-## Versioning policy
-
-`pyproject.toml` is the single source of truth. Tags mirror it as `vX.Y.Z`.
-
-- **Pre-1.0:** Minor releases may contain breaking changes; patch releases are backward-compatible fixes. Call out breaking changes clearly in the changelog.
-- **Post-1.0:** Standard SemVer.
-- **Pre-releases:** Use PEP 440-compatible versions such as `0.2.0a1`, `0.2.0b1`, or `0.2.0rc1`, tagged as `v0.2.0a1`, `v0.2.0b1`, or `v0.2.0rc1`.
-- **Yanking:** If a release is broken, yank it on PyPI and ship a new patch. Never reuse a version number. A number counts as used once any of its files reached PyPI or TestPyPI: TestPyPI keeps filenames as PyPI does, so a version rehearsed with wrong bytes is never reused either.
-
-### Protocol generations
-
-The package version above is not the protocol version: `properties.protocol_version` names the engine-protocol contract generation, an independent version line governed by spec AR.1 (`docs/content/specification/protocol.md`). These obligations land at release time:
-
-- The first public core release carrying a new `0.MINOR` protocol generation **freezes that generation** (AR.1's generation freeze point). Public includes pre-releases: an alpha, beta, or RC artifact on PyPI freezes the generation it carries exactly as a stable release does (the TestPyPI rehearsal is not a public release). Before publishing, confirm `CURRENT_PROTOCOL_VERSION` in `src/standard_asr/contract/protocol_version.py` names the contract you intend to freeze; after the release, a breaking change to that contract requires a new minor.
-- The first generation-freezing release also **establishes the protocol ledger** -- the generation-ledger appendix of `docs/content/specification/protocol.md` -- recording the frozen token, freeze date, spec snapshot commit, and compatibility classification; every later freeze appends its row. The package changelog is never the source of truth for protocol history.
-- The first stable release (protocol `1.0.0`) must execute AR.1's freeze plan and record its three freeze-day decisions: the frozen `0.N` alias policy, the multi-major support policy, and the `1.0.0` promotion row in the ledger. The RC window has no mutable period: a `1.0.0rcN` package declares, and freezes, the newest `0.N` generation; a breaking change during the RC series opens a new `0.MINOR`; the final release promotes the last frozen generation verbatim. Rehearse that promotion on a branch before you run the release workflow: flip the constants and the feature floors, point the first-party plugins at `1.0.0`, and run their compliance suites against that core. The stable token cannot appear in a public artifact before the release that freezes it, so the rehearsal is the only full-system test the promotion gets. The same release revises the `/v1` projection declaration in `docs/content/specification/server-api.md`: `/v1` adds the `1.0.x` line when the wire representation is unchanged (the expected outcome), or the core opens a new wire revision. Without that step, the statement that `/v1` projects exactly `0.2` becomes false the moment engines declare `1.0.0`.
-- Before shipping protocol `1.1` (the first stable additive minor), decide how an older core's `/v1` projects an engine on a newer minor -- project only the understood intersection, filter unknown requestable capabilities, or require a core floor -- and revise the projection declaration in `docs/content/specification/server-api.md` in the same release.
+The PyPI check installs the package with its dependencies in isolation. Both jobs import the package, check the installed version, and run `standard-asr --help`.
 
 ## Future plugin releases
 
-When adding a new engine plugin, do not add it to this release workflow. Create a separate plugin repository and copy this pattern:
-
-- Independent PyPI project and trusted publishers.
-- Independent `release.yml`, changelog, and SemVer line.
-- Dependency on `standard-asr>=...` from PyPI.
-- Plugin-specific compliance checks before publish.
-
-This preserves Standard ASR's core/plugin separation while keeping every compliant engine installable by applications without extra integration work.
+Give each plugin its own repository, publishing workflow, trusted publishers, PyPI project, changelog, and version history. Run [plugin compliance checks](docs/content/engine-authors/compliance.md) before publishing. Depend on a compatible release of `standard-asr` from PyPI once it provides the required API. Check [the available versions](docs/content/installation.md) before setting a minimum.
 
 ## References
 
-- uv packaging guide: <https://docs.astral.sh/uv/guides/package/>
-- uv build backend: <https://docs.astral.sh/uv/concepts/build-backend/>
-- uv GitHub Actions guide: <https://docs.astral.sh/uv/guides/integration/github/>
-- Python Packaging User Guide, GitHub Actions publishing: <https://packaging.python.org/guides/publishing-package-distribution-releases-using-github-actions-ci-cd-workflows/>
-- PyPI Trusted Publishing: <https://docs.pypi.org/trusted-publishers/>
-- PyPA publish action: <https://github.com/pypa/gh-action-pypi-publish>
-- PEP 740 attestations: <https://peps.python.org/pep-0740/>
-- PyPI JSON API, which gives the digests: <https://docs.pypi.org/api/json/>
-- PyPI integrity API, which gives the attestations: <https://docs.pypi.org/api/integrity/>
-- GitHub, when the workflow token triggers workflow runs: <https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs>
-- GitHub, listing releases, drafts included: <https://docs.github.com/en/rest/releases/releases#list-releases>
-- GitHub, the `createCommitOnBranch` mutation and its commit signing: <https://docs.github.com/en/graphql/reference/commits#mutation-createcommitonbranch>
+- [uv packaging guide](https://docs.astral.sh/uv/guides/package/)
+- [uv build backend](https://docs.astral.sh/uv/concepts/build-backend/)
+- [uv GitHub Actions guide](https://docs.astral.sh/uv/guides/integration/github/)
+- [Python Packaging User Guide, GitHub Actions publishing](https://packaging.python.org/guides/publishing-package-distribution-releases-using-github-actions-ci-cd-workflows/)
+- [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/)
+- [PyPA publish action](https://github.com/pypa/gh-action-pypi-publish)
+- [PEP 740 attestations](https://peps.python.org/pep-0740/)
+- [PyPI JSON API, which gives the digests](https://docs.pypi.org/api/json/)
+- [PyPI integrity API, which gives the attestations](https://docs.pypi.org/api/integrity/)
+- [GitHub, when the workflow token triggers workflow runs](https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs)
+- [GitHub, listing releases, drafts included](https://docs.github.com/en/rest/releases/releases#list-releases)
+- [GitHub, the `createCommitOnBranch` mutation and its commit signing](https://docs.github.com/en/graphql/reference/commits#mutation-createcommitonbranch)
