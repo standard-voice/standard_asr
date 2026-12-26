@@ -141,3 +141,11 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 一般全文搜尋會拆開標點，預設選到整頁。輸入 `AR.1` 時，最先看到工件頁的轉介，`st-4-2` 甚至跳出包含英文字母 st 的作者指南。移除重複的 AR.1 轉介標題，保留文字連結。新增靜態 `api/lookup`，從實際標題 ID 和生成的 API 欄位、方法取得目標。精確規則直接列該條，Python 名稱另列相關範例。建置逐一驗證索引中所有連結都直達實際 ID。沒有增加套件或搜尋服務。
 
 首輪索引收錄 131 個規格編號。用鍵盤搜尋 AR.1、ST §4.2、AI R7.1、LANG R3、TR.5、IC.6、`#st-4-2` 和三種 Python 名稱，按 Enter 確認位置。在 380 像素寬的畫面另用按鈕搜尋兩個條款，標題均落在固定導覽欄下方。
+
+## 下載政策與離線檢查
+
+原 `docs/content/specification/download-policy.md:7–21,25–40` 沒交代是否忽略大小寫、相對路徑的兩種處理和禁下載的網路範圍。對照 `runtime/downloads.py:42–89,129–201`、`runtime/interface.py:1495–1520`、IC.9、IC.11、AR.4、AR.9。分開說明每次網路傳輸的外掛義務、標準層在刷新前的檢查、引擎自有政策和部署層的網路隔離。離線步驟用相同設定查驗，說明 CLI 預熱不能保留另一個程序的實例。
+
+用 14 種環境值驗證去空白、大小寫、缺省、空字串和錯字。測試從不同優先層選路徑，明確的相對路徑保持相對，環境值則依呼叫時的工作目錄轉成絕對路徑。以 `os_name="nt"` 測 Windows 分支，未在 Windows 主機執行。共 94 個相關測試通過。
+
+對 `std-faster-whisper` 的 `faster-whisper/tiny` 指定空快取並禁下載。`cache` 印出目錄，`status --require-ready` 顯示 `missing` 和 `downloads_disabled`，結束碼 1。`pull`、`pull --refresh`、`prepare` 都回 2。全程沒有建立目錄。原 `feat_plan/lazy-load.md` 是較早的設計草案，當時的 `DiscoveryError` 例子不再適用。
