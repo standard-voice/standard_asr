@@ -5,6 +5,8 @@
 
 # Streaming Cadence & Tuning (Design Case)
 
+> D1, D3, and D4 propose `output_latency`, `target_latency_ms`, and `preferred_stream_chunk_ms`. None is a field in protocol 0.2 at `4a70a91`. For a client that needs to detect a stalled stream, see the [session deadlines](../../content/specification/streaming-sessions.md). A timeout limits how long the client waits. It does not tell the engine how often to produce text.
+
 **Status:** Design settled 2026-07-05 (decisions recorded below; engine facts
 verified against official upstream sources the same day). NOT yet implemented —
 it changes the engine protocol/spec (new capability node, new runtime param,

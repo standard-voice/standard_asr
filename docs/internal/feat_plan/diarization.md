@@ -1,5 +1,7 @@
 # Diarization (Speaker Identification) — Design Case
 
+> The project merged #31 on July 2, 2026. Use this record for the survey and the reasons behind the eight decisions. For a new plugin, check [which speaker labels to return](../../content/specification/transcription-result.md) and [what can change during a stream](../../content/specification/streaming-segments.md). The examples below predate the switch to `stable_text` in #107.
+
 **Status:** Implementation underway on `feat/diarization` (2026-07-01). All
 eight §7 decisions adopted as recommended (num_speakers deferred → empty
 marker; `always_on` a queryable `FlagCap` child of the cap node (pre-merge

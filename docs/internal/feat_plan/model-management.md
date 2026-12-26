@@ -1,5 +1,7 @@
 # Inference artifact lifecycle
 
+> The core changes landed in #69 on September 2, 2026. The implementation plan below includes work for separate plugin repositories. Check each plugin before assuming it supports a particular operation. For current obligations see [artifact operations](../../content/specification/artifact-lifecycle.md), [version checks](../../content/specification/protocol-version.md), and the [download policy](../../content/specification/download-policy.md).
+
 **Status:** Approved on 2026-08-26 after two BDFL review rounds. Implementation
 is in progress on `feat/model-artifact-lifecycle`.
 

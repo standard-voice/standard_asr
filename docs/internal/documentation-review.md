@@ -592,3 +592,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 何時需要下載權限
 
 舊 `feat_plan/lazy-load.md:58–80,97–98,117–118` 讓人把缺少權重當作 `DiscoveryError`、禁用下載當成不能讀快取，還建議不存在的 `--instantiate`。按 `model-management.md:16–18` 把這份仍在維護的筆記改成檢查步驟，原稿保留永久連結。依 `runtime/downloads.py:41`、下載政策 §1 和 AR.4–5，離線時可讀快取、在本機建立檔案，刷新可變來源則須在查詢前拒絕。依 `toolchain/cli.py:418–428` 修正命令。用測試外掛實跑 `compliance entrypoints` 與 `--no-instantiate` 均成功，舊旗標退出碼為 2。禁用下載後單獨重跑建立與刷新三項測試通過。
+
+## 設計案的狀態
+
+`feat_plan/` 有四份容易讓人誤判進度的文件。`diarization.md:3` 與 `model-management.md:3` 分別停在 #31 與 #69 合併前。`diarization-decisions.md:349` 仍用撤回時不再適用的舊承諾（見 #107）。`streaming-cadence-and-tuning.md:106–136` 的 D1、D3、D4 已定案，但查 `StreamingCapabilities`、`RuntimeParams`、`BaseProperties` 的 `model_fields` 均無這些欄位。加上狀態與替代查詢入口，保留原文。另三份已有更正，從索引說明如何讀。版本、能力、工件、中繼資料、串流及規格範例共 577 項測試通過。

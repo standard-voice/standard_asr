@@ -1,5 +1,7 @@
 # Diarization 技術決策文檔
 
+> 這裡保留 2026 年 7 月合併 #31 前的八個選擇及其理由。讀決策 3 至 5 時，請留意 #107 已將 `stable_until` 改成 `stable_text`。同一段內保護哪些字和說話人，見[事件規則](../../content/specification/streaming-events.md)。[撤回一段](../../content/specification/streaming-segments.md)後，新段無須保留舊段的穩定前綴。
+
 **狀態：** 設計案 (`diarization.md`) 經三輪獨立審查 (15 個 agents) + 實證驗證，
 再經一輪獨立第四方複核（Round 4：全部承重聲明對照 shipped code 再驗證，
 全數成立；並對照 mission/goals 審計）。本文檔已按 Round 4 修正——
