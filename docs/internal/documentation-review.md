@@ -614,3 +614,9 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 讓應用真的送出語言設定
 
 `two-engines.md` 第一輪只印選項。依 LANG R2、R4 與 `contract/params.py:118` 新增 `--language`。選單只提供明列值，固定語言時連 `--language en` 也不能用。這個選單比協議允許的語言細化更保守。重跑後 `pick.py` SHA-256 為 `ced4fe327d07aae9ef423cf1b00049bb584042746a370848b0672de8f9d78969`。兩套本機辨識器重跑三段音訊。實際裝入 faster-whisper 後的九個選項都查過，`distil-large-v3` 在開檔前拒絕 `es`，`tiny` 通過選項檢查後停在下載。另以 Qwen3-ASR `0.6b` 的測試端點比對 multipart，只有加旗標才收到 `language=es`。沒有拿這個固定回應當辨識結果。
+
+## 同一句字幕，兩邊如何合作
+
+首頁用中間的 B，兩篇 Python 指南原先分裂第一段，作者版還多關閉一段。改成照 ST §4.2、§5.2–3 重播相同九個事件。`caption-updates.md` 示範為何中間的空位可能讓人把房號讀成時間。`engine-authors/events.md` 解釋在文字之前宣告順序。保留首段分裂的測試。兩篇逐事件對照 `components/caption-steps.json` 和實際顯示順序。42 項 Python 範例、3 項 Node 測試通過，最終文字同為 `Meet at five in room 10. Bring a map.`。
+
+另測本機多語選擇，沒有更動倉庫依賴。用同一個 `pick.py`，暫存外掛透過 `sherpa-onnx==2.0.4` 載入[另一種格式的 Whisper tiny](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2)。依序送英文原檔、`--language es` 的本機合成西語和英文原檔，輸出 `Go forward 10 meters.`、`¡Hoy, es un día muy bonito!`、`Go forward 10 meters.`。第二段漏掉開頭，同條件原生解碼一致。更快的合成錄音在原生解碼還有截斷警告。只證實能傳遞選項和切回預設，無法據此評估準確率或驗證 CTranslate2 的下載。

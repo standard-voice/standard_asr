@@ -562,21 +562,58 @@ def test_caption_trace_matches_the_display_and_the_final_result(
     page = (_PAGES / "app-developers/caption-updates.md").read_text(encoding="utf-8")
     (trace,) = re.findall(r"```text\n(.*?)```", page, re.DOTALL)
     assert output.startswith(trace)
-    assert "Cancel a\n" in output and "Cancel d\n" in output
+    assert "Cancel B\n" in output and "Cancel E\n" in output
     events = example["events"]
+    path = _PAGES.parent / "site" / "components" / "caption-steps.json"
+    steps = json.loads(path.read_text(encoding="utf-8"))
+    assert events == [TranscriptionEvent.model_validate(step["event"]) for step in steps]
     assert check_event_sequence(events).passed
     reducer = StreamReducer()
     for event in events:
         reducer.add(event)
-    assert reducer.result().text == example["caption"] == "Meet at 5 on Friday."
+    assert reducer.result().text == example["caption"] == "Meet at five in room 10. Bring a map."
     assert example["processed"] == example["texts"]
 
     # A closed final can replace earlier stable text with an empty string.
     canceled: list[str] = []
     example["update_work"](
-        example["processed"], TranscriptionEvent.closed("b", ""), print, canceled.append
+        example["processed"], TranscriptionEvent.closed("C", ""), print, canceled.append
     )
-    assert canceled == ["b"] and "b" not in example["processed"]
+    assert canceled == ["C"] and "C" not in example["processed"]
+
+
+def test_caption_guide_also_handles_replacement_at_the_start() -> None:
+    """Keep the first-segment case even though the interactive example splits the middle."""
+    from standard_asr import TranscriptionEvent as Event
+    from standard_asr.compliance import check_event_sequence
+    from standard_asr.runtime.streaming import StreamReducer, reduce_event
+
+    example = _run_guide("caption-updates")
+    events = [
+        Event.partial("a", "Meet at four", stable_text="Meet at "),
+        Event.final("a", "Meet at five"),
+        Event.final("b", " on Friday."),
+        Event.supersede(["a"], ["c", "d"]),
+        Event.final("d", " five"),
+        Event.closed("c", "Meet at"),
+        Event.closed("d", " 5"),
+        Event.done(),
+    ]
+    assert check_event_sequence(events).passed
+    reducer = StreamReducer()
+    order: list[str] = []
+    texts: dict[str, str] = {}
+    processed: dict[str, str] = {}
+    canceled: list[str] = []
+    for event in events:
+        reducer.add(event)
+        if event.is_content:
+            reduce_event(order, texts, event)
+        example["update_work"](processed, event, print, canceled.append)
+    assert order == ["c", "d", "b"]
+    assert canceled == ["a", "d"]
+    assert processed == texts
+    assert reducer.result().text == "".join(texts[key] for key in order) == "Meet at 5 on Friday."
 
 
 def test_home_page_replays_a_correction_in_the_middle_of_a_caption() -> None:

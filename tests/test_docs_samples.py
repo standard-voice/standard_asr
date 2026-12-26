@@ -519,7 +519,13 @@ def test_guide_replacement_events() -> None:
     for event in events:
         if event.is_content:
             reduce_event(order, texts, event)
-    assert order == ["c", "d", "b"]
+    assert order == ["A", "D", "E", "C"]
+    app_guide = _GUIDE.parent.parent / "app-developers" / "caption-updates.md"
+    replay = _python_block_under_heading(app_guide.read_text(encoding="utf-8"), "## Replay")
+    application: dict[str, Any] = {}
+    exec(compile(replay, str(app_guide), "exec", dont_inherit=True), application)
+    assert application["events"] == events
+    assert application["caption"] == example["reducer"].result().text
     assert [s.text for s in example["reducer"].result().segments] == [texts[i] for i in order]
 
 

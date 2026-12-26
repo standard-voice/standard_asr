@@ -13,7 +13,7 @@ Use an upstream segment ID when there is one. Otherwise assign IDs deterministic
 
 A `partial` can change with the next audio chunk. Leave `stable_text` empty unless the recognizer guarantees a prefix. A confidence score alone gives no such guarantee. If it never offers one, leave `streaming.partial_stability` unsupported.
 
-Suppose you send `partial("a", "Meet at four", stable_text="Meet at ")`. The next update can say `"Meet at five"`. It must preserve at least `"Meet at "` as stable, including the space. Omitting `stable_text` on that partial resets the field to `""` and triggers `stable_text_clamped`.
+Suppose you send `partial("A", "Meet at four", stable_text="Meet at ")`. The next partial can say `"Meet at five"`. It must preserve at least `"Meet at "` as stable, including the space. Omitting `stable_text` on that partial resets the field to `""` and triggers `stable_text_clamped`.
 
 Choose a boundary between complete characters. If you promise `"e"` now, you cannot later attach a combining accent. Waiting for a word boundary often helps. For writing systems where that is insufficient, use [Unicode text segmentation](https://www.unicode.org/reports/tr29/) and allow for marks that have yet to arrive. `validate_stable_text` catches only some unsafe boundaries. See [ST §4.2](../specification/streaming-events.md#grapheme-gaps) for cases such as Thai vowels and Korean jamo.
 
@@ -21,7 +21,7 @@ Wait to set a segment's `speaker` until you can keep the label. Once there is st
 
 ## Finalize or replace a segment {#supersede}
 
-Send one `final` when more audio cannot change the segment. To revise punctuation, capitalization, or number formatting once, send `closed` with the same ID. It can also correct the speaker. A closed segment can never change again. You can close a segment directly.
+Send a `final` when more audio cannot change the segment. To revise punctuation, capitalization, or number formatting once, send another `final` with the same ID and `finality="closed"`. Use `Event.closed()` for that update. It can also correct the speaker. A closed segment can never change again. You can close a segment directly.
 
 If the recognizer revises segment boundaries, send `supersede` before any text for the new IDs. In this example one segment splits into two, and the second replacement arrives first.
 
@@ -40,13 +40,14 @@ caps = Capabilities(
     ),
 )
 events = [
-    Event.partial("a", "Meet at four", stable_text="Meet at "),
-    Event.final("a", "Meet at five"),
-    Event.final("b", " on Friday."),
-    Event.supersede(["a"], ["c", "d"]),
-    Event.final("d", " five"),
-    Event.closed("c", "Meet at"),
-    Event.closed("d", " 5"),
+    Event.partial("A", "Meet at four", stable_text="Meet at "),
+    Event.final("A", "Meet at five"),
+    Event.final("B", " in room ten."),
+    Event.final("C", " Bring a map."),
+    Event.supersede(["B"], ["D", "E"]),
+    Event.final("E", " ten."),
+    Event.final("D", " in room"),
+    Event.closed("E", " 10."),
     Event.done(),
 ]
 report = check_event_sequence(events, capabilities=caps)
@@ -54,10 +55,10 @@ assert report.passed, report.issues
 reducer = StreamReducer()
 for event in events:
     reducer.add(event)
-assert reducer.result().text == "Meet at 5 on Friday."
+assert reducer.result().text == "Meet at five in room 10. Bring a map."
 ```
 
-The new IDs take the position of `a`, ahead of `b`. The replacement withdraws all of `a`, including its stable text. To see this from the application side, [replay the caption updates](../app-developers/caption-updates.md#the-core-reduce).
+The replacement withdraws all of B, including its stable text. List D before E because “in room” belongs before “ten.” You can send the text of E first. The client already knows where to put it. [Replay the caption updates](../app-developers/caption-updates.md#the-core-reduce) to see what the reader sees between events.
 
 List a contiguous range of live IDs in reading order, then fresh IDs in their intended order. Use an empty replacement list for deletion. Never reuse an ID or combine different speakers' words into one segment. The [checks for replacements](../specification/streaming-segments.md#supersede-diagnostics) cannot verify the speaker of each word.
 

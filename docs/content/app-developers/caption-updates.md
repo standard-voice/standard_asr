@@ -9,20 +9,21 @@ A `partial` or `final` event contains the current text of one segment, including
 
 ## Replay a correction {#the-core-reduce}
 
-Run this example with the core package alone. It uses the same `reduce_event` function as the [live caption program](./streaming.md).
+Install the [core package](../installation.md#core-package). You can replay all nine events from the home page without a microphone or a plugin. This example uses the same `reduce_event` function as the [live caption program](./streaming.md).
 
 ```python
 from standard_asr import TranscriptionEvent as Event
 from standard_asr.runtime.streaming import reduce_event
 
 events = [
-    Event.partial("a", "Meet at four", stable_text="Meet at "),
-    Event.final("a", "Meet at five"),
-    Event.final("b", " on Friday."),
-    Event.supersede(["a"], ["c", "d"]),
-    Event.final("d", " five"),
-    Event.final("c", "Meet at"),
-    Event.closed("d", " 5"),
+    Event.partial("A", "Meet at four", stable_text="Meet at "),
+    Event.final("A", "Meet at five"),
+    Event.final("B", " in room ten."),
+    Event.final("C", " Bring a map."),
+    Event.supersede(["B"], ["D", "E"]),
+    Event.final("E", " ten."),
+    Event.final("D", " in room"),
+    Event.closed("E", " 10."),
     Event.done(),
 ]
 
@@ -35,29 +36,30 @@ for event in events:
         print(order, repr(caption))
 ```
 
-The output shows the order and the exact caption, including its leading spaces.
+Each line shows the reading order and the text after an edit. `done` makes no edit here.
 
 ```text
-['a'] 'Meet at four'
-['a'] 'Meet at five'
-['a', 'b'] 'Meet at five on Friday.'
-['c', 'd', 'b'] ' on Friday.'
-['c', 'd', 'b'] ' five on Friday.'
-['c', 'd', 'b'] 'Meet at five on Friday.'
-['c', 'd', 'b'] 'Meet at 5 on Friday.'
+['A'] 'Meet at four'
+['A'] 'Meet at five'
+['A', 'B'] 'Meet at five in room ten.'
+['A', 'B', 'C'] 'Meet at five in room ten. Bring a map.'
+['A', 'D', 'E', 'C'] 'Meet at five Bring a map.'
+['A', 'D', 'E', 'C'] 'Meet at five ten. Bring a map.'
+['A', 'D', 'E', 'C'] 'Meet at five in room ten. Bring a map.'
+['A', 'D', 'E', 'C'] 'Meet at five in room 10. Bring a map.'
 ```
 
-The `supersede` withdraws `a` and puts `c` and `d` before `b`. Both positions start empty. A dictionary alone would put `b` first. Sorting by time would also fail here because none of these events has timestamps.
+When `supersede` withdraws B, reserve two empty positions for D and E between A and C. The room number arrives before the words “in room.” If you appended segments in arrival order, you would get “Meet at five Bring a map. ten. in room”. Sorting by time cannot help here because these events have no timestamps.
+
+The temporary caption “Meet at five ten” could make someone think the meeting starts at 5:10. To show that part of the sentence is missing, display a placeholder for an ID that has no text yet. Use `texts.get(key, " …")` in the display code. Keep the placeholder out of the transcript.
 
 To port this to another language, keep the order and the text separately. On `supersede`, replace the continuous range of `old_ids` with `new_ids` in the given order. Delete all the old text and any work based on it. An empty `new_ids` simply removes the range. Use fresh state for each session.
 
-The same rule applies in the middle of a sentence. Say the order is A, B, C and the engine replaces B with D and E. Reserve A, D, E, C immediately. Even if E arrives first, it belongs before C. Appending D and E would move part of the sentence past its ending.
-
-Keep handling replacements even if today's engine declares `streaming.re_segments` unsupported. The engine you switch to may use them. See the [replacement rules](../specification/streaming-segments.md#replace-in-place).
+Even if today's engine declares `streaming.re_segments` unsupported, the next one may split segments. See the [JavaScript client](../tools/javascript.md) for another implementation and the [replacement rules](../specification/streaming-segments.md#replace-in-place) for the exact order.
 
 ## What can still change after a final {#finality}
 
-A `final` settles the segment against new audio. It can still be withdrawn. It can also get a last update with `type="final"` and `finality="closed"`. The example uses `Event.closed` to make that update. It changes `" five"` to `" 5"`. Apply the update in place, including any change to `speaker`.
+A `final` settles the segment against new audio. It can still be withdrawn. It can also get a last update with `type="final"` and `finality="closed"`. The example uses `Event.closed` to change `" ten."` to `" 10."`. Apply the update in place, including any change to `speaker`.
 
 A closed segment cannot change or be withdrawn. Other segments in the same session may still change. A segment can also arrive already closed.
 
@@ -110,7 +112,9 @@ for event in events:
     update_work(processed, event, print, lambda key: print("Cancel", key))
 ```
 
-You should see `Cancel a` when the segment splits, and `Cancel d` before the number changes. If your work depends on the speaker too, invalidate it when the label changes. At the end, discard work for unfinished segments and reconcile the rest with `session.result()`. The [session checks](./session-control.md#diagnostics-mid-stream) can tell you about a broken promise.
+You should see `Cancel B` when the segment splits and `Cancel E` before the number changes. The function assumes you can work on each segment separately. If a translation depends on the whole sentence, a correction to one segment can mean translating its neighbors again too.
+
+If your work depends on the speaker, invalidate it when the label changes. At the end, discard work for unfinished segments and reconcile the rest with `session.result()`. The [session checks](./session-control.md#diagnostics-mid-stream) can tell you about a broken promise.
 
 ### Keep characters together {#where-stable-text-ends}
 
