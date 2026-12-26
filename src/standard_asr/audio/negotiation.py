@@ -1,18 +1,11 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Audio input negotiation between application-provided and engine-accepted shapes.
+"""Find out whether an engine accepts a recording in its current form or after conversion.
 
-The standard layer negotiates a deterministic, lowest-cost conversion path
-between the :data:`~standard_asr.audio.input.AudioInput` variant an application
-provides and the set of :class:`~standard_asr.audio.input.InputKind` shapes an
-engine accepts. When the provided shape is already accepted, the path is a
-zero-cost passthrough. When no path exists, negotiation reports a
-:class:`NoViablePath`; the engine layer turns that into an
-:class:`~standard_asr.contract.exceptions.IncompatibleAudioInputError` at call time.
-
-This module implements the normative conversion matrix. Sample-rate decisions are
-layered on top by the engine base class and are not part of *kind* negotiation.
+Use :func:`can_accept` for a yes or no answer. Use :func:`negotiate` to see the proposed
+conversion or a reason it cannot work. Neither function reads audio, resolves hostnames or checks
+a sample rate. The core checks those details when it prepares the input.
 """
 
 from __future__ import annotations
@@ -37,22 +30,15 @@ from standard_asr.contract.exceptions import IncompatibleAudioInputError
 
 
 class UnsafeAudioUrlError(IncompatibleAudioInputError):
-    """An ``AudioUrl`` failed the SSRF security policy and MUST NOT be forwarded.
+    """The core refused to forward an audio URL to the engine.
 
-    Raised before a URL is handed to an engine when the URL fails the SSRF
-    policy: a malformed URL or port, a non-HTTPS scheme, or a missing host.
-    Unless ``allow_private_addresses`` opts out, it also covers a host that
-    does not resolve, and any resolved address (in whole or in part) that is
-    not globally routable -- private / loopback / link-local and their
-    relatives. Under that opt-in the validator returns after the structural
-    checks and never resolves the host, so an unresolvable name reaches the
-    engine and fails there instead. Subclasses
-    :class:`~standard_asr.contract.exceptions.IncompatibleAudioInputError` so existing
-    audio-input error handling catches it, while remaining distinguishable.
+    Catch this subclass of :class:`IncompatibleAudioInputError` when you need to distinguish a
+    rejected URL from an unsupported input kind. The URL and error text can contain credentials or
+    a signed query. Avoid logging them verbatim.
 
     Args:
-        url: The offending URL.
-        reason: A human-readable explanation of why it was rejected.
+        url: Original URL, available as ``error.url``.
+        reason: Explanation of the rejection, available as ``error.reason``.
     """
 
     def __init__(self, url: str, reason: str) -> None:
@@ -105,38 +91,25 @@ def _is_disallowed_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool
 
 
 def validate_fetchable_url(url: str, *, allow_private_addresses: bool = False) -> None:
-    """Validate an ``AudioUrl`` against the SSRF policy before forwarding.
+    """Check an HTTPS audio URL before handing it to an engine.
 
-    The standard never fetches the URL itself; this only
-    validates the literal that is passed to the engine. The check is:
-    HTTPS-only, a parseable host, and -- unless opted out -- every address the
-    host resolves to must be public.
+    The default check accepts only a host with public addresses. It checks an IP literal directly.
+    For a name, it checks every address from a synchronous DNS lookup. One disallowed address
+    rejects the whole URL. The check also covers IPv4 addresses mapped into IPv6.
 
-    The resolve-time IP check is **advisory** against DNS rebinding, not a hard
-    guarantee. This function resolves the host and verifies every returned
-    address is public, then forwards the unmodified hostname URL; the engine
-    resolves the name again independently at fetch time, so an attacker who
-    controls DNS can return a public address here and a private one to the
-    engine (classic TOCTOU/DNS-rebinding). Pinning the validated address for the
-    engine's subsequent fetch (DNS-pin) is a documented current-generation
-    limitation and a future-revision requirement. Strong SSRF defense for
-    engine-fetched URLs requires the engine to honor a pinned address.
+    This function makes no HTTP request and does not pin the checked addresses. The actual fetch
+    can resolve the same name differently. The engine or service that opens the connection must
+    guard against DNS changes and validate every redirect.
 
     Args:
-        url: The URL to validate.
-        allow_private_addresses: If ``True``, skip the address stage entirely
-            (opt-in for trusted internal endpoints): the private/loopback/
-            link-local rejection AND the DNS resolvability check, since an
-            internal name may not resolve from wherever validation runs. The
-            structural checks -- HTTPS, a host, a well-formed port -- still
-            apply.
+        url: Initial URL of the recording.
+        allow_private_addresses: Set only for trusted endpoints. This skips both address
+            restrictions and DNS resolution, including the check that the host resolves. The URL
+            must still use HTTPS and have a host and a valid port if supplied.
 
     Raises:
-        UnsafeAudioUrlError: If the URL is malformed, not HTTPS, has no host,
-            or has a malformed port -- and, unless ``allow_private_addresses``
-            is set, if the host fails to resolve or resolves to a disallowed
-            address. This is the only exception type the validator raises, so a
-            caller (for example, the server) can map it to a single contracted response.
+        UnsafeAudioUrlError: If parsing fails, the scheme, host or port fails the checks, or the
+            default address check finds no addresses or a disallowed address.
     """
     # urlsplit raises a bare ValueError for some malformed URLs (for example, an
     # unbalanced IPv6 bracket); re-raise as the contracted error type so the
@@ -215,14 +188,15 @@ def validate_fetchable_url(url: str, *, allow_private_addresses: bool = False) -
 
 
 class ConversionOp(str, Enum):
-    """A single deterministic step in an audio conversion plan.
+    """Describe how the core can turn an input into a kind the engine accepts.
 
     Attributes:
-        PASSTHROUGH: No transformation -- the provided shape is delivered as-is.
-        READ_FILE: Read a local file into encoded bytes.
-        DECODE: Decode encoded audio into a waveform array (needs ``[audio]``).
-        ENCODE_WAV: Encode a waveform array into WAV/16-bit PCM bytes (lossy).
-        B64_DECODE: Decode a base64 / data-URI payload into encoded bytes.
+        PASSTHROUGH: Keep the input kind. A waveform can still need resampling.
+        READ_FILE: Read the file contents into memory.
+        DECODE: Decode an encoded recording into samples.
+        ENCODE_WAV: Mix down if necessary and encode the array as mono 16-bit PCM in a WAV file in
+            memory.
+        B64_DECODE: Decode the Base64 text to recover the file bytes.
     """
 
     PASSTHROUGH = "passthrough"
@@ -234,31 +208,17 @@ class ConversionOp(str, Enum):
 
 @dataclass(frozen=True)
 class ConversionPlan:
-    """A viable plan for delivering provided audio to an engine.
+    """Describe the input kind the engine receives and how to produce it.
 
-    The plan describes *what* to do (``operations``) and the resulting shape
-    (``target_kind``). Whether a step is lossy or needs the ``[audio]`` extra is
-    not carried here: the lossy/decoded-rate diagnostics are emitted by the op
-    that performs the work in :mod:`standard_asr.audio.conversion`, the single
-    source of truth (a duplicate flag on the plan only invited drift, since
-    ``execute_plan`` never read it).
-
-    ``operations`` is an **identifying, declarative description** of the plan
-    (used for pre-call determination via :func:`can_accept` / :func:`negotiate`
-    and for engine-card display), **not** an executable step pipeline.
-    ``execute_plan`` dispatches on the ``(source variant, target_kind)`` pair and
-    *membership-tests* ``operations`` -- it does not iterate them in order -- so
-    in the current matrix every ``(source, target)`` cell maps to a unique step
-    set and the order is descriptive only. A future multi-step plan (for example, a future
-    revision's ``fetch -> decode``) MUST either keep this 1:1 mapping or switch execution to
-    an ordered op-dispatcher; do not assume appending an op to this tuple changes
-    execution.
+    Pass the plan returned by :func:`negotiate` to :func:`execute_plan` with the same input.
+    Editing the tuple of operations cannot define a custom conversion. The implementation chooses
+    the conversion from the input, target kind and operations present.
 
     Args:
-        source_type: Name of the provided variant (for example, ``"AudioPath"``).
-        target_kind: The :class:`InputKind` the engine receives.
-        operations: The plan's conversion steps as a declarative description (see
-            above -- execution dispatches on source/target, not this order).
+        source_type: Name of the input wrapper, such as ``"AudioPath"``.
+        target_kind: Form of the recording delivered to the engine.
+        operations: Description of the conversion. It does not include sample rate changes or the
+            choice of decoder.
     """
 
     source_type: str
@@ -267,22 +227,21 @@ class ConversionPlan:
 
     @property
     def is_passthrough(self) -> bool:
-        """Return whether the plan applies no transformation.
+        """Whether the only operation is ``PASSTHROUGH``.
 
-        Returns:
-            ``True`` if the provided shape is delivered without conversion.
+        The core can still check a URL, enforce a size limit or resample an array.
         """
         return self.operations == (ConversionOp.PASSTHROUGH,)
 
 
 @dataclass(frozen=True)
 class NoViablePath:
-    """The result of negotiation when no conversion path exists.
+    """Explain why the core cannot deliver the supplied kind of input.
 
     Args:
-        source_type: Name of the provided variant.
-        accepted: The engine's accepted input kinds.
-        hint: Actionable guidance for resolving the mismatch.
+        source_type: Name of the input wrapper.
+        accepted: Input kinds the engine accepts.
+        hint: A change the application can make, such as supplying a file path.
     """
 
     source_type: str
@@ -326,24 +285,24 @@ def _remote_only_hint(accepted: frozenset[InputKind]) -> str:
 def negotiate(
     provided: AudioInput, accepted: set[InputKind] | frozenset[InputKind]
 ) -> ConversionPlan | NoViablePath:
-    """Negotiate a conversion path from a provided shape to an accepted one.
+    """Choose an input kind without opening the recording.
 
-    Implements the normative conversion matrix. Preference order within a
-    variant is: zero-cost passthrough, then non-lossy conversion, then lossy
-    conversion. Sample-rate handling is applied separately by the engine layer.
+    A file path stays a path when possible. Otherwise the core prefers file bytes over decoding to
+    samples. An array stays an array when possible and can become WAV bytes. Base64 decodes to
+    file bytes before any audio decoding. No conversion creates a temporary file, uploads data or
+    fetches a remote reference.
 
     Args:
-        provided: The :data:`AudioInput` variant the application provided.
-        accepted: The :class:`InputKind` shapes the engine accepts.
+        provided: Input wrapper. Use :func:`coerce_audio_input` for a bare Python value.
+        accepted: Input kinds from the engine's ``properties.accepted_input``.
 
     Returns:
-        A :class:`ConversionPlan` if a path exists, otherwise a
-        :class:`NoViablePath`.
+        A :class:`ConversionPlan` for the first usable route or a :class:`NoViablePath` with a
+        hint. A route says nothing about the recording's validity or the availability of a
+        decoder.
 
     Raises:
-        TypeError: If ``provided`` is not one of the six :data:`AudioInput`
-            variants (for example, an un-coerced bare ``str``). Call
-            :func:`~standard_asr.audio.input.coerce_audio_input` first.
+        TypeError: If ``provided`` is not an input wrapper.
     """
     accepted = frozenset(accepted)
     source = type(provided).__name__
@@ -374,17 +333,18 @@ def negotiate(
 
 
 def can_accept(provided: AudioInput, accepted: set[InputKind] | frozenset[InputKind]) -> bool:
-    """Return whether the provided audio can be delivered to the engine.
-
-    A pre-call determination helper: ``True`` iff :func:`negotiate` yields a
-    :class:`ConversionPlan`.
+    """Return whether the engine accepts the input kind directly or after conversion.
 
     Args:
-        provided: The provided :data:`AudioInput` variant.
-        accepted: The engine's accepted input kinds.
+        provided: An explicit input wrapper, such as :class:`AudioBytes`.
+        accepted: Input kinds from the engine's ``properties.accepted_input``.
 
     Returns:
-        ``True`` if a viable conversion path exists.
+        Whether :func:`negotiate` finds a route. A missing file or an invalid URL can still return
+        ``True`` because this check only looks at kinds.
+
+    Raises:
+        TypeError: If ``provided`` is not an input wrapper.
     """
     return isinstance(negotiate(provided, accepted), ConversionPlan)
 
@@ -392,17 +352,19 @@ def can_accept(provided: AudioInput, accepted: set[InputKind] | frozenset[InputK
 def negotiate_or_raise(
     provided: AudioInput, accepted: set[InputKind] | frozenset[InputKind]
 ) -> ConversionPlan:
-    """Negotiate a conversion path or raise on failure.
+    """Choose the same route as :func:`negotiate` and raise if none exists.
 
     Args:
-        provided: The provided :data:`AudioInput` variant.
-        accepted: The engine's accepted input kinds.
+        provided: Input wrapper for the recording.
+        accepted: Input kinds the engine accepts.
 
     Returns:
-        The viable :class:`ConversionPlan`.
+        A plan for delivering the recording to the engine.
 
     Raises:
-        IncompatibleAudioInputError: If no viable path exists.
+        TypeError: If ``provided`` is not an input wrapper.
+        IncompatibleAudioInputError: If no route exists. The exception carries the supplied type,
+            the accepted kinds and a hint.
     """
     result = negotiate(provided, accepted)
     if isinstance(result, NoViablePath):

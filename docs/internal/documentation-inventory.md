@@ -218,3 +218,6 @@
 | `docs/content/reference/audio.md` | 選擇輸入包裝和解碼工具 | 無原生取樣率與指定取樣率對照 | 合併 audio.input 和 audio.loader，補型別和縮放範例 | 兩段 Python、網站與連結通過 |
 | `src/standard_asr/audio/input.py` | 六種錄音包裝 | 把包裝、驗證與存取混為一談 | 區分型別轉換、方案選擇和安全檢查 | 所有說明、43 項輸入測試及語法樹 |
 | `src/standard_asr/audio/loader.py` | 讀檔與正規化 | 輸入大小、解碼器和錯誤承諾不符 | 區分路徑與記憶體、輸入與解碼結果，標出短檔問題 | 八個公開函式和模組說明，兩個環境實測 |
+| `docs/content/reference/negotiation.md` | 判斷輸入是否適用 | 類型相容容易被誤認為可以成功解碼 | 放入缺檔路徑與實際轉換兩個例子 | 兩段 Python 和 186 組矩陣通過 |
+| `src/standard_asr/audio/negotiation.py` | 選擇途徑和檢查網址 | 混用路徑可行性和實際存取權 | 交代各輸入的偏好順序及 DNS 檢查範圍 | 公開符號和網址測試 |
+| `src/standard_asr/audio/conversion.py` | 執行轉換 | 缺少診斷清單和直通限制 | 補上 PreparedAudio.diagnostics、取樣率與長度限制 | 執行六種轉換，核對聲道、取樣率及診斷 |

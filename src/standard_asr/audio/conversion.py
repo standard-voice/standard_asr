@@ -1,13 +1,11 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Execute audio conversion plans into engine-ready prepared audio.
+"""Prepare a recording for an engine using an agreed input kind.
 
-The engine base layer negotiates a :class:`~standard_asr.audio.negotiation.ConversionPlan`
-and then asks this module to *execute* it -- decoding, encoding, reading,
-base64-decoding and resampling as required -- producing a :class:`PreparedAudio`
-in exactly one of the engine's accepted shapes, plus a list of
-:class:`~standard_asr.contract.results.Diagnostic` describing any lossy or assumed steps.
+Engine authors normally receive :class:`PreparedAudio` from :class:`EngineBase`. If you handle
+preparation yourself, call :func:`~standard_asr.audio.negotiation.negotiate_or_raise` and then
+:func:`execute_plan`. Keep the diagnostics with the transcription.
 """
 
 from __future__ import annotations
@@ -107,19 +105,24 @@ def _narrow(provided: AudioInput, expected: type[_T]) -> _T:
 
 @dataclass
 class PreparedAudio:
-    """Audio negotiated into exactly one engine-accepted shape.
+    """Read the payload that matches ``kind``.
 
-    Exactly one payload slot is populated according to :attr:`kind`.
+    The core fills one payload and any associated metadata. Constructing the dataclass directly
+    does not enforce that relationship.
 
     Args:
-        kind: The accepted shape this payload represents.
-        array: Waveform (for ``ARRAY``).
-        sample_rate: Sample rate of ``array`` in Hz (for ``ARRAY``).
-        data: Encoded bytes (for ``ENCODED_BYTES``).
-        container: Optional container hint for ``data``.
-        path: File path (for ``ENCODED_FILE``).
-        url: Remote URL (for ``FETCHABLE_URL``).
-        storage_uri: Provider cloud-storage URI (for ``STORAGE_URI``).
+        kind: Input kind chosen for this engine.
+        array: Waveform for ``ARRAY``. A supplied array can retain several channels and non-finite
+            samples. A file decoded by the core becomes mono.
+        sample_rate: Rate of ``array`` in Hz.
+        data: Complete file contents for ``ENCODED_BYTES``.
+        container: Optional format hint for ``data``, for example ``"wav"``.
+        path: Local path for ``ENCODED_FILE``.
+        url: Checked HTTPS URL for ``FETCHABLE_URL``. The fetcher must check the actual connection
+            and redirects.
+        storage_uri: Provider URI for ``STORAGE_URI``. The engine is responsible for reading it.
+        diagnostics: Conversion notices for this request. Each new instance gets a separate list
+            by default.
     """
 
     kind: InputKind
@@ -209,33 +212,39 @@ def execute_plan(
     strict: bool = True,
     allow_private_addresses: bool = False,
 ) -> PreparedAudio:
-    """Execute a conversion plan, returning engine-ready prepared audio.
+    """Read, convert or forward a recording as specified by a negotiated plan.
+
+    When the core has samples, it enforces the required rate first. Otherwise it keeps an accepted
+    rate or resamples to the native rate. Encoded files and bytes can pass through without a
+    header check, as can bytes read from disk or recovered from Base64. Decode first if you need
+    to guarantee a particular rate or duration.
 
     Args:
-        provided: The application-provided audio input.
-        plan: The negotiated conversion plan.
-        accepted_sample_rates: Engine accepted sample rates (a list, a
-            :class:`~standard_asr.contract.properties.SampleRateRange`, or ``"any"``).
-        native_sample_rate: The model's native sample rate.
-        required_input_sample_rate: A hard-required rate, if any.
-        max_file_size: Engine max payload size; prechecked on every encoded
-            payload and used to bound the decode buffer.
-        max_audio_duration: Engine max accepted duration in seconds, if any.
-            Enforced on the decoded array (where duration is measurable);
-            encoded passthrough relies on ``max_file_size`` instead.
-        strict: Whether to raise (vs assume + diagnostic) on a missing rate.
-        allow_private_addresses: Opt-in to relax the SSRF check that rejects
-            URLs resolving to private/loopback/link-local addresses. HTTPS is
-            still required.
+        provided: The same wrapper used to choose the plan.
+        plan: Plan returned by :func:`negotiate` or :func:`negotiate_or_raise`.
+        accepted_sample_rates: Allowed rates in Hz, a range, or ``"any"``.
+        native_sample_rate: Engine's preferred rate in Hz when resampling is needed.
+        required_input_sample_rate: Mandatory rate for a waveform, even if its original rate is
+            also accepted.
+        max_file_size: Maximum size in bytes of an encoded input or generated WAV, including its
+            header. The WAV check happens after encoding.
+        max_audio_duration: Maximum duration in seconds. The core checks the array after any
+            resampling, including before WAV encoding. It does not measure a remote recording or
+            an encoded file passed through to the engine.
+        strict: With ``False``, an array without a sample rate uses :data:`ASSUMED_SAMPLE_RATE`
+            and gets a diagnostic. The default rejects it.
+        allow_private_addresses: Pass ``True`` only for trusted internal endpoints. See
+            :func:`validate_fetchable_url` for the checks this disables.
 
     Returns:
-        The :class:`PreparedAudio` with any conversion diagnostics attached.
+        The payload and diagnostics in a :class:`PreparedAudio`. Read the field corresponding to
+        ``kind``.
 
     Raises:
-        AudioProcessingError: On a missing sample rate in strict mode, an
-            oversize encode/payload, or a decode failure.
-        UnsafeAudioUrlError: When a ``FETCHABLE_URL`` target fails the SSRF
-            policy (not HTTPS, or a private/reserved address).
+        AudioProcessingError: If the plan does not match the input, a rate is missing in strict
+            mode, audio processing fails, or the payload exceeds an applicable limit.
+        UnsafeAudioUrlError: If a URL fails validation.
+        EOFError: If the built-in WAV reader encounters a truncated header.
     """
     diags: list[Diagnostic] = []
     ops = plan.operations
