@@ -4,7 +4,6 @@
 # a rename, or a newly documented symbol surfaces as a build error
 # instead of a silently degraded link. One target per line, sorted;
 # blank lines and # comments are ignored.
-ValueError
 _CoalescingBuffer.get
 _CoalescingBuffer.put_forced
 _ReadingOrderLedger
@@ -15,5 +14,4 @@ _run_producer
 _shutdown
 _submit
 aiter
-standard_asr.audio
 standard_asr.runtime.streaming._LifecycleGuard

@@ -44,7 +44,7 @@
 | `docs/content/reference/capabilities.md` | 能力型別 | 缺少查詢選擇 | 對照開啟識別、支援與可請求，說明依呼叫時機選查詢 | 505 項含合規、路徑與能力測試 |
 | `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 按檢查時機列輸入 | 待核 |
 | `docs/content/reference/engine.md` | 作者匯入 | 常數淹沒基底類別 | 依實作工作導向方法 | 待核 |
-| `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 連結處置與結構化欄位 | 待核 |
+| `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 說明攔截順序，示範缺漏與無效值，連到各介面 | 重播三種設定輸入，核對 23 個匯出名稱和回應型別 |
 | `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
 | `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 從結果導向聲道、時間與說話人，分開檢查、補齊和改寫 | 合併詞列表與原結果分別驗證 |
 | `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 改按字幕、結果與診斷引導。保留舊模組標題錨點 | 核對診斷容額與替換行為，待整頁複讀 |
@@ -254,3 +254,4 @@
 | `src/standard_asr/contract/results.py` | 結果模型與檢查 | 驗證、引擎義務與交付補齊混雜 | 按來源拆開時間、空值、說話人和 JSON 規則 | 362 項含結果、介面、應用和參考測試及 JSON 反例 |
 | `src/standard_asr/renderers.py` | 字幕輸出 | 聲稱引擎專屬字幕必須使用固定鍵，省略空白邊界 | 重寫 SRT 與 WebVTT 的格式、選項及例外 | 極短時長、無法表示的毫秒與標記 |
 | `docs/content/reference/subtitles.md` | 查詢字幕策略 | 缺乏可比較的實際輸出 | 同一結果比較三種策略，連到 TR.6 | 逐字比對兩種檔案，檢查錯誤物件 |
+| `src/standard_asr/contract/exceptions.py` | 例外類別、原因及欄位 | 把部分錯誤限於嚴格模式、批量或仍存活的會話 | 重寫各錯誤、實例欄位、處理範圍及字幕統計 | 1,226 項含錯誤、會話、設定和伺服器測試 |

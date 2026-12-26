@@ -1,15 +1,11 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The Standard ASR exception hierarchy (the error half of the public contract).
+"""Handle failures in discovery, configuration, transcription, streaming and subtitle export.
 
-Every exception an application may catch when invoking a compliant engine lives
-here and is re-exported from the package top level (``standard_asr``), so the
-error contract is reachable from the same public surface as the types it
-accompanies -- ``except standard_asr.UnsupportedFeatureError`` works without
-reaching into this submodule. The hierarchy roots at :class:`StandardASRError`;
-the more specific classes let an application distinguish a recoverable user
-mistake (bad params, unsupported feature) from an engine/runtime fault.
+Catch a specific exception if your application can recover. Use :class:`StandardASRError` for
+other errors in this family. Invalid arguments can also raise built-in exceptions or a Pydantic
+validation error. After a streaming session opens, watch for error events as well.
 """
 
 from __future__ import annotations
@@ -23,42 +19,31 @@ if TYPE_CHECKING:
 
 
 class StandardASRError(Exception):
-    """Base class for every domain error the Standard ASR runtime raises.
+    """Base class for errors the Standard ASR protocol and library define.
 
-    It does not cover data-model construction, which is pydantic's: a malformed
-    field on :class:`~standard_asr.contract.params.RuntimeParams`, on a result
-    model, or on a config raises ``pydantic.ValidationError``. That is a
-    ``ValueError``, not a ``StandardASRError``. Plain caller misuse likewise
-    raises a built-in: ``ValueError`` for a bad value (two mutually exclusive
-    arguments), ``TypeError`` for a wrong type (an unsupported input type).
+    Several subclasses also inherit from a built-in exception. Catch this family before
+    ``ValueError`` to keep a bad engine configuration separate from an invalid argument to your
+    own code.
 
-    ``except (StandardASRError, ValueError)`` catches the domain errors and the
-    value mistakes. A ``TypeError`` stays outside both on purpose -- a wrong
-    input type is a code bug to fix, not a state to handle.
+    The library does not convert every failure to this type. For example, building a request with
+    an invalid language raises a Pydantic validation error before any engine method runs.
     """
 
     pass
 
 
 class StructuredError(StandardASRError):
-    """Base for errors that carry machine-readable context beside the message.
+    """An error with optional fields that an application can read directly.
 
-    Gives the error half of the contract the same "don't make me parse the
-    message" property the diagnostics have: an application can read ``.param``
-    (the offending field/parameter), ``.hint`` (actionable guidance), and
-    ``.details`` (structured context -- for example, the sanitized pydantic error entries
-    behind a wrapped config failure) without scraping ``str(exc)``. Every context
-    field is optional and keyword-only, so ``Error("message")`` keeps working
-    while ``Error("message", param="base_url", hint="use https")`` is now valid
-    too -- removing the asymmetry where only some exceptions accepted structured
-    fields (spec: explicit > implicit; structured over stringly typed).
+    Use the exception type to choose a response. Use ``param`` to identify a field in your form
+    and ``hint`` to explain a remedy when one is available. Details can contain private data.
+    Review them before logging or displaying them.
 
     Args:
-        message: Human-readable description of the error.
-        param: The offending field / parameter name, if applicable.
-        hint: Actionable guidance for resolving the error, if any.
-        details: Optional machine-readable context (for example, the sanitized
-            validation-error entries from a wrapped pydantic ``ValidationError``).
+        message: Explanation returned by ``str(error)``.
+        param: Name of the affected parameter or setting.
+        hint: Suggested action.
+        details: Structured context, such as the problems found while validating a configuration.
     """
 
     def __init__(
@@ -76,22 +61,17 @@ class StructuredError(StandardASRError):
 
 
 class ProtocolCompatibilityError(StandardASRError):
-    """Raised when an engine's declared protocol cannot be used by this core.
+    """The core cannot use the protocol version an engine declares.
 
-    The error reports a version compatibility boundary, not a missing Python
-    attribute. It covers both directions: an engine on an older protocol line
-    than the core supports, and an engine on a newer one. Generic consumers
-    raise it before they inspect a member the declared protocol does not
-    define.
+    Check the direction of the mismatch before updating software. An older declaration can require
+    a newer plugin. A newer one can require a newer core or a compatible plugin release.
 
     Args:
-        message: Human-readable description of the incompatibility.
-        protocol_version: Protocol version declared by the engine.
-        feature: Stable feature identifier requested by the consumer, or
-            ``None`` when the incompatibility is at the protocol-line level
-            rather than about one feature.
-        required_protocol_version: Earliest protocol version that defines the
-            feature, if known.
+        message: Why the check failed.
+        protocol_version: Declaration from the engine.
+        feature: Key of the feature whose minimum version the engine missed, if applicable.
+        required_protocol_version: Minimum for that feature. Both feature fields are ``None`` if
+            the general version check failed.
     """
 
     def __init__(
@@ -109,112 +89,56 @@ class ProtocolCompatibilityError(StandardASRError):
 
 
 class ConfigError(StructuredError, ValueError):
-    """Raised when the CONFIGURATION -- supplied or ambient -- is invalid.
+    """A setting supplied to an engine is invalid.
 
-    The type asserts fault ownership: the configuration's SUPPLIER can fix
-    it (a bad init-config field, a ``default_language`` not in
-    ``selectable_languages``, a malformed ``--config`` / ``--set``). Who
-    that supplier is depends on the surface, and each surface maps the SAME
-    error accordingly:
+    Examples include a malformed URL in a configuration file and a default language the model
+    cannot select. See :class:`StructuredError` for the constructor fields. Catch
+    :class:`ConfigurationRequiredError` first if your application can ask for missing settings.
 
-    * **CLI**: the invoking user owns the config -- the flags AND the env
-      vars -- so every ``ConfigError`` is caller-actionable there: usage
-      exit 2, with the sanitized message naming the field to fix.
-    * **Reference server**: a wire client cannot supply engine config at
-      all (construction is zero-arg; options are the portable
-      ``WireRuntimeParams``), so a ``ConfigError`` reaching the server --
-      at construction, transcription, or session establishment -- is a
-      deployment-side fault and maps to a scrubbed 500 (WS
-      ``internal_error``); the client-fixable rejections have their own
-      types (:class:`UnsupportedFeatureError` -> 422, request validation ->
-      422). See :class:`ConfigurationRequiredError` for the absent-config
-      503 state.
+    The CLI user controls flags and environment variables, so configuration errors give exit code
+    2. A client of the reference server has no control over the engine configuration. An invalid
+    setting there normally gives HTTP 500 or a WebSocket ``internal_error``.
 
-    Engine-DECLARATION defects (a malformed declared language tag, an
-    unsatisfiable ``prepare`` shape, an IC.6 violation) are NOT this type:
-    they raise :class:`EngineContractError`, because no configuration value
-    fixes them. An engine that raises ``ConfigError`` (or lets a
-    construction-time ``ValidationError``, which
-    ``ModelRegistry.create`` wraps into one, escape its factory) for a
-    fault that is NOT about the supplied configuration mis-asserts this
-    ownership contract -- the compliance suite's zero-arg construction
-    check fails such engines (``engine_construction_failed``); consumers do
-    not second-guess the type. The ``ValueError`` mixin serves IN-PROCESS
-    callers, who genuinely can pass a bad config value to a constructor.
-
-    The one machine-distinguishable sub-state is ABSENT required
-    configuration: raise (or catch) :class:`ConfigurationRequiredError` for
-    that -- consumers such as the compliance suite treat "config missing from
-    this environment" (skip) differently from "config invalid" (fail).
+    Use :class:`EngineContractError` for a defect in the engine declaration that a new setting
+    cannot fix.
     """
 
     pass
 
 
 class ConfigurationRequiredError(ConfigError):
-    """Raised when required runtime configuration is ABSENT, not invalid.
+    """A required setting is absent, for example a credential.
 
-    The narrow, machine-distinguishable subtype of :class:`ConfigError` for
-    the one state that is a fact about the ENVIRONMENT rather than about any
-    code or declaration: a required config field (typically a credential) was
-    neither passed explicitly nor found in the environment. Consumers use the
-    distinction to keep two very different verdicts apart:
+    :meth:`~standard_asr.runtime.config.BaseConfig.from_env` raises this subclass only when every
+    failure concerns a required top-level field that the environment could supply and no value was
+    supplied for that field. A missing nested field in a supplied object counts as invalid
+    configuration. Supply the value explicitly or set its documented environment variable before
+    constructing the engine again.
 
-    * the compliance suite SKIPS instantiation-level checks on this error (a
-      credentialed engine on a clean CI is behaving correctly; the verdict
-      must not depend on the runtime's credential state), while
-    * any other :class:`ConfigError` -- an invalid supplied value, an
-      internally inconsistent declaration, a factory contract bug -- stays a
-      compliance FAILURE (skipping those would let a broken plugin read as
-      green-with-warning).
-
-    :meth:`~standard_asr.runtime.config.BaseConfig.from_env` raises this
-    automatically when construction failed solely because required fields are
-    missing, so engines following the documented ``explicit > env > raise``
-    pattern get the classification for free. An engine building its config
-    another way should raise this type itself for the missing-credential
-    state.
-
-    Transport mapping: the reference server maps this state to HTTP **503**
-    (REST) / a ``service_unavailable`` frame (WS) with a stable generic
-    detail -- whether it surfaces at zero-arg engine construction or lazily
-    at transcription/session establishment (an engine deferring its
-    credential check past ``__init__``). An operator-side availability
-    state, never the caller's 422, and never the absent field names (those
-    are deployment detail, safe-logged for the operator only).
+    If construction requires a setting unavailable in the test environment, the compliance suite
+    skips checks that need the instance. Other configuration errors fail construction checks. The
+    reference server reports missing settings as HTTP 503 or a WebSocket ``service_unavailable``
+    error without naming the settings.
     """
 
     pass
 
 
 class TranscriptionError(StructuredError):
-    """Raised when an engine fails during batch transcription (the cardinal sin guard).
+    """An engine failed during inference or built invalid data in a transcription hook.
 
-    This is the **portable batch error contract**: when an
-    engine's model inference, network call, or SDK fails inside ``_transcribe``,
-    the failure MUST surface as a ``TranscriptionError`` (with the original
-    exception preserved as ``__cause__`` via ``raise ... from``) so an
-    application can catch one type across every engine instead of each engine's
-    native exception (``RuntimeError``, an SDK error, ``requests.HTTPError``, and so on).
-    It is the batch counterpart of the streaming ``error`` event's
-    ``engine_error`` code. It denotes an engine/runtime fault, not
-    a caller mistake (those raise :class:`ConfigError` /
-    :class:`UnsupportedFeatureError` / :class:`InvalidProviderParamError` /
-    :class:`AudioProcessingError`), so the server maps it to a generic 5xx.
-
-    Carries the :class:`StructuredError` fields plus ``.retriable``: when an
-    engine knows a failure is transient (a 503 / timeout / rate-limit) it MAY
-    pass ``retriable=True`` so an application can decide whether to retry.
-    ``None`` (the default) means "unknown" -- the safe reading is *do not assume
-    it is safe to retry*.
+    An engine author wraps batch inference, service and SDK failures with ``raise
+    TranscriptionError(...) from exc``. ``EngineBase`` converts a Pydantic validation error
+    escaping ``_transcribe`` or ``_start_transcription`` to this type. Other plugin exceptions can
+    escape if the plugin does not wrap them. Artifact failures have their own exceptions.
 
     Args:
-        message: Human-readable description of the failure.
-        param: The offending field / parameter name, if applicable.
-        hint: Actionable guidance, if any.
-        details: Optional machine-readable context.
-        retriable: ``True`` / ``False`` if the engine knows whether a retry may
-            succeed; ``None`` when unknown.
+        message: What failed.
+        param: Affected field or parameter, if known.
+        hint: Suggested action.
+        details: Structured context for the failure.
+        retriable: Whether the engine thinks a retry could help. ``None`` means it has no advice.
+            Even with ``True``, check the risk of duplicate work or charges.
     """
 
     def __init__(
@@ -231,7 +155,11 @@ class TranscriptionError(StructuredError):
 
 
 class ArtifactStatusError(StructuredError):
-    """Raised when artifact status inspection fails unexpectedly."""
+    """The engine could not complete an inspection of its model files.
+
+    A completed inspection can return an unknown state or a list of missing files. Use this
+    exception when the inspection itself fails unexpectedly.
+    """
 
     pass
 
@@ -353,19 +281,22 @@ def _checked_required_actions(actions: Iterable[object]) -> tuple[ArtifactAction
 
 
 class ArtifactUnavailableError(StructuredError):
-    """Raised when required artifacts cannot support inference or warm-up.
+    """Inference or warm-up needs files that the engine cannot use.
+
+    Read ``report.requirements`` to identify the affected items and any actions the operator needs
+    to take. A report can contain optional items as well. After fixing the problem, check the
+    status again.
 
     Args:
-        message: Human-readable description of the unavailable artifacts.
-        reason: Machine-readable availability reason.
-        report: Status report that established the unavailable state.
-        hint: Actionable guidance, if any.
+        message: What prevented inference or warm-up.
+        reason: ``"missing"``, ``"incomplete"``, ``"corrupt"``, ``"unknown"``,
+            ``"action_required"`` or ``"downloads_disabled"``.
+        report: Required artifact report. The constructor validates a fresh copy.
+        hint: Suggested remedy.
 
     Raises:
-        TypeError: If ``reason`` is not a string or ``report`` is not an
-            ``ArtifactReport``.
-        ValueError: If ``reason`` is not in the closed availability
-            vocabulary, or ``report`` fails re-validation.
+        TypeError: The reason is not a string or the report has the wrong type.
+        ValueError: The reason is unknown or the report fails validation.
     """
 
     def __init__(
@@ -390,23 +321,25 @@ class ArtifactUnavailableError(StructuredError):
 
 
 class ArtifactAcquisitionError(StructuredError):
-    """Raised when an explicit or implicit artifact acquisition fails.
+    """An explicit or automatic attempt to acquire model files failed or could not begin.
+
+    Files can change before an error occurs. If an engine's acquisition hook raised this error
+    without a report, ``EngineBase`` attaches the report from before the attempt. Check the status
+    again to see which files are now usable.
 
     Args:
-        message: Human-readable description of the acquisition failure.
-        reason: Machine-readable acquisition reason.
-        report: Latest available artifact status report, if any.
-        required_actions: External actions discovered by the failed attempt.
-        retriable_after: Suggested nonnegative delay before another attempt.
-        hint: Actionable guidance, if any.
+        message: Why the operation could not complete.
+        reason: ``"downloads_disabled"``, ``"action_required"``, ``"unsupported"``, ``"busy"`` or
+            ``"failed"``.
+        report: Artifact report, if available.
+        required_actions: Steps the operator needs to take, in display order.
+        retriable_after: Suggested wait in seconds before trying again, if known.
+        hint: Suggested remedy.
 
     Raises:
-        TypeError: If ``reason`` is not a string, ``report`` is not an
-            ``ArtifactReport`` or ``None``, or a required action is not an
-            ``ArtifactAction``.
-        ValueError: If ``reason`` is not in the closed acquisition
-            vocabulary, ``retriable_after`` is negative or non-finite, or the
-            report or a required action fails re-validation.
+        TypeError: A reason, report or action has the wrong type.
+        ValueError: The reason is unknown, an action or report fails validation, or the retry
+            delay is negative or not finite.
     """
 
     def __init__(
@@ -438,11 +371,15 @@ class ArtifactAcquisitionError(StructuredError):
 
 
 class ArtifactProgressCallbackError(StandardASRError):
-    """Raised after acquisition succeeds but its progress callback fails.
+    """Acquisition and the final check succeeded, but the progress callback failed.
+
+    The runtime stops delivering updates after the first callback failure. It reports that failure
+    only if the operation otherwise succeeds. Check ``report`` before trying to download anything
+    again.
 
     Args:
-        message: Human-readable description of the callback failure.
-        report: Final artifact report produced by the successful operation.
+        message: What failed while reporting progress.
+        report: Final artifact report from the successful operation.
     """
 
     def __init__(self, message: str, *, report: ArtifactReport) -> None:
@@ -451,26 +388,26 @@ class ArtifactProgressCallbackError(StandardASRError):
 
 
 class AudioProcessingError(StandardASRError):
-    """Raised when an error occurs during audio loading or processing.
+    """The library could not read, decode or convert the audio.
 
-    The audio loading and conversion functions in :mod:`standard_asr.audio`
-    raise this.
+    Check the input source, size limits and installed decoders. For an array, check its shape,
+    sample rate and sample values. Some operating system and decoder exceptions can also reach a
+    caller directly.
     """
 
     pass
 
 
 class IncompatibleAudioInputError(AudioProcessingError):
-    """Raised when no viable conversion path exists for the provided audio.
+    """No available conversion can deliver this audio to the selected engine.
 
-    This happens when the shape an application provides cannot be negotiated
-    into any shape the engine accepts (for example, a local array given to an engine
-    that only accepts a server-fetchable URL).
+    For example, the application has a local array and the model requires a URL it can fetch
+    remotely. The library does not upload the array to make one.
 
     Args:
-        provided: Human-readable description of the provided input shape.
-        accepted: The engine's accepted input kinds.
-        hint: Actionable guidance for resolving the mismatch.
+        provided: Description of the supplied input.
+        accepted: Input kinds the model accepts.
+        hint: Suggested change to the input or model.
     """
 
     def __init__(self, provided: str, accepted: object, hint: str) -> None:
@@ -481,19 +418,17 @@ class IncompatibleAudioInputError(AudioProcessingError):
 
 
 class UnsupportedFeatureError(StructuredError):
-    """Raised in strict mode when a requested standard feature is unsupported.
+    """The selected model cannot honor a request in this mode.
 
-    In best_effort mode the unsupported parameter is ignored and a structured
-    diagnostic is returned instead of raising. The strict path carries the same
-    structured context as that diagnostic so callers can inspect *which* feature
-    was rejected without parsing the message.
+    Strict checking rejects unsupported options. Best effort can drop an option and record a
+    diagnostic. Some requests still fail under either policy. An engine without streaming input
+    cannot start accepting live audio by ignoring the format.
 
     Args:
-        message: Human-readable description of the rejection.
-        param: The offending standard parameter name, if applicable.
-        mode: The mode (``"batch"`` / ``"streaming"``) the rejection occurred in,
-            if applicable.
-        hint: Actionable guidance for resolving the rejection, if any.
+        message: Reason for rejecting the request.
+        param: Affected parameter, such as ``"diarization"`` or ``"audio_format"``, if known.
+        mode: ``"batch"`` or ``"streaming"``, when the error concerns a mode.
+        hint: Suggested change to the request or choice of engine.
     """
 
     def __init__(
@@ -509,75 +444,44 @@ class UnsupportedFeatureError(StructuredError):
 
 
 class InvalidProviderParamError(StructuredError, ValueError):
-    """Raised when ``provider_params`` are invalid for the target engine.
+    """The engine cannot use the supplied ``provider_params``.
 
-    Unlike standard-set parameters, ``provider_params`` errors are always raised
-    regardless of strict / best_effort -- they indicate a code-level bug (such
-    as passing one engine's params model to another after a swap).
+    This can happen when you switch models and keep options from the previous plugin. Remove them
+    or use the selected engine's parameter type. Best effort still rejects invalid provider
+    parameters. See :class:`StructuredError` for the optional context.
     """
 
     pass
 
 
 class EngineContractError(StandardASRError):
-    """Raised when a constructed engine breaks the protocol contract.
+    """An engine broke a rule that the application relies on.
 
-    The runtime counterpart of a compliance failure, in two shapes:
+    For example, a synchronous method returned a coroutine, or a factory constructed an engine
+    whose properties differ from its declaration. Report the method or declaration and plugin
+    version to the engine author. Changing the recording or relaxing the request policy cannot fix
+    these defects.
 
-    * **Runtime behavior**: a synchronous ``StandardASR`` member
-      (``transcribe`` / ``start_transcription`` / ``supports`` /
-      ``recommended_wire_format`` / ``artifact_status`` /
-      ``acquire_artifacts``), or the optional ``prepare`` engine method,
-      returned an awaitable or a value outside its pinned return type. Raised by
-      :func:`standard_asr.runtime.protocol_boundary.require_sync_result` at
-      the consumer call sites (CLI, reference server) so the defect is loud
-      at the boundary instead of surfacing as a confusing secondary
-      ``AttributeError`` (or a silent misreading) deep inside another
-      subsystem.
-    * **Declaration shape**: the engine DECLARED something the contract
-      forbids -- a ``prepare`` that is a coroutine function, non-callable,
-      or parameter-requiring; a malformed ``selectable_languages`` /
-      ``detectable_languages`` tag; a language axis without the IC.6
-      ``default_language`` obligation. No caller-side value can fix these,
-      which is what separates them from :class:`ConfigError` (an invalid
-      configuration VALUE, fixable by whoever supplies the config).
-
-    An **engine/plugin fault, never a caller mistake** -- deliberately NOT a
-    :class:`ValueError`: transports and the CLI map the ``ValueError`` family
-    to caller-fixable surfaces (HTTP 422 / usage exit 2), while this must
-    land on the engine-fault surfaces (scrubbed HTTP 500 / ``internal_error``
-    frame / CLI exit 1). If you hit it as an application developer, report it
-    to the engine's author. Messages carry type names only, never the
-    offending value.
+    The CLI treats this as an engine failure. The reference server normally returns a generic HTTP
+    500 or a WebSocket ``internal_error``.
     """
 
     pass
 
 
 class SubtitleRenderingError(StandardASRError, ValueError):
-    """Raised by ``to_srt`` / ``to_vtt`` when segments cannot render as visible cues.
+    """At least one segment with visible text lacks a usable time interval.
 
-    A subtitle cue is an interval claim -- "this text occurs at this time" --
-    and it must survive the output's millisecond grid to be seen at all. A
-    segment is therefore UNRENDERABLE in either of two ways: it lacks a
-    measured span (``Segment.timestamp_status`` is ``"start_only"`` or
-    ``"unavailable"``), or its measured span quantizes to zero milliseconds
-    on the output grid (``end`` and ``start`` format to the same timestamp
-    -- players silently drop such cues, so emitting one silently hides the
-    text while the render call reports success). Neither dropping the text
-    nor fabricating timing is the renderer's to choose silently: under the
-    default policy (``on_unrenderable="error"``) it raises this error, and
-    the caller picks the loss explicitly (``"omit"`` drops the unrenderable
-    segments' text from the timed cues; ``"collapse"`` renders one
-    whole-text cue with no real timeline). Mixes in :class:`ValueError`:
-    the caller can fix the call -- choose a policy, or supply renderable
-    segments.
+    With the default policy, :func:`~standard_asr.renderers.to_srt` and
+    :func:`~standard_asr.renderers.to_vtt` reject missing endpoints and spans that round to zero
+    milliseconds. Use ``"omit"`` to drop those segments or ``"collapse"`` to keep the transcript
+    in one cue without the original timing or speakers.
 
     Args:
-        message: Human-readable description of the rejection.
-        unrenderable: How many segments cannot render as visible cues, if
-            known.
-        total: How many segments the result carries, if known.
+        message: Why the output cannot represent the transcript.
+        unrenderable: Number of segments with visible text that lack a usable interval, if known.
+        total: Number of segments with visible text, if known. The renderers exclude empty and
+            whitespace-only segments from both counts.
     """
 
     def __init__(
@@ -593,71 +497,69 @@ class SubtitleRenderingError(StandardASRError, ValueError):
 
 
 class StreamClosedError(StandardASRError):
-    """Raised when audio is delivered to a streaming session that is closed.
+    """Audio input has ended or the synchronous session can no longer run the operation.
 
-    Strictly a **lifecycle-close** breach: the input side is over,
-    so the audio can no longer be consumed. Covers ``send_audio`` after
-    ``end_audio()`` and ``send_audio`` after the session already delivered a
-    terminal event (the audio queue has no consumer anymore). It does NOT cover
-    *usage* mistakes against a still-live session (mixing ``feed`` with manual
-    input, calling ``feed`` twice, or iterating the event stream twice) -- those
-    raise :class:`InvalidSessionUseError`, so an application can tell "the
-    session ended" apart from "my code drove the session incorrectly".
+    Stop sending audio after ``end_audio()`` or a terminal event. When using ``SyncSession``,
+    enter its context before reading events. Leaving the context or a timeout that shuts down its
+    event loop can also make later calls fail with this error.
     """
 
     pass
 
 
 class InvalidSessionUseError(StandardASRError, ValueError):
-    """Raised when a streaming session is driven incorrectly while still live.
+    """The application tried to use the same session in incompatible ways.
 
-    A caller-side **programming error** against an open session -- distinct from
-    :class:`StreamClosedError` (the stream genuinely ended). It covers the
-    still-live-session usage breaches that are NOT lifecycle-close:
-
-    * mixing managed ``feed()`` with manual ``send_audio`` / ``end_audio`` (only
-      one input mode may own a session);
-    * calling ``feed()`` more than once (a session owns at most one fed source);
-    * iterating the event stream more than once (single-consumer contract).
-
-    The session is not closed in any of these cases -- the mistake is in how the
-    application used it. Catching :class:`StreamClosedError` here would lead an
-    application to wrongly conclude the session terminated and rebuild it.
-    Mixes in :class:`ValueError` (like :class:`ConfigError` /
-    :class:`InvalidProviderParamError`): it is a bad-call programming error.
-    (It has no HTTP mapping: it fires only against an in-process session object,
-    and the server drives its own sessions correctly by construction.)
+    Choose either ``feed()`` or manual input. Call ``feed()`` at most once and give the event
+    stream one reader. Asking for a second iterator also fails after the first reader finishes.
+    This error alone cannot tell you whether the stream has ended.
     """
 
     pass
 
 
 class FFmpegNotFoundError(AudioProcessingError, FileNotFoundError):
-    """Raised when FFmpeg is required but not found in the system `PATH`."""
+    """Decoding requires FFmpeg and the executable could not be found.
+
+    Install FFmpeg and make the ``ffmpeg`` command available on the process's ``PATH``.
+    """
 
     pass
 
 
 class FFprobeNotFoundError(AudioProcessingError, FileNotFoundError):
-    """Raised when FFprobe is required but not found in the system `PATH`."""
+    """Audio inspection requires FFprobe and the executable could not be found.
+
+    Install the FFmpeg utilities and make the ``ffprobe`` command available on the process's
+    ``PATH``.
+    """
 
     pass
 
 
 class DiscoveryError(StandardASRError):
-    """Base class for discovery and plugin-related errors."""
+    """Base class for invalid plugin registrations, model lookups and failures to load a factory."""
 
     pass
 
 
 class EntrypointValidationError(DiscoveryError, ValueError):
-    """Raised when an entry point name or metadata is invalid."""
+    """An entry point, model key or lookup failed validation.
+
+    Check the installed presets for a matching ``engine_id/model_name``. Strict discovery also
+    reports invalid registrations and conflicts together in this exception.
+    """
 
     pass
 
 
 class FactoryLoadError(DiscoveryError, ImportError):
-    """Raised when an entry point target cannot be imported or is not callable."""
+    """The registry could not load an entry point or read the engine declaration it needs.
+
+    Check that the plugin imports, the target is callable and a factory declares the concrete
+    engine class it returns. A request for the configuration schema can also fail if the engine's
+    ``config_type`` cannot produce JSON Schema.
+    """
 
     pass
 

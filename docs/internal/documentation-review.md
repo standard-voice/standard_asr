@@ -377,3 +377,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 - 另測巢狀的非有限值、位元組、集合和元組，結果欄位拒絕。有單獨 UTF-16 代理碼位的字串能通過建構，實測 `model_dump_json()` 會失敗。這和建構後更改內部容器都是保留伺服器編碼錯誤處理的理由。後續可討論協議怎樣描述 Unicode 的範圍。`Segment.no_speech_prob` 只檢查有限數，不能據名稱宣稱會拒絕小於零的值。
 - `renderers.py:4` 原稱供應商輸出僅能放在 `extra["provider_formats"]`。TR.6 舉這個鍵為例，沒有保留鍵名。另依 `_cues` 和 `_whole_text_cue` 把空陣列、無分段、只有空白的段和無法量化的時間分開。實測 0.0005 秒全文回退到三秒，開始與結束均捨入一秒的短段則由策略決定。極端但有限的 `1e308` 秒乘千會溢位，Python 會拋 `OverflowError`。未另設上限。
 - 參考頁以有段內詞但沒合併列表的結果驗證 TR.4。檢查函式不修改資料，`finalize_result` 傳回有補齊診斷的副本。搭配程式碼測試分別確認段文字保留空白、詞不因繼承說話人而改值、空段不增加字幕例外的 `total`。
+
+## 例外的實際範圍
+
+- `contract/exceptions.py:484`（基準）的 `UnsupportedFeatureError` 只提嚴格模式。`runtime/interface.py:2404` 在處理標準選項前就檢查串流模式，兩種策略都能拋。`TranscriptionError`（原第 191 行）也涵蓋 `_start_transcription` 內未包裝的驗證錯誤（`interface.py:2489`）。其他原生錯誤要由外掛包裝，不能承諾核心攔截全部。對照 RT R7、AR.8 和啟動會話測試。
+- `StreamClosedError`（原第 596 行）還包括未進入同步橋就讀取、橋已關閉等情況。`InvalidSessionUseError`（原第 612 行）也可能在讀完後再次取迭代器時發生，不能從類型推斷會話仍在執行。依 `runtime/streaming.py:3271,3693,3916` 說明先後順序。字幕例外 `total`（原第 580 行附近）依 TR.6 和 `renderers._cues` 改為有可見文字的段數。
+- 以 `BaseConfig.from_env` 檢查省略的可用環境變數供應欄位、無效字串和整數。前兩者都沒有單一 `param`，用 `details` 看欄位。補上巢狀欄位缺值仍是設定無效，依據 `runtime/config.py:1456`。確認所有 23 個例外都可從主套件匯入。
