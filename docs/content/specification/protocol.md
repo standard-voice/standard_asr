@@ -38,6 +38,6 @@ lang: zh-Hans
 
 ## 配套规范
 
-[命令行](./cli.md)、[HTTP 与 WebSocket](./server-api.md)和[下载政策](./download-policy.md)分别定义工具、网络传输和部署行为。Python 的调用签名与异常说明见 [API 参考](../reference/index.md)。
+[命令行](./cli.md)、[HTTP](./server-api.md)、[WebSocket](./websocket.md)和[下载政策](./download-policy.md)分别定义工具、网络传输和部署行为。Python 的调用签名与异常说明见 [API 参考](../reference/index.md)。
 
 本规范源自 2026 年 6 月的差距分析、设计与审查，后续修订沿用条款编号。早期原型保存在仓库 `docs/internal/legacy/`，只供追溯。

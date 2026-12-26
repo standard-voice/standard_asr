@@ -111,5 +111,12 @@
     "63-重连透明但诚实": "/docs/specification/streaming-sessions/#st-6-3",
     "64-背压": "/docs/specification/streaming-sessions/#st-6-4",
     "65-sync-桥": "/docs/specification/streaming-sessions/#st-6-5"
+  },
+  "/docs/specification/server-api": {
+    "4-websocket-endpoint-v1streammodel": "/docs/specification/websocket/#ws-4",
+    "41-frame-protocol": "/docs/specification/websocket/#ws-4-1",
+    "42-two-distinct-error-shapes--both-possible": "/docs/specification/websocket/#ws-4-2",
+    "43-scope-limit": "/docs/specification/websocket/#ws-4-3",
+    "44-frame--session-byte-caps-dos-bound": "/docs/specification/websocket/#ws-4-4"
   }
 }

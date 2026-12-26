@@ -23,7 +23,7 @@ lang: zh-Hans
 | `done` | 会话正常结束，之后没有事件 |
 | `error` | 出错。只有 `recoverable=true` 时才可能继续 |
 
-前三种是内容事件（`is_content`）。`done` 和不可恢复的 `error` 是会话终态事件（`is_terminal`）。Python 的这两个属性不在事件的 JSON 字段中。参考服务器还会发送其他类型的[控制帧](./server-api.md)，它们不属于引擎的事件类型。
+前三种是内容事件（`is_content`）。`done` 和不可恢复的 `error` 是会话终态事件（`is_terminal`）。Python 的这两个属性不在事件的 JSON 字段中。参考服务器还会发送其他类型的[控制帧](./websocket.md)，它们不属于引擎的事件类型。
 
 #### 字段 {#event-fields}
 

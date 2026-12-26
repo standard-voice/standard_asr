@@ -57,7 +57,7 @@
 | `docs/content/specification/cli.md` | 命令與退出狀態 | 長段落中藏有例外 | 按命令整理，另給操作流程 | 表格與解析器一致，212 項測試和 44 次 CLI 呼叫，另驗證實際伺服器 |
 | `docs/content/specification/download-policy.md` | 下載與路徑 | 網路與預熱混淆 | 區分檢查、預熱和本機操作 | 核對 14 組環境值，Windows 分支模擬，94 個測試及實際外掛的離線結果 |
 | `docs/content/specification/protocol.md` | 協議義務 | 九章共用一頁，編號重複 | 同址保留規則索引，章節逐一對應下表 | 已核對所有分章、111 個移動目標、舊版轉址與條文搜尋 |
-| `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 分開 HTTP、串流及範例 | 待核 |
+| `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 保留 §1–3，移動 §4 到 websocket.md | 完成實測，逐段對照中 |
 
 ## 設計起點與審查
 
@@ -162,3 +162,9 @@
 | --- | --- | --- | --- | --- |
 | `docs/site/components/search.tsx` | 從搜尋結果開啟文件 | 精確編號停在頁首或其他頁 | 加上靜態 api/lookup，編號直達段落 | 已實測桌面與 380 像素寬畫面 |
 | `docs/site/lib/section-moves.json` | 保留既有片段連結 | 拆頁後舊書籤失效 | 建置檢查雙端 ID，保留停用腳本時的指引 | 協議 111 項已測，持續補入其他頁 |
+
+## 網路介面
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/content/specification/websocket.md` | 串流協議 §4（原伺服器第 146–235 行） | 握手、事件、錯誤和關閉混讀 | 按連線階段重寫，保留 §4.1–4.4 | 已搬移，比對全文 |

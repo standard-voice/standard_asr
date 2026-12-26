@@ -5,6 +5,7 @@
     "protocol",
     "cli",
     "server-api",
+    "websocket",
     "download-policy",
     "---Engine protocol · 中文---",
     "protocol-version",
