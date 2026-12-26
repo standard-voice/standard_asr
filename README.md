@@ -19,7 +19,9 @@ This is an alpha project. The API can change before 1.0. These examples use the 
 
 <a name="installation"></a>
 
-Use a fresh Python 3.12 virtual environment with Git on your path. Save a short recording as `speech.wav`. This example runs [faster-whisper](https://github.com/standard-voice/std-faster-whisper) locally on the CPU. It needs internet access for installation and the initial download. See [First transcription](https://standard-voice.github.io/standard_asr/docs/quickstart/) for setup on Windows, macOS, or Linux.
+Use a fresh Python 3.12 virtual environment with Git on your path. Save a short recording as `speech.wav`. You can use [this English sample](https://raw.githubusercontent.com/cmusphinx/pocketsphinx/v5.1.1/test/data/cards/005.wav) of someone naming three playing cards.
+
+This example runs [faster-whisper](https://github.com/standard-voice/std-faster-whisper) locally on the CPU. It needs internet access for installation and the initial model download. See [First transcription](https://standard-voice.github.io/standard_asr/docs/quickstart/) for setup on Windows, macOS, or Linux.
 
 Install the plugin. It installs a compatible version of Standard ASR too.
 

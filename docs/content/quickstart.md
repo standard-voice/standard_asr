@@ -5,9 +5,9 @@ description: Install a plugin, download a small model, and transcribe a local re
 
 # Transcribe a recording {#quickstart}
 
-Start with a short recording of someone speaking. Save it as `speech.wav` in your working directory. This example runs on your CPU with the [faster-whisper plugin](https://github.com/standard-voice/std-faster-whisper). The recording stays on your machine. You need internet access to install the software and download the model files.
+The [faster-whisper plugin](https://github.com/standard-voice/std-faster-whisper) can transcribe a file on your CPU. The recording stays on your machine. You need internet access to install the software and download the model files. To try a recognizer that comes with its model files, follow [Try two engines](./two-engines.md).
 
-No recording handy? [Download a short English sample](./two-engines.md#sample). To try a recognizer that comes with its model files, follow [Try two engines](./two-engines.md).
+Save a short recording as `speech.wav` in your working directory. You can use [this English sample from PocketSphinx](https://raw.githubusercontent.com/cmusphinx/pocketsphinx/v5.1.1/test/data/cards/005.wav). If your browser plays it, right-click the link and choose **Save link as**.
 
 ## Install the plugin {#install}
 
@@ -73,7 +73,9 @@ Choose either the command line or Python. Both examples ask this engine to use t
 standard-asr transcribe faster-whisper/tiny speech.wav --set device=cpu
 ```
 
-The command prints the recognized text. If you want to work with the result in your application, save the following as `transcribe.py` next to `speech.wav`.
+The command prints the recognized text. In the sample, the speaker says “Eight of spades, four of clubs, seven of hearts.” Compare the transcript with what you hear. The recognizer may use digits or miss a word.
+
+To use the result in your application, save the following as `transcribe.py` next to `speech.wav`.
 
 ```python
 from standard_asr import discover_models

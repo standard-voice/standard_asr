@@ -33,20 +33,21 @@ Look for `my-engine/english` and `my-engine/live`. These are two presets of one 
 
 ## Try a recording {#sample}
 
-Use your own short English recording in `speech.wav`, in mono 16-bit PCM at 16 kHz. Or use the [PocketSphinx test recording](https://github.com/cmusphinx/pocketsphinx/blob/v5.1.1/test/data/goforward.raw). These two optional commands need curl and FFmpeg. The original file contains raw samples, so the second command adds a WAV header.
+Use a short English recording in mono 16-bit PCM at 16 kHz. Save it as `speech.wav`. If you need a sample, [download this recording from PocketSphinx](https://raw.githubusercontent.com/cmusphinx/pocketsphinx/v5.1.1/test/data/cards/005.wav) of someone naming three playing cards.
+
+You can also download the sample from the terminal with curl. In Windows PowerShell, use `curl.exe`. Skip this command if you already have `speech.wav`.
 
 ```bash
-curl -fL https://raw.githubusercontent.com/cmusphinx/pocketsphinx/v5.1.1/test/data/goforward.raw -o sample.raw
-ffmpeg -f s16le -ar 16000 -ac 1 -i sample.raw speech.wav
+curl -fL https://raw.githubusercontent.com/cmusphinx/pocketsphinx/v5.1.1/test/data/cards/005.wav -o speech.wav
 ```
 
-Run the recognizer from the terminal.
+Run the recognizer in the directory containing the file.
 
 ```bash
 standard-asr transcribe my-engine/english speech.wav
 ```
 
-For the test recording, look for `go forward ten meters`. You may also see `audio_conversion`. The plugin expects an array of samples, so the library decoded the WAV file for it. No account or separate model download is needed.
+For the test recording, look for `eight of spades four of clubs seven of hearts`. You may also see `audio_conversion`. The plugin expects an array of samples, so the library decoded the WAV file for it. No account or separate model download is needed.
 
 ## Give the user a choice {#picker}
 

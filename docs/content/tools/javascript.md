@@ -11,7 +11,7 @@ The two clients use Node.js 24 with no additional packages. Only the server need
 
 ## Start the server {#server}
 
-Follow [Install the English example](../two-engines.md#english) and [Try a recording](../two-engines.md#sample). Use the sample download and FFmpeg commands so that you have both `speech.wav` and `sample.raw`. Stop before the model picker.
+Follow [Install the English example](../two-engines.md#english) and [Try a recording](../two-engines.md#sample). Download the file with the names of three cards as `speech.wav`. Stop before the model picker.
 
 In the same terminal, with the virtual environment still active, install the server and audio extras from the checkout. Start the server and leave it running.
 
@@ -20,7 +20,7 @@ python -m pip install "./standard_asr[audio,server]"
 standard-asr serve
 ```
 
-Use a second terminal in the directory containing the two audio files. If you use an existing server, ask its operator for the address, model keys, and accepted audio formats. [Protect the service](../specification/server-safety.md#access) before allowing access beyond your machine.
+Use a second terminal in the directory containing `speech.wav`. If you use an existing server, ask its operator for the address, model keys, and accepted audio formats. [Protect the service](../specification/server-safety.md#access) before allowing access beyond your machine.
 
 ## Upload the WAV file {#upload}
 
@@ -63,13 +63,19 @@ node upload.mjs
 node upload.mjs my-engine/english
 ```
 
-Look for `go forward ten meters` and an `audio_conversion` diagnostic. Both presets can transcribe a recording. Only `my-engine/live` prints `Live input: true`. For a caption display, also check `streaming_output.supported` for updates during recognition and `streaming.emits_partials.supported` for guesses. A model with no streaming declaration has `streaming: null`.
+Look for `eight of spades four of clubs seven of hearts` and an `audio_conversion` diagnostic. Both presets can transcribe a recording. Only `my-engine/live` prints `Live input: true`. For a caption display, also check `streaming_output.supported` for updates during recognition and `streaming.emits_partials.supported` for guesses. A model with no streaming declaration has `streaming: null`.
 
 The path encodes each part of the key separately. That [preserves a literal `%`](../specification/server-api.md#3-rest-endpoints) in a preset name. The form takes the original key.
 
 Try `node upload.mjs my-engine/unknown`. The capabilities request returns 404, before the program reads the file. Check the printed keys and try again. For a 422, [inspect `detail`](../specification/server-api.md#validation-responses). The example prints errors for local testing. Avoid logging data from real users.
 
 ## Keep each caption in place {#captions}
+
+The WebSocket takes raw samples. To simulate a microphone, use [FFmpeg](https://ffmpeg.org/) to extract them from the WAV file. If you send the WAV header too, the recognizer treats those bytes as audio.
+
+```bash
+ffmpeg -n -i speech.wav -ac 1 -ar 16000 -f s16le sample.raw
+```
 
 Save this block and the next one, in order, as `stream.mjs`. Each `partial` or `final` supplies the full text for one segment. Keep the most recent event for each segment in reading order.
 
@@ -184,7 +190,7 @@ socket.onclose = () => {
 };
 ```
 
-Run `node stream.mjs`. Watch the `Caption` lines change. The last line keeps only surviving finals. The streamed result may differ from the upload. In one run PocketSphinx heard “ten years” in the stream and “ten meters” in the recording.
+Run `node stream.mjs`. Watch the `Caption` lines change. The last line keeps only surviving finals. The streamed result may differ from the upload. In one run PocketSphinx got all three cards right in the upload but missed “four of clubs” in the stream.
 
 ## Try a failed stream {#failure}
 

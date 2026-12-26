@@ -113,7 +113,7 @@ standard-asr compliance run my-engine/english
 standard-asr transcribe my-engine/english speech.wav
 ```
 
-Expect `my-engine/english` to pass the checks and transcribe the sample as `go forward ten meters`. If you keep the `live` preset, also [test the stream](./compliance.md#recorded-output). For a repeatable test, replace `main` in the install command with the core commit you tested.
+Expect `my-engine/english` to pass the checks. With the sample recording, look for `eight of spades four of clubs seven of hearts`. If you keep the `live` preset, also [test the stream](./compliance.md#recorded-output). For a repeatable test, replace `main` in the install command with the core commit you tested.
 
 ## Publish and maintain your package {#maintain}
 

@@ -620,3 +620,9 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 首頁用中間的 B，兩篇 Python 指南原先分裂第一段，作者版還多關閉一段。改成照 ST §4.2、§5.2–3 重播相同九個事件。`caption-updates.md` 示範為何中間的空位可能讓人把房號讀成時間。`engine-authors/events.md` 解釋在文字之前宣告順序。保留首段分裂的測試。兩篇逐事件對照 `components/caption-steps.json` 和實際顯示順序。42 項 Python 範例、3 項 Node 測試通過，最終文字同為 `Meet at five in room 10. Bring a map.`。
 
 另測本機多語選擇，沒有更動倉庫依賴。用同一個 `pick.py`，暫存外掛透過 `sherpa-onnx==2.0.4` 載入[另一種格式的 Whisper tiny](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2)。依序送英文原檔、`--language es` 的本機合成西語和英文原檔，輸出 `Go forward 10 meters.`、`¡Hoy, es un día muy bonito!`、`Go forward 10 meters.`。第二段漏掉開頭，同條件原生解碼一致。更快的合成錄音在原生解碼還有截斷警告。只證實能傳遞選項和切回預設，無法據此評估準確率或驗證 CTranslate2 的下載。
+
+## 試聽與比對第一次的結果
+
+第一輪 `quickstart.md` 把找錄音的人送到另一個教學，還得先裝 FFmpeg。改用 [PocketSphinx v5.1.1 的 005.wav](https://raw.githubusercontent.com/cmusphinx/pocketsphinx/v5.1.1/test/data/cards/005.wav)，原庫 [cards.transcription](https://github.com/cmusphinx/pocketsphinx/blob/v5.1.1/test/data/cards/cards.transcription#L5) 提供真值。比對下載檔與標籤版相同。16 kHz、16 位元單聲道，56,040 個取樣。README、快速入門、兩個引擎、發佈外掛和網路範例都能用它。JavaScript 範例到模擬麥克風時才用 FFmpeg 抽出 PCM。
+
+在三個新環境照頁面指令操作。核心和範例目錄從本機 Git 副本取得。CLI、應用、發行 wheel 及 Node.js HTTP 都辨識對三張牌。兩條串流路徑都把中間一句 `four of clubs` 聽成 `for up close`。兩篇串流教學用這次的輸出說明字幕要整段更新，定稿仍可能聽錯。再試一次無引擎、禁用下載、壞的外掛升級、HTTP 400／404／422 與串流失敗，依頁面恢復。先前十公尺的例子保留為首輪實測紀錄。

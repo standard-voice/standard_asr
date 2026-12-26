@@ -172,7 +172,7 @@ asyncio.run(main())
 
 Run `python -I listen.py`. The first call lets the core decode the WAV. In the second, the application sends raw samples. Expect two results. This decoder supplies no segment times, so the result can flag `segment_timestamps_unavailable`. The partials you see can differ because a slow consumer may receive only the latest pending revision.
 
-In one run, the last partial ended in `ten meters` and the final ended in `ten years`. The speaker said “ten meters.” Replace the whole line even when the last partial sounded right. A final can still be wrong.
+In one run with the [card names](../two-engines.md#sample), a partial said `eight of spades`. A later partial changed it to `eight of states`. The final restored `spades` but misheard “four of clubs.” Send the full segment each time it changes, even when the decoder revises the beginning. A final can still be wrong.
 
 This script stops on any error. An application can [continue after recoverable errors](../app-developers/session-control.md#reconnect).
 

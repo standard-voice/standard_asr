@@ -69,7 +69,7 @@ class English(MyEngine):
         )
 ```
 
-In the same virtual environment, reinstall the package. Put a short mono 16 kHz, 16-bit PCM recording in `speech.wav`.
+In the same virtual environment, reinstall the package. Save a [short test recording](../two-engines.md#sample) as `speech.wav`. You can also use your own mono 16 kHz, 16-bit PCM recording.
 
 ```bash
 python -m pip install --only-binary=pocketsphinx .

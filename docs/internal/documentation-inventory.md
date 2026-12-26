@@ -34,7 +34,7 @@
 | `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按評估、首次轉錄、使用既有應用、開發外掛分流，給整合與查詢入口 | 360 與 1280px 各點六個入口，無頁面溢出 |
 | `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 版本、doctor 與 pip check、在不同環境部署的前提 | 三種相依結果、pip、uv、兩種 extra、PyPI 與 Git。重現舊匯入失敗。未測原生 Windows |
 | `docs/content/mission.md` | 取捨原則 | 目標寫成保證 | 以實例說明各角色責任 | 核對字幕實例、三類讀者與決策原則 |
-| `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 只裝一個外掛，權重獨立檢查，另引導至選用模型及串流專頁 | 新環境安裝、實測下載失敗和替代引擎推理，從 Markdown 執行測試 |
+| `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 可直接取用 WAV，分開安裝與權重檢查，提供終端、Python 及免下載權重的選擇 | 新環境安裝、下載失敗、替代引擎轉錄。已核對樣本長度、格式與原始錄音 |
 
 ## Python 參考
 
@@ -287,7 +287,7 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/choose-a-plugin.md` | 手上有應用程式的使用者 | 只說要裝外掛，沒有說要裝在哪裡 | 先查應用設定、再選安裝位置。對照本機與服務外掛、權重與帳號，最後才用指令排查 | 終端兩個環境、四種裝置寬度。上游授權及模型說明。Qwen 只連本機測試服務 |
 | `tests/test_docs_apps.py` | 應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 22 項，含設定、縮限、語言、首頁事件和字幕修訂 |
-| `docs/content/two-engines.md` | 應用開發者試用第二個引擎 | 舊例只改一個常數並假定模型可用 | 以 pick.py 查詢並選語言，檔案不變，拒絕不支援的選擇 | 實測 2→9、兩個解碼器、三段錄音，Qwen3 假端點收 es。未驗真實 Whisper 下載 |
+| `docs/content/two-engines.md` | 應用開發者試用第二個引擎 | 舊例只改一個常數並假定模型可用 | 不需 FFmpeg 就能轉錄。原樣用 pick.py 查詢並選語言，拒絕不支援的選擇 | 三張牌錄音、兩個預設、第二個外掛 2→9、離線錯誤。另驗兩個解碼器及 Qwen3 測試端點收 es |
 | `docs/examples/pocketsphinx/pyproject.toml` | 直接安裝教學結果 | 從三篇作者文件組合檔案妨礙試用 | 獨立套件，只註冊兩個辨識預設 | 建置、安裝、pip check、CLI 合規 |
 | `docs/examples/pocketsphinx/my_engine.py` | 比較錄音與串流辨識 | 不能把固定測試回傳當作真實逐字稿 | 整理兩種預設，拿掉固定回應，使用 from_env | 獨立環境真實錄音與 CI 替身 |
 | `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 測教學區塊、已安裝範例的宣告和兩種音訊輸入 | 20 項、Pyright、原生解碼、CLI 操作與跨頁事件比對 |

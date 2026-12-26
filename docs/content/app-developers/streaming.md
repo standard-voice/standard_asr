@@ -80,6 +80,8 @@ if __name__ == "__main__":
 
 Run `python captions.py`. Each printed caption replaces the previous one. In an application, pass a function that sets your caption area's text in place of `print`. A short recording may produce only a final segment. Check `engine.supports("streaming.emits_partials")` to find out whether the engine can send interim text.
 
+For example, in one run with PocketSphinx the [first card](../two-engines.md#sample) changed from “eight of spades” to “eight of states” and back. The last caption appeared twice because the program displays both the final segment and the complete result. The warning `segment_timestamps_unavailable` means you have the words but no times for placing them in a subtitle file.
+
 ### Convert a recording for the example {#convert}
 
 If you have [FFmpeg](https://ffmpeg.org/) on your system, you can convert another recording to the format this model expects. Choose an unused output name so you keep the original.
