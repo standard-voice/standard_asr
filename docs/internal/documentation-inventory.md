@@ -26,7 +26,7 @@
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/app-developers/discover-and-use.md` | 選用與切換模型 | 音訊、參數、輸出擠在一起 | 原址保留 §1、§2、§5，設定、音訊、結果各有專頁，§7 接串流教學 | 兩個辨識引擎切換實測與註冊表測試 |
-| `docs/content/app-developers/errors.md` | 定位失敗 | 先列類別，缺少症狀 | 按階段導向處置及完整例外參考 | 待核 |
+| `docs/content/app-developers/errors.md` | 定位失敗 | 先列類別，缺少症狀 | 按階段導向處置及完整例外參考 | 匯出例外逐項比對，十種失敗、兩種策略與 666 項測試通過 |
 | `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 先跑範例，另述事件與工作階段 | 待核 |
 | `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 可安裝的最小專案，另述實作與串流 | 待核 |
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 聚焦識別、工廠與封裝，獨立驗證指南 | 待核 |

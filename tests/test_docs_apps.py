@@ -263,3 +263,22 @@ def test_subtitles_keep_the_text_and_label_only_webvtt(
     assert "00:00:00,000 --> 00:00:00,500\nReady?" in srt
     assert "00:00:00,700 --> 00:00:01,000\nYes." in srt
     assert "<v A>Ready?" in vtt and "<v B>Yes." in vtt
+
+
+def test_troubleshooting_covers_library_errors(
+    recording: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import standard_asr
+    from standard_asr import StandardASRError
+
+    guide = (_PAGES / "app-developers/errors.md").read_text(encoding="utf-8")
+    for name in standard_asr.__all__:
+        member = getattr(standard_asr, name)
+        if isinstance(member, type) and issubclass(member, StandardASRError):
+            assert f"`{name}`" in guide
+    example = _run_guide("errors")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Choose a model that can identify speakers in recordings."
+    assert "The transcript has no speaker labels." in lines
+    assert "labeled" not in example
+    assert example["result"].text == "Decoded 16000 samples"

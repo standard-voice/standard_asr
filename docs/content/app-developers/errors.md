@@ -1,127 +1,114 @@
 ---
-title: "Errors & Diagnostics"
+title: Troubleshooting
+description: Find out why a model won't load, a recording failed, or the transcript lacks a feature you requested.
 ---
 
-# Errors & diagnostics
+# Troubleshoot a transcription {#errors--diagnostics}
 
-Standard ASR follows "explicit > implicit": when something goes wrong, you get a specific exception with machine-readable context -- never silent degradation.
+If you got a result, [read its diagnostics](#diagnostics-non-fatal) first. An empty transcript can mean the engine found no speech. Play the recording and check the input device, channel, and sample rate. For live audio, also check [how the session ended](#stream-failure).
 
-## Exception hierarchy
+If a call raised an exception, start with the operation that failed.
 
-Every *domain* exception inherits from `StandardASRError`, so a single `except StandardASRError` catches every domain error the runtime raises. Plain caller misuse and pydantic validation sit outside the hierarchy -- see the section after the table.
+## The model is missing or won't load {#when-each-exception-fires}
 
-```
-StandardASRError
-+-- StructuredError (adds .param / .hint / .details)
-|   +-- ConfigError            invalid config (bad language, bad value, ...)
-|   |   +-- ConfigurationRequiredError  required config ABSENT (for example, credential not set)
-|   +-- TranscriptionError     engine failed during transcription
-|   +-- ArtifactStatusError    inference-artifact inspection failed
-|   +-- ArtifactUnavailableError  required inference artifacts are unavailable
-|   +-- ArtifactAcquisitionError  artifact acquisition is blocked or failed
-|   +-- UnsupportedFeatureError  unsupported feature (always) or parameter (strict mode)
-|   +-- InvalidProviderParamError  wrong engine's provider_params passed
-+-- ArtifactProgressCallbackError  acquisition succeeded, but its observer failed
-+-- ProtocolCompatibilityError  engine and core on different protocol lines, or a requested feature missing
-+-- AudioProcessingError       audio decode / size / sample-rate failure
-|   +-- IncompatibleAudioInputError  no conversion path exists
-|   |   +-- UnsafeAudioUrlError   AudioUrl failed the SSRF policy (non-HTTPS, private IP)
-|   +-- FFmpegNotFoundError    FFmpeg needed but not on PATH
-|   +-- FFprobeNotFoundError   FFprobe needed but not on PATH
-+-- EngineContractError        engine broke the protocol contract (async transcribe, bad declaration)
-+-- SubtitleRenderingError     to_srt/to_vtt: segments lack measured timing (choose a policy)
-+-- StreamClosedError          audio delivered to a closed session
-+-- InvalidSessionUseError     session driven incorrectly (for example, mixing feed() with send_audio())
-+-- DiscoveryError             plugin discovery problem
-    +-- EntrypointValidationError  bad entry-point name or metadata
-    +-- FactoryLoadError          entry point failed to import / not callable
-```
+Run `standard-asr list` from the [environment running your application](../installation.md#verify). If the key is missing, check the plugin installation and any discovery warnings. Use the full key, including the slash.
 
-## When each exception fires
+- `EntrypointValidationError` can mean an unknown key. During strict discovery it can also mean a malformed declaration or two packages claiming one engine ID.
+- `FactoryLoadError` means Python could not load the plugin or resolve its entry point as required. Run `standard-asr show` followed by the failing key. Run [`standard-asr doctor`](../specification/cli.md#standard-asr-doctor) to check for dependency conflicts.
+- `ProtocolCompatibilityError` means the core cannot use the plugin's declared protocol or a feature needs a newer version. Check `error.protocol_version` and the [version requirements](../specification/protocol-version.md). A model can appear in the list before this check runs.
 
-| Exception | When | Typical cause |
-| --------- | ---- | ------------- |
-| `ConfigError` | `create()`, `transcribe()`, or `start_transcription()` | Invalid config value — bad pydantic validation, or a `default_language` that is malformed / not selectable. Fixable by whoever supplies the config. |
-| `ConfigurationRequiredError` | `create()` / `from_env()`, or lazily at the first `transcribe()` / session when the engine defers its credential check | A required field (for example, an API key) is absent from both explicit config and the environment — set it and retry; compliance treats this as a skip, not a failure. |
-| `TranscriptionError` | `transcribe()` / `start_transcription()` | Engine crashed or returned an invalid result. |
-| `ArtifactStatusError` | `artifact_status()` or acquisition finalization | Side-effect-free inference-artifact inspection failed. |
-| `ArtifactUnavailableError` | `transcribe()`, `prepare()`, or entering a streaming session | Required inference artifacts are missing, incomplete, corrupt, unknown, action-blocked, or blocked by the download policy. Inspect `.reason` and `.report`. |
-| `ArtifactAcquisitionError` | `acquire_artifacts()`, or an engine's implicit acquisition path (including session entry) | Acquisition is disabled, needs an external action, is unsupported for the context, is busy, or failed. Inspect `.reason`, `.report`, `.required_actions`, and `.retriable_after`. |
-| `ArtifactProgressCallbackError` | `acquire_artifacts()` | Acquisition and final status inspection succeeded, but the progress callback failed. The final report is available as `.report`. |
-| `ProtocolCompatibilityError` | `create()`, `transcribe()` / `start_transcription()`, `artifact_status()` / `acquire_artifacts()`, or a toolchain metadata operation | The installed engine and this core do not share a protocol line -- the engine declares a different `0.MINOR` generation (older or newer), an unsupported major, or a version that predates a requested feature. The message names the direction and the fix. |
-| `UnsupportedFeatureError` | `start_transcription()` always for an unsupported streaming axis or wire format; `transcribe()` / `start_transcription()` in strict mode for an unsupported parameter | Requested streaming on a batch-only engine, or word timestamps (strict) on an engine that does not support them. |
-| `InvalidProviderParamError` | `transcribe()` or `start_transcription()` | Passed faster-whisper's `provider_params` to an OpenAI engine (swap-safety). |
-| `AudioProcessingError` | `transcribe()` / `start_transcription(audio=...)` | Corrupt audio file, missing sample rate, unsupported format without `[audio]` extra. |
-| `IncompatibleAudioInputError` | `transcribe()` / `start_transcription(audio=...)` | Passed a URL to an engine that only accepts arrays, and no conversion path exists. |
-| `UnsafeAudioUrlError` | `transcribe()` / `start_transcription(audio=...)` | An `AudioUrl` failed the SSRF policy (non-HTTPS, private IP, etc.). |
-| `SubtitleRenderingError` | `to_srt()` / `to_vtt()` | A segment cannot render as a visible cue — no measured `start`/`end` span, or a span that quantizes to zero milliseconds on the output grid (players silently drop `T --> T` cues) — and `on_unrenderable` is the default `"error"`. Choose the loss explicitly: `"omit"` (renderable cues only) or `"collapse"` (one whole-text cue). Carries `.unrenderable` / `.total` counts. |
-| `EngineContractError` | any synchronous protocol member, or `transcribe()` / `start_transcription()` on a language-declaration defect | The engine returned an awaitable (an `async def` implementation) or a wrong-typed value from a sync member (`transcribe()`, `start_transcription()`, `supports()`, and so on), declared a language axis without a `default_language` (IC.6), or declared a malformed selectable/detectable tag. An engine/plugin bug — report it to the engine's author; nothing in your code is wrong. |
-| `StreamClosedError` | `session.send_audio()`; `SyncSession` audio calls and iteration after the bridge tore down | Sending audio manually after `end_audio()` or after the session delivered a terminal event. The async session's `feed()` never raises it: a managed source's post-terminal chunks are discarded by design. The sync bridge is stricter: once it tore down (its `with` block exited, or a lifecycle call timed out), `feed()`, `send_audio()`, `end_audio()`, and iteration raise it -- there is no loop left to discard into. `result()` and `diagnostics()` still work. |
-| `InvalidSessionUseError` | `session.feed()` / `session.send_audio()` / iterating the session | Driving a still-live session incorrectly: mixing managed `feed()` with manual `send_audio()`/`end_audio()`, calling `feed()` twice, or iterating the event stream twice. The session is NOT closed — fix the calling code; do not rebuild the session. |
-| `EntrypointValidationError` | `discover_models()` (strict mode); `registry.spec()` / `create()` on an unknown or malformed key | A plugin's entry-point name is malformed, or a lookup key does not resolve. |
-| `FactoryLoadError` | `registry.engine_class()` / `registry.create()` | Plugin's entry point cannot be imported or the factory is misconfigured. |
+`EntrypointValidationError` and `FactoryLoadError` both inherit from `DiscoveryError`. If you get `EngineContractError`, the plugin broke the interface. For example, its synchronous method returned a coroutine. Report the operation, model key, and package versions to the plugin author. Remove credentials and private data from the report.
 
-## What `StandardASRError` does not catch
+## The engine needs a setting or a file {#setup}
 
-Building a model is pydantic's job, not the runtime's. A malformed field raises `pydantic.ValidationError`, which is a `ValueError` and **not** a `StandardASRError`:
+Catch `ConfigurationRequiredError` before its parent `ConfigError`. The first means required configuration is missing. Supply the missing setting, such as a credential, when you create the engine or through the plugin's documented environment variable. Other configuration errors can mean a value is invalid. If `error.param` names a field, compare it with the [configuration schema](./discover-and-use.md#inspect-declarations).
+
+Some engines check credentials only on the first request. On the reference server the operator supplies credentials. Sending them in a transcription request cannot fix the deployment.
+
+If the problem concerns model files, [check the report](./model-files.md#inspect) before retrying.
+
+- `ArtifactStatusError` means the engine could not inspect the files. Check access to the cache. A successful inspection can also report `unknown`.
+- `ArtifactUnavailableError` means the engine lacks something required for inference. Read `error.reason` and `error.report`.
+- `ArtifactAcquisitionError` means acquisition was blocked or failed. Look for `required_actions`, a possible `report`, and any suggested delay in `retriable_after`. Some files may already be ready.
+- `ArtifactProgressCallbackError` means the operation succeeded but your progress callback failed. Use `error.report` and fix the callback.
+
+## The engine rejects an option {#structured-error-context}
+
+When you catch `UnsupportedFeatureError`, check `error.param` and `error.mode`. A model may support an option only for recordings or limit the values it accepts. Asking for an unsupported way to stream audio or an unsupported wire format fails even with `strict=False`.
+
+This example needs speaker labels. The plugin from the [first transcription](../quickstart.md) does not support this option, so the application explains why it cannot continue. Other failures still reach the caller.
 
 ```python
-RuntimeParams(language="english")  # ValidationError: not a BCP-47 tag
-RuntimeParams(candidate_languages=["auto"])
-```
+from standard_asr import DIARIZE, RuntimeParams, UnsupportedFeatureError, discover_models
 
-Plain caller misuse raises a built-in the same way: `ValueError` for a bad value (passing both `audio` and `audio_format` to `start_transcription()`), `TypeError` for a wrong type (an unsupported input type to `transcribe()`). Catch the domain errors and the value mistakes together:
-
-```python
-except (StandardASRError, ValueError):   # ValidationError is a ValueError
-    ...
-```
-
-A `TypeError` stays outside both families on purpose: a wrong input type is a code bug to fix, not a state to handle. The sync bridge's no-hang contract can also raise the built-in `TimeoutError` for a hung engine.
-
-## Structured error context
-
-`StructuredError` subclasses carry machine-readable fields:
-
-```python
-try:
-    engine.transcribe("audio.wav", RuntimeParams(word_timestamps="word"))
-except UnsupportedFeatureError as exc:
-    print(exc.param)  # "word_timestamps" — the offending parameter
-    print(exc.mode)  # "batch" — where the rejection happened
-    print(exc.hint)  # actionable guidance, or None
+key = "faster-whisper/tiny"
+registry = discover_models()
+engine = registry.create(key, device="cpu", strict=True)
+request = RuntimeParams(diarization=DIARIZE)
 
 try:
-    registry.create("acme/model")
-except ConfigError as exc:
-    print(exc.param)  # the offending field, if a single one is implicated
-    print(exc.details)  # sanitized [{"type", "loc", "msg"}, ...] entries
+    labeled = engine.transcribe("speech.wav", request)
+except UnsupportedFeatureError as error:
+    if error.param != "diarization" or error.mode != "batch":
+        raise
+    print("Choose a model that can identify speakers in recordings.")
+else:
+    print(labeled.text)
 ```
 
-These fields let you build programmatic error handling (for example, fall back to another engine when a feature is unsupported) without parsing message strings. Every `StructuredError` also carries `.details`, populated where structured context exists — `ConfigError`, for example, puts the sanitized pydantic validation entries there (`UnsupportedFeatureError` leaves it `None`).
+If you see `InvalidProviderParamError` after switching engines, remove the previous plugin's `provider_params` or construct the new plugin's type. Changing `strict` has no effect on this error. See [request options](./request-options.md).
 
-Artifact errors add lifecycle-specific fields. The [inference-artifact reference](../reference/artifacts.md) defines their machine-readable meanings.
+## The recording won't decode {#audio}
 
-## Diagnostics (non-fatal)
+`AudioProcessingError` covers input, size, and conversion failures. Check that the file is readable, contains audio, and fits the [input limits](./audio.md#local-files). For a waveform, supply the actual sample rate. The more specific errors give you a place to start.
 
-Not every problem is an exception. In `best_effort` mode, unsupported parameters are **dropped** with a structured `Diagnostic` instead of raising:
+- `IncompatibleAudioInputError` reports the supplied kind in `provided` and what the engine accepts in `accepted`. For example, an engine that accepts only arrays cannot fetch a URL.
+- `UnsafeAudioUrlError` is a subtype of that error. Check the HTTPS address and whether the host resolves to a public address. Keep the [URL checks](./audio.md#remote-audio) in place for user input. The error can contain the full URL, including a signature.
+- `FFmpegNotFoundError` or `FFprobeNotFoundError` means the decoder needs an external program. Install the missing tool and check `PATH` in the process running your application. See [audio dependencies](../installation.md#audio-extra).
+
+## The engine failed during transcription {#inference}
+
+A batch engine reports inference or service failures as `TranscriptionError`. This can also happen if the engine builds an invalid result or session. Inspect `error.retriable`. A value of `True` suggests a retry might work. Check whether repeating the job could incur a second charge. `None` means the engine gave no advice. Avoid retrying automatically in that case.
+
+## The stream stopped or lost audio {#stream-failure}
+
+An error before the session opens can raise an exception. Once the session is running, read the events. An `error` event with `recoverable=True` means you can keep reading. For `content_lost`, mark a gap in the transcript. A nonrecoverable error ends the session. See [stream error codes](../specification/streaming-sessions.md#st-6-2).
+
+`StreamClosedError` can mean you sent audio after the end of input or after a terminal event. Stop sending. `InvalidSessionUseError` means a calling sequence is invalid. Choose either `feed()` or manual input, call `feed()` at most once, and use one event reader. The [synchronous bridge](./streaming.md#synchronous-bridge) can also raise a built-in `TimeoutError`.
+
+## Subtitles are missing or differ from the text {#subtitle-errors}
+
+`SubtitleRenderingError` gives you the `unrenderable` count and the `total` number of segments with visible text. Check for missing times or a span shorter than the output can represent. If rendering succeeded, check for empty segments and `text_segments_mismatch`. See [subtitle export](./results.md#subtitles).
+
+## An option had no effect {#diagnostics-non-fatal}
+
+If you can use the transcript without speaker labels, create an engine with `strict=False`. With the variables from the [strict example](#structured-error-context), the same request now succeeds on this model when the audio and weights are available.
 
 ```python
-result = engine.transcribe("audio.wav", RuntimeParams(word_timestamps="word"))
-for diag in result.diagnostics:
-    print(diag.code, diag.message)
-    # unsupported_parameter_ignored Ignored unsupported parameter 'word_timestamps' in batch mode (capability 'batch.word_timestamps' not supported).
+optional = registry.create(key, device="cpu", strict=False)
+result = optional.transcribe("speech.wav", request)
+
+for notice in result.diagnostics:
+    if notice.code == "unsupported_parameter_ignored" and notice.param == "diarization":
+        print("The transcript has no speaker labels.")
+    else:
+        print(notice.level, notice.code)
 ```
 
-Diagnostics surface:
-- Parameter-gating decisions (dropped features, truncated prompts).
-- Audio conversion steps (lossy resampling, format changes).
-- Engine-authored messages during streaming (`session.diagnostics()`).
+Branch on `code`. For example, `prompt_truncated` means the engine received a shorter prompt. `audio_conversion` records an audio conversion. The wording of `message` can change. Review `provided` and `effective` locally to compare values. They may contain private input.
 
-The `code` field is a stable, machine-readable identifier; the `message` is human-readable. Applications should key on `code` for programmatic handling.
+In a live session, check `session.diagnostics()` for changes to the request, reports from the engine, and problems in the event sequence. Check `session.result().diagnostics` for problems assembling the result. Handle `error` events separately.
 
-## Further reading
+## Decide what to catch {#exception-hierarchy}
 
-- [API Reference: exceptions](../reference/exceptions.md) -- full type signatures and docstrings.
-- [Inference artifacts](../reference/artifacts.md) -- status, acquisition, and structured lifecycle errors.
-- [Specification](../specification/protocol.md) -- the normative error contract.
+Catch specific exceptions first, then `StandardASRError` for the remaining library errors. Subclasses of `StructuredError` have optional `param`, `hint`, and `details` fields. A wrapped configuration error can include validation details. Avoid logging whole exceptions, chained causes, or raw form values.
+
+### Failures outside the library hierarchy {#what-standardasrerror-does-not-catch}
+
+Constructing `RuntimeParams(language="english")` or `RuntimeParams(candidate_languages=["auto"])` raises Pydantic's `ValidationError` before the engine receives anything. Catch it around the constructor to show a form error.
+
+`ValidationError` is a `ValueError`. Passing both `audio` and `audio_format` to `start_transcription()` also raises `ValueError`. Several library errors, including `ConfigError`, inherit from both `StandardASRError` and `ValueError`, so a broad `except ValueError` can mask their meaning. A wrong input type can raise `TypeError`. Fix the calling code.
+
+### Look up a specific failure {#further-reading}
+
+See [Python exceptions](../reference/exceptions.md), [command exit codes](../specification/cli.md#exit-codes), and [HTTP errors](../specification/server-api.md#37-error--http-status-mapping).
