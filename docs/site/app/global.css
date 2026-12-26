@@ -46,8 +46,9 @@
   --color-brand-strong: oklch(0.422 0.192 262.8); /* the mark, verbatim */
   --color-brand-soft: oklch(0.47 0.19 262.8 / 0.09);
 
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --font-sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:
+    'JetBrains Mono', ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
 }
 
 .dark {
