@@ -536,3 +536,7 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 原先的串流指南要在客戶端匯入 Python。新增 `tools/javascript.md`，只在伺服器安裝範例外掛。以 Node 24 從教學組裝兩個檔案，在全新 CPython 3.13 環境依頁面順序跑過。HTTP 上傳得「ten meters」，WebSocket 得「ten years」。重現 400、404、422、`unknown_model`、`unsupported`、`bad_request` 和奇數位元組樣本的引擎錯誤。四種啟動錯誤的關閉碼也都是 1000。依 `specification/websocket.md` §4.1.2、4.1.4、4.2 分開處理傳輸與轉錄終態。另用測試事件重播過早中斷、`content_lost`、結束後診斷與首頁九步字幕。`node --test docs/site/scripts/client.test.mjs` 保留語法與替換順序測試。
 
 `server-api.md` §3 只說帶完整鍵。IC.2 允許名稱包含 `%`。用 `discover_models([EntryPoint("my-engine/v%31", …)])` 註冊本機外掛，Uvicorn 實測直接拼路徑會查 `v1`（404 與 `unknown_model`），改用 `v%2531` 得 200 和 `done`。更新兩種路徑與範例，表單仍傳原鍵。`plugins/discovery.py:388` 和 `toolchain/server.py:487–666` 的標準回覆沒有可選語言、音訊格式或即時檔案狀態。請部署者提供。將來是否在網路介面提供這些屬性，值得討論。
+
+## 手機上的長識別碼
+
+逐頁開啟 76 頁時，320px 有 24 頁的 50 處內文或標題超寬，含不宜改名的 `effective_candidate_languages`。只對本站正文加換行樣式，表格保留整個指令的寬度。沒有修改 Fumadocs。Chromium 再跑 320、375、1280px，這些欄位都不再超寬。選取 LANG R3 的欄位名，並在 320 與 1280px 分別按 17 個複製按鈕，對照 JavaScript、最小外掛與雙引擎三頁的 Markdown（忽略末尾換行）。

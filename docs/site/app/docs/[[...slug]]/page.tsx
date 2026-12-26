@@ -36,7 +36,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
         />
       </div>
       {Object.keys(targets).length > 0 && <MovedSections targets={targets} />}
-      <DocsBody lang={page.data.lang}>
+      <DocsBody lang={page.data.lang} className="wrap-anywhere [&_table]:wrap-break-word">
         <MDX
           components={getMDXComponents({
             // Resolves `./sibling.md` and `../other/page.md` to page URLs.
