@@ -33,7 +33,13 @@ Use `--require-ready` to check files during deployment. Test a short recording s
 Use the same model, configuration, and request options you plan to use for transcription. For example, a model may require an extra file only for word timestamps.
 
 ```python
-from standard_asr import ArtifactContext, RuntimeParams, discover_models
+from standard_asr import (
+    ArtifactAction,
+    ArtifactContext,
+    ArtifactReport,
+    RuntimeParams,
+    discover_models,
+)
 
 engine = discover_models().create("faster-whisper/tiny", device="cpu")
 options = RuntimeParams(language="en")
@@ -41,7 +47,7 @@ context = ArtifactContext(mode="batch", params=options)
 report = engine.artifact_status(context)
 
 
-def show_report(report, extra_actions=()):
+def show_report(report: ArtifactReport, extra_actions: tuple[ArtifactAction, ...] = ()) -> None:
     actions = list(extra_actions)
     print(report.mode, report.readiness)
     for diagnostic in report.diagnostics:
@@ -80,17 +86,17 @@ The report can change. A user might delete a cache to make space, then the next 
 The following function continues the Python example. Call it from your download action. It reports progress and preserves the failure for the application to handle.
 
 ```python
-from standard_asr import ArtifactAcquisitionError, ArtifactProgressCallbackError
+from standard_asr import ArtifactAcquisitionError, ArtifactProgress, ArtifactProgressCallbackError
 
 
-def show_progress(event):
+def show_progress(event: ArtifactProgress) -> None:
     if event.completed_units is None or not event.total_units:
         print(event.phase)
     else:
         print(event.phase, event.completed_units, "of", event.total_units, event.unit)
 
 
-def download():
+def download() -> ArtifactReport:
     try:
         return engine.acquire_artifacts(context, progress=show_progress)
     except ArtifactAcquisitionError as error:

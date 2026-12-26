@@ -89,11 +89,13 @@ An experimental `x_*` feature can omit the role. If the engine marks it as reque
 Pass the new key where you make the engine. Keep the code that consumes the result. This example accepts either a different preset or a different engine.
 
 ```python
-from standard_asr import AudioPath, finalize_result
+from typing import Any
+
+from standard_asr import AudioPath, TranscriptionResult, finalize_result
 from standard_asr.audio.negotiation import can_accept
 
 
-def transcribe_file(model_key, filename, **settings):
+def transcribe_file(model_key: str, filename: str, **settings: Any) -> TranscriptionResult:
     selected = registry.create(model_key, **settings)
     if not selected.supports("batch"):
         raise ValueError(f"{model_key} cannot transcribe in batch mode.")

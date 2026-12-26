@@ -79,6 +79,8 @@ standard-asr transcribe my-engine/english speech.wav
 
 Compare the transcript with the recording. An empty waveform returns empty text without invoking the decoder. A nonempty recording can also yield an empty string if the decoder finds no words. It supplies no segments or timestamps. If you still see `example_fixed_text`, check the selected key and the target of the new entry point.
 
+PocketSphinx 5.1.1 provides `Decoder` in a compiled extension without type information. If a strict type checker reports an unknown type, run `python -c "from pocketsphinx import Decoder"` in the same environment to check that Python can load it.
+
 If the transcript looks wrong, run the same clip through the recognizer directly. Keep the model, language, and decoding settings the same. If the two results differ, compare the actual samples, sample rate, channel order, and any padding passed to the decoder. If both miss the same words, try a second recording with a known transcript before changing the plugin.
 
 The example creates a decoder per call. If you reuse one, decide how to isolate concurrent requests and reset state after a failure. Keep model loading out of `__init__`. [IC.9 and IC.11](../specification/init-config.md#ic-9) explain when to load and warm up.

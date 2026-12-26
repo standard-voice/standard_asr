@@ -22,12 +22,13 @@ import json
 import sys
 import warnings
 from getpass import GetPassWarning, getpass
+from typing import Any
 
-from standard_asr import ConfigError, ConfigurationRequiredError, discover_models
+from standard_asr import ConfigError, ConfigurationRequiredError, StandardASR, discover_models
 
 
-def ask(schema):
-    values = {}
+def ask(schema: dict[str, Any]) -> dict[str, Any]:
+    values: dict[str, Any] = {}
     required = schema.get("required", [])
     for name, field in schema.get("properties", {}).items():
         if name in {"engine", "strict", "allow_private_urls"}:
@@ -51,7 +52,7 @@ def ask(schema):
     return values
 
 
-def configure(key):
+def configure(key: str) -> StandardASR:
     registry = discover_models(strict=True)
     schema = registry.config_schema(key)
     if schema is None:

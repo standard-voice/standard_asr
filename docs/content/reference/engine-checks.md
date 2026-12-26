@@ -28,10 +28,11 @@ Use these functions when you need to pass settings to an engine before a check. 
 [`check_sync_bridge`](#check_sync_bridge) can open a real connection. Pass a callable that creates a new session. This example requires a model that accepts chunks and recommends a format. Run it with a test account if the provider charges for connections.
 
 ```python
-from standard_asr.compliance import check_sync_bridge
+from standard_asr import StandardASR
+from standard_asr.compliance import ComplianceReport, check_sync_bridge
 
 
-def check_shutdown(engine):
+def check_shutdown(engine: StandardASR) -> ComplianceReport:
     if not engine.supports("streaming_input"):
         raise ValueError("Choose a model that accepts audio in chunks.")
     fmt = engine.recommended_wire_format()

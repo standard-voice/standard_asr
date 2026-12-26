@@ -15,11 +15,11 @@ A passing [report](#ComplianceReport) can include warnings about skipped instanc
 If the test depends on a particular installed key, check for the exact name first. The `names` filter silently skips unknown names, even when none of them match.
 
 ```python
-from standard_asr.compliance import check_entrypoints
-from standard_asr.plugins.discovery import discover_models
+from standard_asr import discover_models
+from standard_asr.compliance import ComplianceReport, check_entrypoints
 
 
-def check_installed(key):
+def check_installed(key: str) -> ComplianceReport:
     registry = discover_models(strict=True)
     if key not in registry.names():
         raise LookupError(f"Expected {key}. Found {registry.names()}")
