@@ -57,7 +57,7 @@
 
 | 位置 | 用途 | 原有問題或來源 | 處理與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 首個外掛留在原址。另見 batch、configuration、model-files、streaming、events、compliance 與 plugin-entry-points | 3.12 與 3.13 安裝、15 項外掛教材測試及真實串流 |
+| `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 首個外掛留在原址。另見 batch、configuration、model-files、streaming、events、compliance 與 plugin-entry-points | 3.12 與 3.13 安裝、固定與自動語言、20 項外掛教材測試及真實串流 |
 | `docs/content/engine-authors/batch.md` | ＋接上辨識器 | 音訊交付與辨識責任不清，少可運作實例 | 舊介接指南音訊、分段、JSON 及第二個預設 | 兩個原生解碼器、三段語音、音訊錯誤與結果測試 |
 | `docs/content/engine-authors/configuration.md` | ＋設定與請求映射 | 遮罩還原有誤 | 舊介接指南設定、參數、能力 | 憑據及專用參數範例、環境與參數測試 |
 | `docs/content/engine-authors/model-files.md` | ＋實作工件檢查與取得 | 只有鉤子名稱 | 參考頁作者說明與離線測試 | 取得、損毀、重試、進度失敗與 CLI 顯示 provide_artifacts |
@@ -312,7 +312,7 @@
 | `tests/test_docs_cli.py` | ＋CLI 參考與命令列旗標 | 漏寫或過時選項 | 由解析器反查表格 | 逐命令比對 |
 | `tests/test_docs_protocol.py` | ＋協議資料表與範例 | 改寫可能漏掉欄位 | 核對輸入、能力、請求、結果、事件與期限 | 十項，含可執行範例、雙重簽名與 TR.1 的正反例 |
 | `tests/test_docs_reference.py` | ＋參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊，對照探測使用的上限 | 27 頁 Python 範例及提示詞上限 |
-| `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 測教學區塊、已安裝範例的宣告和兩種音訊輸入 | 20 項、Pyright、原生解碼、CLI 操作與跨頁事件比對 |
+| `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 由段落 ID 取得各自的範例。比對教學與已安裝成品的宣告和兩種音訊輸入 | 20 項、Pyright、四種缺漏實驗、原生解碼、CLI 與跨頁事件 |
 | `tests/test_docs_server.py` | ＋伺服器文件驗證 | JSON、路由、選項和限制容易過期 | 核對 HTTP、WebSocket 和應用工廠 | 七項測試，含 HTTP 結果、首頁首則事件及最低版本的 OpenAPI 故障重現 |
 | `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 逐一測匯入身分、簽名和欄位，含跨模組常數與外部名稱保留 | 27 項測試、Ruff 和 Pyright |
 | `scripts/vale.sh` | 英文檢查範圍 | 拆出的中文檔誤套英文規則 | 列舉中文檔案，保留英文規格檢查 | 自我測試及全庫檢查 |

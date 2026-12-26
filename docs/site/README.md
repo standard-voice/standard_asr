@@ -2,7 +2,7 @@
 
 Edit public pages in [docs/content](../content/), Python API descriptions in the [source docstrings](../../src/standard_asr/), and the [home page](app/%28home%29/page.tsx) here. Put research and work in progress in [docs/internal](../internal/). Omitting a Markdown file from the sidebar still publishes it.
 
-The site uses Next.js and Fumadocs. GitHub Pages serves a static export. Readers need no running Node or Python server. You only need Node to work on the site.
+Next.js builds the site with `fumadocs-ui` and `fumadocs-mdx`. Python generates the API reference. GitHub Pages serves the exported files, so readers need only a browser.
 
 ## Develop
 
@@ -25,9 +25,11 @@ Both `pnpm dev` and `pnpm build` begin with `pnpm generate:api`. This checks the
 
 Give each `.md` file a frontmatter `title` and a heading. Use the description to tell a reader what the page helps them decide or do. Use plain Markdown. JSX and raw HTML cannot appear in the page body. Put literal tags in code spans. [The compiler configuration](source.config.ts) allows comments and converts `<br>` into a line break.
 
-- Order pages in the folder's `meta.json`. List the file name without `.md` or name a folder with its own menu. Keep `...` for unlisted pages. [The menu check](scripts/check-content.mjs) catches missing names, duplicates, and unexpected files.
+- Order pages in the folder's `meta.json`. List the filename without `.md` or name a folder with its own menu. Keep `...` for unlisted pages. [The menu check](scripts/check-content.mjs) catches missing names, duplicates, and unexpected files.
 - Use explicit relative links such as `[Install](./installation.md)` and `[Audio](../specification/audio-input.md#ai-1)`. A bare `installation.md` can produce a broken link.
 - For a section readers cite, keep the explicit ID when changing its heading. For example, `## Choose a model {#choose}` keeps `#choose`.
+
+[The plugin tutorial tests](../../tests/test_docs_samples.py) use section IDs to find individual Python examples. Keep one Python block under each of those headings. If you move a sample, update its test and [keep the old bookmark working](#keep-bookmarks-working).
 
 Read [STYLE.md](../../STYLE.md#scope) for prose and [TERMINOLOGY.md](../../TERMINOLOGY.md) for project terms. Review any English rendered from TypeScript by hand. For a new Chinese specification page, update the individual exemptions in [the Vale wrapper](../../scripts/vale.sh) and run its self-check at the root.
 

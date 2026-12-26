@@ -28,28 +28,15 @@ _GUIDE = (
 )
 
 
-def _python_block_under_heading(markdown: str, heading: str) -> str:
-    """Return the first fenced ``python`` block after a Markdown heading.
-
-    Anchoring on the heading instead of document position keeps the tests
-    aimed at the intended sample even when an unrelated fence is added
-    earlier in the document.
-
-    Args:
-        markdown: The full text of the Markdown file.
-        heading: The exact heading line, for example ``"## Minimal batch engine"``.
-
-    Returns:
-        The source inside the first ```python fence after ``heading``.
-
-    Raises:
-        AssertionError: If the heading or its ```python fence is missing.
-    """
-    start = markdown.find(heading)
-    assert start != -1, f"the guide must contain the heading {heading!r}"
-    match = re.search(r"```python\n(.*?)```", markdown[start:], re.DOTALL)
-    assert match is not None, f"no python sample under {heading!r}"
-    return match.group(1)
+def _python_example(markdown: str, anchor: str) -> str:
+    """Read one Python example from the named section of the tutorial."""
+    heading = rf"^#{{2,6}} .+ \{{#{re.escape(anchor)}\}}$"
+    parts = re.split(heading, markdown, flags=re.MULTILINE)
+    assert len(parts) == 2, f"expected one heading with #{anchor}"
+    section = re.split(r"^#{2,6} ", parts[1], maxsplit=1, flags=re.MULTILINE)[0]
+    examples = re.findall(r"^```python\n(.*?)^```$", section, re.MULTILINE | re.DOTALL)
+    assert len(examples) == 1, f"expected one Python example in #{anchor}, found {len(examples)}"
+    return examples[0]
 
 
 @pytest.fixture
@@ -59,9 +46,7 @@ def minimal_engine_namespace(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     Returns:
         The globals the sample defined, including ``MyEngine`` and ``MyConfig``.
     """
-    source = _python_block_under_heading(
-        _GUIDE.read_text(encoding="utf-8"), "## Minimal batch engine"
-    )
+    source = _python_example(_GUIDE.read_text(encoding="utf-8"), "minimal-batch-engine")
 
     # Use an importable module so Pydantic can resolve the config type.
     # Keep the test file's postponed annotations out of the sample.
@@ -103,7 +88,7 @@ def test_guide_plugin_installation(
         return EntryPoints([EntryPoint(name, target, group)])
 
     monkeypatch.setattr(discovery, "entry_points", installed)
-    program = _python_block_under_heading(guide, "## Call it from an application")
+    program = _python_example(guide, "smoke-test")
     exec(compile(program, "check_plugin.py", "exec", dont_inherit=True), {})
     assert target.endswith(":" + minimal_engine_namespace["MyEngine"].__name__)
     assert capsys.readouterr().out.splitlines() == [
@@ -136,7 +121,11 @@ def test_guide_minimal_engine_survives_auto_language(
     )
 
     assert result.text == "hello"
-    assert result.detected_language != "auto"
+    assert result.detected_language == "en"
+    fixed = engine.transcribe(
+        (np.zeros(16000, dtype=np.float32), 16000), RuntimeParams(language="en")
+    )
+    assert fixed.detected_language is None
 
 
 def test_guide_minimal_engine_rejects_unknown_init_option(
@@ -180,17 +169,15 @@ def test_guide_minimal_engine_pins_its_protocol_version() -> None:
     # assigned CURRENT_PROTOCOL_VERSION -- the version of the INSTALLED core --
     # so a plugin copied from it would silently re-declare whatever protocol a
     # later core implements, a claim consumers trust before member lookup.
-    source = _python_block_under_heading(
-        _GUIDE.read_text(encoding="utf-8"), "## Minimal batch engine"
-    )
+    source = _python_example(_GUIDE.read_text(encoding="utf-8"), "minimal-batch-engine")
 
     assert "CURRENT_PROTOCOL_VERSION" not in source
     assert 'protocol_version: str = "0.2.0"' in source
 
 
-def _append_example(namespace: dict[str, Any], name: str, heading: str) -> None:
+def _append_example(namespace: dict[str, Any], name: str, anchor: str) -> None:
     guide = _GUIDE.with_name(f"{name}.md")
-    source = _python_block_under_heading(guide.read_text(encoding="utf-8"), heading)
+    source = _python_example(guide.read_text(encoding="utf-8"), anchor)
     exec(compile(source, str(guide), "exec", dont_inherit=True), namespace)
 
 
@@ -232,7 +219,7 @@ def test_guide_local_decoder(
     module = types.ModuleType("pocketsphinx")
     monkeypatch.setattr(module, "Decoder", Decoder, raising=False)
     monkeypatch.setitem(sys.modules, "pocketsphinx", module)
-    _append_example(minimal_engine_namespace, "batch", "## Try a local recognizer")
+    _append_example(minimal_engine_namespace, "batch", "example")
     engine = minimal_engine_namespace["English"]()
     assert engine.properties.model_name == "english"
     samples = np.linspace(-1.0, 1.0, 16000, dtype=np.float32)
@@ -254,7 +241,7 @@ def test_guide_local_decoder(
 
 def test_guide_result_metadata() -> None:
     namespace: dict[str, Any] = {}
-    _append_example(namespace, "batch", "## Add data an application can read")
+    _append_example(namespace, "batch", "wire-visible-values-extra-diagnostics")
     assert namespace["result"].model_dump(mode="json")["extra"] == {
         "alternatives": ["turn left", "turn right"]
     }
@@ -263,7 +250,7 @@ def test_guide_result_metadata() -> None:
 def test_guide_service_config(minimal_engine_namespace: dict[str, Any]) -> None:
     from standard_asr import ConfigError, ConfigurationRequiredError
 
-    _append_example(minimal_engine_namespace, "configuration", "## Read settings once")
+    _append_example(minimal_engine_namespace, "configuration", "settings")
     config = minimal_engine_namespace["config"]
     cls = minimal_engine_namespace["ServiceConfig"]
     public = config.public_dump()
@@ -291,7 +278,7 @@ def test_guide_provider_options(minimal_engine_namespace: dict[str, Any]) -> Non
     class OtherParams(ProviderParams):
         beam_size: int
 
-    _append_example(minimal_engine_namespace, "configuration", "## Publish an engine-specific")
+    _append_example(minimal_engine_namespace, "configuration", "provider-params")
     options = minimal_engine_namespace["decoder_options"]
     assert options(RuntimeParams()) == {}
     with pytest.raises(InvalidProviderParamError):
@@ -407,8 +394,8 @@ def live_preset(
     module = types.ModuleType("pocketsphinx")
     monkeypatch.setattr(module, "Decoder", Decoder, raising=False)
     monkeypatch.setitem(sys.modules, "pocketsphinx", module)
-    _append_example(minimal_engine_namespace, "batch", "## Try a local recognizer")
-    _append_example(minimal_engine_namespace, "streaming", "## Add a live preset")
+    _append_example(minimal_engine_namespace, "batch", "example")
+    _append_example(minimal_engine_namespace, "streaming", "live-example")
 
     # Discovery needs to know the two presets come from one distribution.
     metadata = tmp_path / "std_my_engine-0.1.0.dist-info"
@@ -431,7 +418,7 @@ def live_preset(
 
 
 def test_guide_live_preset(live_preset: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
-    _append_example({}, "streaming", "## Try both paths")
+    _append_example({}, "streaming", "try-session")
     lines = capsys.readouterr().out.splitlines()
     assert lines.count("Result 6400 meters") == 2
     assert lines.count("final 6400 meters") == 2
@@ -478,7 +465,7 @@ def test_installable_example_matches_the_two_recognizers(
         assert copy.declared_metadata == expected.declared_metadata
         assert copy.config.public_dump() == expected.config.public_dump()
         assert copy.transcribe("speech.wav").text == "6400 meters"
-    _append_example({}, "streaming", "## Try both paths")
+    _append_example({}, "streaming", "try-session")
     assert capsys.readouterr().out.splitlines().count("Result 6400 meters") == 2
 
 
@@ -521,7 +508,7 @@ def test_guide_replacement_events() -> None:
             reduce_event(order, texts, event)
     assert order == ["A", "D", "E", "C"]
     app_guide = _GUIDE.parent.parent / "app-developers" / "caption-updates.md"
-    replay = _python_block_under_heading(app_guide.read_text(encoding="utf-8"), "## Replay")
+    replay = _python_example(app_guide.read_text(encoding="utf-8"), "the-core-reduce")
     application: dict[str, Any] = {}
     exec(compile(replay, str(app_guide), "exec", dont_inherit=True), application)
     assert application["events"] == events
@@ -537,7 +524,7 @@ def test_guide_factory_entry_point(
     from standard_asr import discover_models
     from standard_asr.compliance import check_entrypoints
 
-    _append_example(minimal_engine_namespace, "plugin-entry-points", "## Expose a class")
+    _append_example(minimal_engine_namespace, "plugin-entry-points", "declaring-entry-points")
     guide = _GUIDE.with_name("plugin-entry-points.md").read_text(encoding="utf-8")
     key = re.search(r'`"(my-engine/base)"` to `"(.*?)"`', guide)
     assert key
@@ -555,7 +542,7 @@ def test_guide_factory_entry_point(
     )
     report = check_entrypoints(registry)
     assert report.passed, report.issues
-    _append_example({}, "plugin-entry-points", "### Inspect the installed entry")
+    _append_example({}, "plugin-entry-points", "discovering-models-programmatically")
     assert capsys.readouterr().out.splitlines() == [
         "my-engine my-engine base",
         "['my-engine/base']",

@@ -39,9 +39,11 @@ py-modules = ["my_engine"]
 
 The installed package is `std-my-engine`. An application selects the model key `my-engine/base`. When it needs the engine, the registry imports `MyEngine` from `my_engine.py`. The entry point connects those names.
 
-## Minimal batch engine
+## Write a batch engine you can test {#minimal-batch-engine}
 
-Save this entire block as `my_engine.py`. The [base class reference](../reference/engine-base.md) describes which methods to implement as you add features.
+Save this block as `my_engine.py`. Start reading at `MyEngine._transcribe`. That is where your recognizer goes. The other two classes tell applications what to ask the user for (`MyConfig`) and what audio to send (`MyProps`).
+
+This test engine has one language setting. It lets you check that a choice made by an application reaches your method. In the [next example](./batch.md), the recognizer has a fixed language, so you can remove the choice.
 
 ```python
 from typing import Any, ClassVar, Literal
@@ -118,7 +120,7 @@ class MyEngine(EngineBase):
         )
 ```
 
-Applications can inspect these four class attributes before they create an engine. `properties` names the preset and describes its inputs. `config_type` supplies the settings schema. `declared_capabilities` says the engine accepts recordings and lets the caller choose the language. `declared_metadata` says there are no separate model files to acquire.
+An application can inspect four [class attributes](../reference/engine-base.md) before it creates an engine. For this preset, `properties` tells the library to prepare a 16 kHz array. The app can read `config_type` to offer a default language and `declared_capabilities` to see if the user can change it for one recording. The `artifacts` field in `declared_metadata` tells the app there are no separate files to acquire.
 
 The registry checks `protocol_version` against the core. Set it to the protocol your plugin implements, independently of your package version and the range of core versions in `dependencies`. Copying the installed core's version can claim support for a protocol you have never tested.
 
@@ -160,6 +162,8 @@ for notice in result.diagnostics:
 ```
 
 Run `python -I check_plugin.py`. Isolated mode keeps the script directory off the import path. This checks that Python can import the installed module even if the source file happens to sit beside the script. Expect `hello` and the `example_fixed_text` warning.
+
+Add `print(result.detected_language)` to the end of the script. The request for automatic detection gives `en`. Change `language="auto"` to `language="en"` and run it again. Now you get `None`. You told the engine which language to use, so it skipped detection.
 
 ## Replace the test behavior {#publish}
 

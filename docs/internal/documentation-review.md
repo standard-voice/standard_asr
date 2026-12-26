@@ -20,6 +20,7 @@
 
 原 `adapt-an-asr-system.md:27–91` 的 `my_model_infer` 由測試注入。現在從空目錄複製兩檔，先驗證固定結果與 `example_fixed_text` 診斷，再接英語辨識器、註冊、打包和跑合規。提供[可直接安裝的成品](../examples/pocketsphinx/)給應用作者。只註冊真實辨識的兩個預設。沒有發行套件，也沒收錄外部權重或錄音。
 
+- 原 `tests/test_docs_samples.py` 用英文標題定位，少了區塊可能讀到下一節。改依固定錨點，限制在該節。改標題兩次仍可執行，刻意刪除或重複標題錨點與範例四種情形都會失敗。用乾淨環境安裝兩檔後跑 `python -I check_plugin.py`，驗到自動偵測回傳 `en`、指明 `en` 時不填偵測值。這是測試外掛的表現，沒有要求所有引擎都同樣回傳。
 - 在 Python 3.12、3.13 裝過 wheel。試著漏包模組，`pip check`、`list` 及在原始碼旁執行都可能過。改用 `python -I check_plugin.py` 及 `compliance run` 才查出。依 `plugins/discovery.py` 的 `ModelSpec._ensure_engine_class`，讀工廠宣告要有具體回傳類別。改標 `StandardASR`，讀設定結構得 `FactoryLoadError`，沒有先呼叫工廠。
 - 依 `compliance.py` 的宣告與實例檢查，重現少 `config_type` 只有警告、少 `config` 或兩者不符失敗。`--no-instantiate` 會漏後兩種。另把入口點的模型名錯標 `eng` 再修正。`--include-bridge` 讓原生解碼器在 stderr 報錯，另測空陣列得 `IndexError`，批次與串流都補空輸入。合規頁區分能裝、能辨識和檢查通過。
 - 原工件說明無法處理管理者預裝。依 AR 和 `contract/artifacts.py` 的狀態型別補例子。模型目錄從空、只有詞表到完整，`status --require-ready` 依序回 1、1、0。三次 `can_acquire_now` 都是假。看缺件原因和 `provide_artifacts` 才能決定下一步。
