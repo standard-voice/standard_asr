@@ -1,6 +1,6 @@
 import { Callout } from 'fumadocs-ui/components/callout';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import {
   type Annotation,
   type ApiAttribute,
@@ -81,13 +81,13 @@ async function NamedItems({
         items.map(async (item, i) => {
           const id = rowId?.(item);
           return (
-            <div key={i} id={id} className="group/row scroll-mt-28 px-4 py-3 target:bg-fd-accent">
+            <div key={i} id={id} className="api-member scroll-mt-28 px-4 py-3">
               <dt className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 {item.name ? (
                   <code className="font-semibold">
                     {id ? (
                       <a href={`#${id}`} className="hover:text-fd-primary hover:underline">
-                        <span className="hidden group-target/row:inline">
+                        <span className="api-owner">
                           {id.slice(0, id.lastIndexOf('.') + 1)}
                           <wbr />
                         </span>
@@ -286,14 +286,14 @@ function MemberHeader({
   return (
     <HeadingTag
       id={id}
-      className="group/member not-prose flex flex-wrap scroll-mt-28 items-center gap-2.5 border-b pb-2"
+      className="api-member not-prose flex flex-wrap scroll-mt-28 items-center gap-2.5 border-b pb-2"
     >
       <a href={`#${id}`} className="group flex min-w-0 items-center gap-2.5">
         <code
           className={`[overflow-wrap:anywhere] font-mono font-semibold ${level === 2 ? 'text-lg' : 'text-base'}`}
         >
           {level === 3 ? (
-            <span className="hidden group-target/member:inline">
+            <span className="api-owner">
               {id.slice(0, -name.length)}
               <wbr />
             </span>
@@ -384,6 +384,16 @@ function MemberDoc({ member }: { member: ApiMember }) {
   return <FunctionDoc fn={member} />;
 }
 
+// Give the browser a break between words without changing the copied name.
+function BreakableName({ text }: { text: string }) {
+  return text.split(/(?<=_)|(?<=[a-z])(?=[A-Z])/).map((word, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {word}
+    </Fragment>
+  ));
+}
+
 function ImportLinks({ links }: { links: ExportGroup['links'] }) {
   if (!links.length) return null;
   return (
@@ -391,7 +401,9 @@ function ImportLinks({ links }: { links: ExportGroup['links'] }) {
       {links.map(({ name, url }) => (
         <li key={name} className="min-w-0">
           <Link href={url} className="text-fd-primary underline-offset-4 hover:underline">
-            <code>{name}</code>
+            <code>
+              <BreakableName text={name} />
+            </code>
           </Link>
         </li>
       ))}
@@ -443,10 +455,12 @@ export async function ApiModuleDoc({ module }: { module: ApiModuleData }) {
           </h2>
           <dl className="divide-y border-y">
             {constants.map((attr) => (
-              <div key={attr.name} id={attr.name} className="scroll-mt-28 py-3 target:bg-fd-accent">
+              <div key={attr.name} id={attr.name} className="api-member scroll-mt-28 py-3">
                 <dt className="not-prose flex flex-wrap items-baseline gap-1">
                   <a href={`#${attr.name}`} className="text-sm font-medium hover:underline">
-                    <code>{memberSignature(attr)}</code>
+                    <code>
+                      <BreakableName text={memberSignature(attr)} />
+                    </code>
                   </a>
                   <SourceLink source={attr.source} />
                 </dt>
