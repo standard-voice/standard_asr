@@ -88,6 +88,7 @@ async function NamedItems({
                       <a href={`#${id}`} className="hover:text-fd-primary hover:underline">
                         <span className="hidden group-target/row:inline">
                           {id.slice(0, id.lastIndexOf('.') + 1)}
+                          <wbr />
                         </span>
                         {item.name}
                       </a>
@@ -291,7 +292,10 @@ function MemberHeader({
           className={`[overflow-wrap:anywhere] font-mono font-semibold ${level === 2 ? 'text-lg' : 'text-base'}`}
         >
           {level === 3 ? (
-            <span className="hidden group-target/member:inline">{id.slice(0, -name.length)}</span>
+            <span className="hidden group-target/member:inline">
+              {id.slice(0, -name.length)}
+              <wbr />
+            </span>
           ) : null}
           {name}
         </code>

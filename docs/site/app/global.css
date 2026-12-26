@@ -92,10 +92,26 @@
   background: transparent !important;
 }
 
-/* A wrapped annotation keeps the return type visible on a phone. */
-.api-signature pre {
+/* A field has a bookmark but no separate entry in the contents. When the next class
+   is in view, Fumadocs can show its name for a field in the previous class.
+   Keep the page title in the mobile trigger and the list of members inside it. */
+.api-contents > span > span:first-child {
+  opacity: 1;
+  translate: none;
+}
+
+.api-contents > span > span + span {
+  display: none;
+}
+
+/* Keep the return type visible on phones. The wrapper supplies the gutter.
+   Padding on a Shiki line would indent only the first row of a wrapped signature. */
+.api-signature pre.shiki {
+  --padding-left: 0px;
+  --padding-right: 0px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  line-height: 1.65;
 }
 
 /* Shiki blocks embedded in docstring prose (Prose / callout content in

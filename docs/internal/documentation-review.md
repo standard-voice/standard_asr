@@ -354,3 +354,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 在 360 像素寬的畫面開啟 `Capabilities.can_request`，同一段說明的每一行前面都出現 `bool`。根因是 `docs/site/scripts/dump_api.py` 直接採用 Griffe 的 Google 解析預設。每個齊頭的實體行被當成獨立的回傳值或產出值。句首 `A :class:` 還會把冠詞讀成回傳值名稱，連結遺失。修改解析順序，先處理角色連結，再依來源的單值約定解析 `Returns`、`Yields` 和 `Receives`，保留函式本身的型別。元組也算一個回傳值。程式碼範例仍在分節後才處理縮排。
 
 新增 `tests/test_dump_api.py` 的函式及產生器兩案。檢查這輪 131 個回傳段和 4 個產出段，每段都只有一個值。重新輸出、型別檢查與 23 項產生器測試通過。於桌面和手機驗證說明連續、型別只有一份。
+
+## 手機上的欄位與目錄
+
+在 360 像素寬的 Chromium 從搜尋開啟 `RuntimeParams.prompt`，欄位內容正確，目錄按鈕卻顯示下一個類別 `WireRuntimeParams`。欄位有錨點，沒有單獨加入目錄。當下一個標題也出現在畫面內，Fumadocs 會選它。參考頁的行動版按鈕改顯示頁名，展開仍可選章節。另修正長簽名第一行多縮排、方法名在末尾斷字。處理位置是 `docs/site/app/docs/[[...slug]]/page.tsx`、`app/global.css` 和 `components/api.tsx`。
+
+用 320、360 和 390 像素寬度直接進入方法或欄位，再展開目錄選類別。按鈕可辨識，選單收起後，標題在固定列下方。這是瀏覽器模擬，沒有在實體手機上測試。

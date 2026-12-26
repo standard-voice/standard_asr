@@ -28,7 +28,20 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const toc = [...page.data.toc, ...modules.flatMap(apiToc)];
 
   return (
-    <DocsPage toc={toc} full={page.data.full}>
+    <DocsPage
+      toc={toc}
+      full={page.data.full}
+      tableOfContentPopover={
+        modules.length
+          ? {
+              trigger: {
+                className: 'api-contents',
+                'aria-label': `Contents of ${page.data.title}`,
+              },
+            }
+          : undefined
+      }
+    >
       <div className="flex flex-row gap-2 items-center border-b pb-4">
         <MarkdownCopyButton markdownUrl={markdownUrl} />
         <ViewOptionsPopover
