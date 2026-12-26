@@ -77,9 +77,9 @@ for (const module of modules) {
     if (id) anchors.set(id, tag.match(/\shref="([^"]+)"/)?.[1]);
   }
   for (const name of module.reexports) {
-    const path = `${module.path}.${name}`;
+    const dotted = `${module.path}.${name}`;
     for (const key of Object.keys(symbols)) {
-      if (key !== path && !key.startsWith(path + '.')) continue;
+      if (key !== dotted && !key.startsWith(dotted + '.')) continue;
       const id = key.slice(module.path.length + 1);
       const url = lookup[key.toLowerCase()]?.url;
       if (!url || anchors.get(id) !== (process.env.NEXT_PUBLIC_BASE_PATH ?? '') + url) {
