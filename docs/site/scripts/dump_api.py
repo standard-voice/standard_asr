@@ -644,7 +644,7 @@ def _build_symbol_index(modules: list[dict[str, Any]], pkg: griffe.Module) -> di
             if isinstance(raw, griffe.Alias):
                 canonical = raw.final_target.path
             entry = {"page": page, "anchor": name, "canonical": canonical}
-            index.setdefault(f"{page}.{name}", entry)
+            index[f"{page}.{name}"] = index.get(canonical, entry)
             index.setdefault(canonical, entry)
             for group in ("methods", "attributes"):
                 for sub in member.get(group, []):
@@ -655,9 +655,33 @@ def _build_symbol_index(modules: list[dict[str, Any]], pkg: griffe.Module) -> di
                         "anchor": f"{name}.{sub['name']}",
                         "canonical": f"{canonical}.{sub['name']}",
                     }
-                    index.setdefault(f"{page}.{name}.{sub['name']}", sub_entry)
-                    index.setdefault(f"{canonical}.{sub['name']}", sub_entry)
+                    index[f"{page}.{name}.{sub['name']}"] = index.get(
+                        sub_entry["canonical"], sub_entry
+                    )
+                    index.setdefault(sub_entry["canonical"], sub_entry)
     return index
+
+
+def _group_reexports(modules: list[dict[str, Any]], symbols: dict[str, Any]) -> None:
+    """List import names separately when another page supplies the definition.
+
+    Args:
+        modules: Module records to update after indexing all public paths.
+        symbols: The complete mapping from names to their documentation.
+    """
+    for module in modules:
+        page = module["path"]
+        definitions: list[dict[str, Any]] = []
+        exports: list[str] = []
+        for member in module["members"]:
+            name = member["name"]
+            target = symbols[f"{page}.{name}"]
+            if (target["page"], target["anchor"]) == (page, name):
+                definitions.append(member)
+            else:
+                exports.append(name)
+        module["members"] = definitions
+        module["reexports"] = exports
 
 
 _XREF_RE = re.compile(r"\(xref:([A-Za-z0-9_.]+)\)")
@@ -754,6 +778,7 @@ def main() -> None:
     # Cross-reference resolution prefers the concrete module page; the list
     # above is ordered so the first writer wins.
     symbols = _build_symbol_index(modules, pkg)
+    _group_reexports(modules, symbols)
     unresolved = _link_xrefs(modules, symbols)
     payload = {
         "package": "standard-asr",

@@ -61,6 +61,33 @@ async function idsFor(url) {
   return documents.get(url);
 }
 const lookup = JSON.parse(await readFile(path.join(outDir, 'api/lookup'), 'utf-8'));
+// A bookmarked import path must reach its definition even without JavaScript.
+// Derive the former anchors from the same exports we advertise for search.
+const { modules, symbols } = JSON.parse(
+  await readFile(new URL('../.generated/api.json', import.meta.url), 'utf-8'),
+);
+for (const module of modules) {
+  const entry = lookup[module.path.toLowerCase()];
+  if (!entry) throw new Error(`Missing module in search: ${module.path}`);
+  const [from] = entry.url.split('/#');
+  const html = await readFile(path.join(outDir, from, 'index.html'), 'utf-8');
+  const anchors = new Map();
+  for (const [tag] of html.matchAll(/<a\s[^>]*>/g)) {
+    const id = tag.match(/\sid="([^"]+)"/)?.[1];
+    if (id) anchors.set(id, tag.match(/\shref="([^"]+)"/)?.[1]);
+  }
+  for (const name of module.reexports) {
+    const path = `${module.path}.${name}`;
+    for (const key of Object.keys(symbols)) {
+      if (key !== path && !key.startsWith(path + '.')) continue;
+      const id = key.slice(module.path.length + 1);
+      const url = lookup[key.toLowerCase()]?.url;
+      if (!url || anchors.get(id) !== (process.env.NEXT_PUBLIC_BASE_PATH ?? '') + url) {
+        failures.push(`broken API bookmark: ${from}#${id} -> ${url}`);
+      }
+    }
+  }
+}
 for (const id of ['ar-1', 'lang-r3', 'ai-r7-1', 'st-4-2', FIELD.toLowerCase()]) {
   if (!lookup[id]) failures.push(`missing search identifier: ${id}`);
 }

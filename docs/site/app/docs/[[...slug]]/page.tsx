@@ -12,7 +12,7 @@ import { getMDXComponents } from '@/components/mdx';
 import type { Metadata } from 'next';
 import { createRelativeLink } from 'fumadocs-ui/mdx';
 import { ApiModuleDoc } from '@/components/api';
-import { apiToc, getApiModule } from '@/lib/api';
+import { apiToc, apiMoves, apiModulesFor } from '@/lib/api';
 import { gitConfig, siteUrl } from '@/lib/shared';
 
 export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
@@ -21,13 +21,11 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   if (!page) notFound();
 
   const sections: Record<string, Record<string, string>> = moves;
-  const targets = sections[page.url];
+  const modules = apiModulesFor(page);
+  const targets = Object.assign({}, ...modules.map(apiMoves), sections[page.url]);
   const MDX = page.data.body;
   const markdownUrl = getPageMarkdownUrl(page).url;
-  const apiModule = page.data.api_module ? getApiModule(page.data.api_module) : undefined;
-  const toc = apiModule
-    ? [...page.data.toc, ...apiToc(apiModule).map((entry) => ({ ...entry, title: entry.title }))]
-    : page.data.toc;
+  const toc = [...page.data.toc, ...modules.flatMap(apiToc)];
 
   return (
     <DocsPage toc={toc} full={page.data.full}>
@@ -38,7 +36,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
           githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/docs/content/${page.path}`}
         />
       </div>
-      {targets && <MovedSections targets={targets} />}
+      {Object.keys(targets).length > 0 && <MovedSections targets={targets} />}
       <DocsBody lang={page.data.lang}>
         <MDX
           components={getMDXComponents({
@@ -46,7 +44,9 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
             a: createRelativeLink(source, page),
           })}
         />
-        {apiModule ? <ApiModuleDoc module={apiModule} /> : null}
+        {modules.map((module) => (
+          <ApiModuleDoc key={module.path} module={module} />
+        ))}
       </DocsBody>
     </DocsPage>
   );

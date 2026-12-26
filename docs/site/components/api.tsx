@@ -10,6 +10,7 @@ import {
   type ApiModuleData,
   type DocSection,
   type NamedItem,
+  exportGroups,
   resolveSymbol,
 } from '@/lib/api';
 import { annotationText, classSignatureOf, mergedAttributeRows, signatureOf } from '@/lib/api-text';
@@ -380,9 +381,28 @@ function MemberDoc({ member }: { member: ApiMember }) {
 export async function ApiModuleDoc({ module }: { module: ApiModuleData }) {
   return (
     <div className="flex min-w-0 flex-col gap-10 [overflow-wrap:anywhere]">
-      <Sections sections={module.docstring} />
+      <div className="scroll-mt-28" id={`module-${module.path}`}>
+        <code>{module.path}</code>
+        <Sections sections={module.docstring} />
+      </div>
       {module.members.map((member) => (
         <MemberDoc key={member.name} member={member} />
+      ))}
+      {exportGroups(module).map((group) => (
+        <section key={group.id}>
+          <h2 id={group.id} className="mt-0 scroll-mt-28">
+            <a href={`#${group.id}`}>{group.title}</a>
+          </h2>
+          <ul className="not-prose flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            {group.links.map(({ name, url }) => (
+              <li key={name}>
+                <Link href={url} className="text-fd-primary underline-offset-4 hover:underline">
+                  <code>{name}</code>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       ))}
     </div>
   );

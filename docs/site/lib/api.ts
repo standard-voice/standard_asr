@@ -1,5 +1,5 @@
 import apiData from '@/.generated/api.json';
-import { source } from './source';
+import { type Page, source } from './source';
 
 // Types for the neutral API data emitted by scripts/dump_api.py. The dump
 // is renderer-agnostic; everything presentation-related lives on this side.
@@ -90,6 +90,7 @@ export interface ApiModuleData {
   path: string;
   docstring: DocSection[];
   members: ApiMember[];
+  reexports: string[];
 }
 
 interface ApiData {
@@ -104,17 +105,23 @@ const data = apiData as unknown as ApiData;
 // Module -> page URL, derived from the one declaration that already has
 // to exist: each reference page's api_module frontmatter. Drift in either
 // direction fails the build instead of silently unlinking.
-const PAGE_URLS: Record<string, string> = {};
+export function apiModulesFor(page: Page): ApiModuleData[] {
+  const names = page.data.api_module;
+  if (!names) return [];
+  return (Array.isArray(names) ? names : [names]).map(getApiModule);
+}
+
+const pages = new Map<string, Page>();
 for (const page of source.getPages()) {
-  const moduleName = page.data.api_module;
-  if (!moduleName) continue;
-  if (PAGE_URLS[moduleName] !== undefined) {
-    throw new Error(`api_module ${moduleName} is declared by more than one page`);
+  for (const module of apiModulesFor(page)) {
+    if (pages.has(module.path)) {
+      throw new Error(`api_module ${module.path} is declared more than once`);
+    }
+    pages.set(module.path, page);
   }
-  PAGE_URLS[moduleName] = page.url;
 }
 for (const module of data.modules) {
-  if (PAGE_URLS[module.path] === undefined) {
+  if (!pages.has(module.path)) {
     throw new Error(
       `dump_api documents ${module.path} but no page under docs/content declares ` +
         `api_module: ${module.path}`,
@@ -122,7 +129,7 @@ for (const module of data.modules) {
   }
 }
 
-export function getApiModule(path: string): ApiModuleData {
+function getApiModule(path: string): ApiModuleData {
   const module = data.modules.find((candidate) => candidate.path === path);
   if (!module) {
     throw new Error(
@@ -141,12 +148,76 @@ export function packageVersion(): string {
 export function resolveSymbol(dotted: string): string | undefined {
   const entry = data.symbols[dotted];
   if (!entry) return undefined;
-  const page = PAGE_URLS[entry.page];
+  const page = pages.get(entry.page)?.url;
   if (!page) return undefined;
   // Trailing slash first: the site exports with `trailingSlash`, and the
   // slashless form costs a redirect on GitHub Pages before the fragment
   // can resolve.
-  return entry.anchor === null ? `${page}/` : `${page}/#${entry.anchor}`;
+  return `${page}/#${entry.anchor ?? `module-${entry.page}`}`;
+}
+
+interface ExportGroup {
+  id: string;
+  title: string;
+  links: { name: string; url: string }[];
+}
+
+/** Group each import by the page that explains it. Keep every spelling in __all__. */
+export function exportGroups(module: ApiModuleData): ExportGroup[] {
+  const groups = new Map<string, ExportGroup>();
+  for (const name of module.reexports) {
+    const symbol = `${module.path}.${name}`;
+    const to = pages.get(data.symbols[symbol].page);
+    const url = resolveSymbol(symbol);
+    if (!to || !url) throw new Error(`Missing documentation for ${symbol}`);
+    const group: ExportGroup = groups.get(to.url) ?? {
+      id: `imports-${module.path}-${to.slugs.at(-1)}`,
+      title: to.data.title,
+      links: [],
+    };
+    group.links.push({ name, url });
+    groups.set(to.url, group);
+  }
+  return [...groups.values()].toSorted((a, b) => a.title.localeCompare(b.title, 'en'));
+}
+
+/** Resolve old member links, including methods and fields under their import names. */
+export function apiMoves(module: ApiModuleData): Record<string, string> {
+  const moves: Record<string, string> = {};
+  if (!module.reexports.length) return moves;
+  const prefix = module.path + '.';
+  for (const dotted of Object.keys(data.symbols)) {
+    if (!dotted.startsWith(prefix)) continue;
+    const id = dotted.slice(prefix.length);
+    if (!module.reexports.includes(id.split('.')[0])) continue;
+    const url = resolveSymbol(dotted);
+    if (!url) throw new Error(`Missing target for ${dotted}`);
+    moves[id] = url;
+  }
+  return moves;
+}
+
+/** Search accepts any public import path and unambiguous short names. */
+export function apiLookups() {
+  type Hit = { title: string; content: string; url: string };
+  const entries = new Map<string, Hit>();
+  const short = new Map<string, Hit | null>();
+  for (const [key, entry] of Object.entries(data.symbols)) {
+    const url = resolveSymbol(key);
+    const page = pages.get(entry.page);
+    if (!url || !page) throw new Error(`Missing search target for ${key}`);
+    const hit = { title: page.data.title, content: entry.anchor ?? entry.page, url };
+    entries.set(key.toLowerCase(), hit);
+    if (!entry.anchor) continue;
+    const name = entry.anchor.toLowerCase();
+    const existing = short.get(name);
+    if (existing === undefined) short.set(name, hit);
+    else if (existing?.url !== hit.url) short.set(name, null);
+  }
+  for (const [name, hit] of short) {
+    if (hit && !entries.has(name)) entries.set(name, hit);
+  }
+  return entries;
 }
 
 export interface ApiTocEntry {
@@ -169,6 +240,9 @@ export function apiToc(module: ApiModuleData): ApiTocEntry[] {
         });
       }
     }
+  }
+  for (const group of exportGroups(module)) {
+    entries.push({ title: group.title, url: `#${group.id}`, depth: 2 });
   }
   return entries;
 }

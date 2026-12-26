@@ -1,4 +1,4 @@
-import { getApiModule } from '@/lib/api';
+import { apiModulesFor } from '@/lib/api';
 import { apiModuleStructuredData } from '@/lib/api-text';
 import { source } from '@/lib/source';
 import { createFromSource } from 'fumadocs-core/search/server';
@@ -21,12 +21,12 @@ export const { staticGET: GET } = createFromSource(source, {
       structuredData: page.data.structuredData,
     };
     if (!page.data.api_module) return base;
-    const api = apiModuleStructuredData(getApiModule(page.data.api_module));
+    const api = apiModulesFor(page).map(apiModuleStructuredData);
     return {
       ...base,
       structuredData: {
-        headings: [...base.structuredData.headings, ...api.headings],
-        contents: [...base.structuredData.contents, ...api.contents],
+        headings: [...base.structuredData.headings, ...api.flatMap((part) => part.headings)],
+        contents: [...base.structuredData.contents, ...api.flatMap((part) => part.contents)],
       },
     };
   },

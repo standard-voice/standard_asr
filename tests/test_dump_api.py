@@ -365,6 +365,7 @@ def facade(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
         for dotted in ("fixpkg", "fixpkg.alt", "fixpkg.tools")
     ]
     symbols = dump_api._build_symbol_index(modules, pkg)
+    dump_api._group_reexports(modules, symbols)
     unresolved = dump_api._link_xrefs(modules, symbols)
     return {"modules": modules, "symbols": symbols, "unresolved": unresolved}
 
@@ -383,6 +384,18 @@ def test_canonical_child_paths_resolve(facade: dict[str, Any]) -> None:
     text = json.dumps(facade["modules"][0]["docstring"])
     assert "(xref:fixpkg.impl.Widget.resize)" in text
     assert "fixpkg.impl.Widget.resize" not in facade["unresolved"]
+
+
+def test_reexports_share_the_definition_and_its_children(facade: dict[str, Any]) -> None:
+    """Each import path resolves, even when only the first page prints the signature."""
+    first, second, _ = facade["modules"]
+    assert first["reexports"] == []
+    assert second["reexports"] == ["Widget"]
+    assert [member["name"] for member in second["members"]] == ["Thing"]
+    symbols = facade["symbols"]
+    for name in ("Widget", "Widget.resize"):
+        assert symbols[f"fixpkg.alt.{name}"] == symbols[f"fixpkg.{name}"]
+        assert symbols[f"fixpkg.alt.{name}"]["page"] == "fixpkg"
 
 
 def test_bare_name_resolves_when_every_candidate_is_one_symbol(facade: dict[str, Any]) -> None:

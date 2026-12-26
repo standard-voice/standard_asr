@@ -13,9 +13,10 @@ import {
   type ApiParameter,
   type DocSection,
   type NamedItem,
-  getApiModule,
+  apiModulesFor,
+  exportGroups,
 } from '@/lib/api';
-import { getLLMText, type Page } from '@/lib/source';
+import { getLLMText, type Page, withBasePath } from '@/lib/source';
 import type { StructuredData } from 'fumadocs-core/mdx-plugins';
 
 export function annotationText(annotation: Annotation): string {
@@ -235,6 +236,12 @@ export function apiModuleToMarkdown(module: ApiModuleData): string {
       }
     }
   }
+  for (const group of exportGroups(module)) {
+    blocks.push(`### ${group.title}`);
+    blocks.push(
+      group.links.map(({ name, url }) => `[\`${name}\`](${withBasePath(url)})`).join(', '),
+    );
+  }
   return blocks.join('\n\n');
 }
 
@@ -250,7 +257,7 @@ export function apiModuleStructuredData(module: ApiModuleData): StructuredData {
     contents.push({ heading: id, content: text });
   };
   const intro = sectionsToMarkdown(module.docstring);
-  if (intro) contents.push({ heading: undefined, content: intro });
+  contents.push({ heading: undefined, content: `${module.path}\n${intro}` });
   for (const member of module.members) {
     push(member.name, `${memberSignature(member)}\n${sectionsToMarkdown(member.docstring)}`);
     if (member.kind === 'class') {
@@ -275,6 +282,5 @@ export function apiModuleStructuredData(module: ApiModuleData): StructuredData {
 // generated API reference when it declares one.
 export async function pageLLMText(page: Page): Promise<string> {
   const base = await getLLMText(page);
-  if (!page.data.api_module) return base;
-  return `${base}\n\n${apiModuleToMarkdown(getApiModule(page.data.api_module))}`;
+  return [base, ...apiModulesFor(page).map(apiModuleToMarkdown)].join('\n\n');
 }
