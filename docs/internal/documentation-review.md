@@ -111,7 +111,7 @@
 - `runtime/interface.py:98` 高估 `isinstance`。方法全回字串仍可通過。`require_engine_protocol` 也只查特定宣告。`reference/protocol.md` 示範檢查同步回傳值。要驗證回傳 `None`，須用 `expected_type=type(None)`。`None` 本身會略過檢查。
 - `plugins/discovery.py:67–80` 及 `ModelRegistry.create` 混淆能讀類別和能建構。無法讀類別的工廠仍可能建出實例。把 `my-engine/base` 登記為 `other/different`，建立也成功。合規才報 `properties_key_mismatch`。建議評估建立時是否也拒絕。`keys_by_engine` 能正規化大寫篩選字，`spec` 先驗格式。嚴格模式仍依 `on_conflict` 處理同提供者的重複鍵。
 - `compliance.py:333–382` 漏掉預設會跳過無效入口點。非空註冊表用 `names=[]` 或只給不存在的名稱可能過。立即送出終止錯誤仍可通過橋接和序列檢查。讀 `config` 失敗可能跳出 `check_streaming_param_gating`。建議決定空篩選、設定失敗要不要轉為報告。
-- 原 `contract/capabilities.py` 的 14 個 `role` 在產生頁只有型別和預設。依 C §3.3 與 RT §3.1，在 class docstring 指出六個可請求欄位，另說明特性和限制。用說話人標籤及關閉的時間戳驗證表單判斷。核對 HTML 的 281 個屬性與六個連結、`llms-full.txt` 和 `tests/test_dump_api.py` 的方法與屬性檢查。
+- 原 `contract/capabilities.py` 的 14 個 `role` 在產生頁只有型別和預設。依 C §3.3 與 RT §3.1，在類別說明指出六個可請求欄位，另說明特性和限制。用說話人標籤及關閉的時間戳驗證表單判斷。核對 HTML 的 281 個屬性與六個連結、`llms-full.txt` 和 `tests/test_dump_api.py` 的方法與屬性檢查。
 - C R2、R6 下，`Capabilities.model_validate({"supported": True})` 輸出會保留這個鍵，查詢仍為假。非 `x_*` 的未知節點帶 `mode` 也可能多出計算值。規格與 `reference/capabilities.md` 區分查詢和轉送。要釐清未知資料與衍生鍵的優先序。
 - `contract/language.py:184–207` 直接呼叫 `effective_language("DE", None, has_language_axis=False, runtime_override_supported=True)` 得 `"DE"`。驗證標籤只篩格式，`"auto"` 也過。`gate_params` 不處理候選。`contract/properties.py` 的 `sample_rate_accepted("any", -1)` 也為真。各頁補輸入前提與完整呼叫的不同步驟。
 
@@ -139,6 +139,17 @@
 
 ## 網站與驗收範圍
 
+- 原 `README.md` 的 GitHub 書籤有 21 個，與 PyPI 上的 0.1.1 不同。依 [Warehouse 的選擇](https://github.com/pypi/warehouse/blob/7dc151045aed016c70239bed93aee5b565e17406/warehouse/utils/readme.py) 用 `readme-renderer[md]==46.0` 處理發行檔的說明。它會移除 `name`，13 個舊標題因此失去目標。保留 GitHub 用的 `name`，另給 PyPI 對應的 `user-content-` ID。wheel 和 sdist 渲染結果一致，37 個超連結、3 個徽章網址和 6 段範例完整。在本機用 375 和 1280 像素寬度各試 PyPI 原有的 20 個書籤。GitHub 用 Markdown 及標題規則在本機核對。沒有上傳。
 - 原 `docs/site/app/layout.tsx` 需連 Google Fonts，遭拒。改用本機字型後才取得基準 23 頁與 1,200 個正文錨點。111 個協議標題跨頁，另修舊 MkDocs 四個失效目標。`section-moves.json`、API 別名和 `check-export.mjs` 保留舊址。實際用瀏覽器測跨頁、查詢字串及停用 JavaScript 時的連結。
 - 改用正式 `fumadocs-ui`、原生靜態搜尋與頁面載入。移除 `@fumadocs/base-ui` 別名和舊授權豁免。試過的搜尋排序、導覽監聽和目錄改寫都已撤回。沒改框架。查 AI R7.1、LANG R3、ST §4.2、AR.1、IC.6 時，桌機和手機點編號十次都到對應段。直接按 Enter 可能先選整頁。
 - 320 像素第一輪有 24 頁、50 處超寬。讓本站正文可折行，保留程式和表格內的水平捲動。用 Chromium 重測全站三種寬度，另比對手機與桌機的 17 個複製按鈕。只測 Linux 與模擬視窗，未測實體手機、Windows、macOS、GPU、真實雲端帳戶或各廠牌模型準確率。
+- 公開 Markdown、網站首頁和維護入口有 42 處正式站連結，40 個不同目標，含 10 個片段。逐一對照本機成品。另抽查 28 個站外說明頁與徽章。PyPI 的兩頁可開，其餘 26 個連線被代理拒絕。另以 GitHub 核對外掛原始碼、授權、五筆 Starlette 公告、uv、Python Packaging、Warehouse 與 GitHub Docs 的相關來源。沒有驗證所有外部服務和舊影片。新範例的 `main` 連結要等合併才會有內容。
+
+### 重跑驗收
+
+- 以 `4a70a91` 為起點，對照 `git diff --name-only -z` 和清單。222 列涵蓋 133 份 Markdown 和全部修改檔。移除 docstring 後比對 `src/` 語法樹，38 個檔案有 359 段說明改動，執行內容相同。
+- Linux，uv 0.11.21。`uv run pytest` 通過 3,011 項，行與分支覆蓋率 100%。另以獨立環境跑全部測試。鎖定版本的 3.11–3.14 和 3.13 配 NumPy 2.1 各過 3,011 項。3.10 鎖定及最低直接依賴含選用套件各過 2,985 項，跳過 15 項。3.10 只裝測試組，NumPy 1.26.0、Pydantic 2.5.0，過 2,717 項，跳過 256 項。CLI 教學新增 `&&` 後曾被測試當成參數。現在另查前後兩個模型鍵、條件與退出碼。拿掉條件、刪旗標、換錯鍵、傳錯參數都讓測試失敗。
+- `uv lock --check`、Ruff、Vale 自測、actionlint、zizmor 均通過。60 頁有 117 段 Python。TR.1 和 ST §3 的片段由協議測試執行，其餘按前提組合，連可安裝的範例共 70 份檔案。一般 Pyright 檢查無錯。額外開嚴格模式後，兩份 PocketSphinx 範例的原生 `Decoder` 各有 28 個未知型別錯誤。沒有用假宣告壓掉。實際載入和轉錄另測。
+- 專案 `uv run pyright` 檢查 96 個檔案，0 錯誤、43 警告。原版 91 個檔案也有 43 警告。依檔名、檢查規則和訊息首行逐筆比較，沒有增加或消失。
+- Node.js 24.22.3、pnpm 11.15.1。依 [網站說明](../site/README.md#checks) 跑 lint、格式、四項用戶端測試、API 產生、型別和 `/standard_asr` 建置。另試無前綴部署。產生 78 頁、21 份舊址轉接頁。核對 HTML、搜尋和 `llms-full.txt`，1,362 個符號，交叉引用未解決數為零。故意破壞兩個搜尋目標、一個舊址、一個定義和一處 ID 唯一性，五次檢查都失敗。
+- 2026-12-26 通過 `prek run --all-files`。以 Fumadocs 17.0.6、MDX 16.1.6 完成上述網站驗收。lychee 依 CI 離線檢查 7,823 項，排除 743 項，錯誤 0。Turbopack 對套件搜尋樣式 `::highlight(fd-search)` 報兩處警告。靜態輸出與實際查詢成功，未覆寫框架。17.0.7 和 MDX 16.1.7 當時發行不到一天，`pnpm install --frozen-lockfile` 報 `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`。保留預設安全檢查。
