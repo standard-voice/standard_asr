@@ -62,7 +62,7 @@
 | `docs/content/engine-authors/configuration.md` | ＋設定與請求映射 | 遮罩還原有誤 | 舊介接指南設定、參數、能力 | 憑據及專用參數範例、環境與參數測試 |
 | `docs/content/engine-authors/model-files.md` | ＋實作工件檢查與取得 | 只有鉤子名稱 | 參考頁作者說明與離線測試 | 取得、損毀、重試、進度失敗與 CLI 顯示 provide_artifacts |
 | `docs/content/engine-authors/streaming.md` | ＋讓引擎接收即時音訊 | 整段與增量輸入的責任混淆 | 兩種輸入、同一會話類別 | 真實辨識與可控制測試，含不完整取樣 |
-| `docs/content/engine-authors/events.md` | ＋送出正確更新 | 穩定、替換和錯誤條件散落 | 依時間順序重排，連 ST 與應用重播 | 與應用及首頁逐事件相同，合規、順序及終態 |
+| `docs/content/engine-authors/events.md` | ＋送出正確更新 | 穩定、替換和錯誤條件散落 | 依時間順序重排，連 ST 與應用重播，說明診斷碼衝突 | 與應用及首頁逐事件相同，合規、順序、終態及彙總覆寫實測 |
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 說明名稱、註冊與封裝。補測試者安裝、發佈和維護，合規移到 compliance.md | 跨目錄交付、無模組、版本升級、索引無可用核心及實際辨識。未上傳 |
 | `docs/content/engine-authors/compliance.md` | ＋外掛行為驗證 | 原測試留白 | 重現宣告錯誤、檢查設定與修復，區分執行及錄製驗證 | 錄音、略過、錯鍵、三種設定失敗重裝後複驗、自管格式。兩個計畫旗標退出 2 |
 | `docs/examples/pocketsphinx/my_engine.py` | ＋比較錄音與串流辨識 | 不能把固定測試回傳當作真實逐字稿 | 整理兩種預設，拿掉固定回應，使用 from_env | 獨立環境真實錄音與 CI 替身 |

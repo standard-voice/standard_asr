@@ -2625,8 +2625,10 @@ class TranscriptionSession(ABC):
         necessary additional detail in a safe log message.
 
         Args:
-            code: A stable identifier for this kind of decision. Reuse it for each occurrence. The
-                summary keeps a count for every distinct code.
+            code: A stable identifier for this kind of decision. Reuse it for each occurrence.
+                The summary keeps a count for every distinct code. Avoid
+                ``diagnostics_truncated``. The session can replace a diagnostic with that code
+                when it updates the summary.
             message: What changed, how it affects the transcript and what the caller can do.
             level: Use ``"warning"`` when a decision can affect correctness.
             param: The name of the affected parameter, if any.

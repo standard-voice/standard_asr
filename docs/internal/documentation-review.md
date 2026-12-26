@@ -60,6 +60,7 @@
 - **說話人合併。** ST §5.2 禁合併不同人。兩段各標 `x`、`y` 時會話和合規重播都報 `supersede_cross_speaker_merge`。改標在詞上，兩者都放行。`_last_speaker` 檢查早於 TR.5 的投票。提醒外掛給出已知段標籤，待議是否共用推算。另測 `a,b,c` 跨過 `b` 撤回 `a,c`，替換遭抑制，後續新段仍到，得到 `ABCAC`。規格保留此反例。
 - **穩定文字與字元。** ST §4、§5.1 允許直接 `closed`，撤回會讓已穩定工作失效。用 `runtime/_text.py` 對照 ICU 78.3，19 組中有 17 個不當切點仍被 Python 接受。保留字素邊界義務，列出例外與顯示端的保守切法。另有非文字事件可帶非空 `stable_text`，外掛仍應填 `null`。
 - **錯誤成了可繼續。** `TranscriptionEvent.model_validate(UserDict(type="error", code="bad"))` 留下 `recoverable=None`。實測伺服器送出 `null` 後還能送 `final` 和 `done`。普通字典只收到錯誤。ST §4.1 要求布林值。兩份客戶端教學都在實際 Uvicorn 連線拒絕無效旗標。建議在欄位校驗後檢查所有映射。另測引擎先結束，`toolchain/server.py` 的 `_pump_audio` 可能先遇 `StreamClosedError`，改送 `stream_input_error`。WebSocket §4.2 補上排查方式。
+- **彙總覆寫外掛警告。** ST §6.4 限條數。將 `max_guard_diagnostics` 設為 2，依序送 `diagnostics_truncated` 和兩次 `language_change`。`runtime/streaming.py` 的 `_record` 依碼辨認彙總，首次溢出就覆寫第一條。換成 `demo_clip` 則原文保留。Python 和 WebSocket 結果一致。另設上限 1，送 500 次相同碼或 500 個不同碼，彙總各長 91、8,078 字元。在 `emit_diagnostic`、引擎事件指南和 ST §6.4 說明如何避開碰撞和重用代碼。待議是否保留這個碼及限制彙總大小。
 
 ### 設定、能力與請求
 

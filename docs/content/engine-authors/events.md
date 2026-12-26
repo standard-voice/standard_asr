@@ -88,7 +88,9 @@ Your engine handles reconnects to the upstream service. Determine which audio th
 
 Call `self.note_reconnect(start, end, content_lost=lost)` with the gap times in seconds. It emits a reconnect `progress` event. If replay left a gap, pass `True` to add a recoverable `content_lost` error immediately afterward. An old chunk leaving the buffer alone does not establish loss. See [ST §6.3](../specification/streaming-sessions.md#st-6-3).
 
-Use `self.emit_diagnostic(code=..., message=..., level="warning")` for a nonfatal change to the request or result. A client can receive every field verbatim. Keep credentials, signed URLs, and raw exceptions out of diagnostics. The bounded list summarizes overflow in `diagnostics_truncated`.
+Use [`self.emit_diagnostic()`](../reference/streaming.md#TranscriptionSession.emit_diagnostic) for a nonfatal change to the request or result. A client can receive every field verbatim. Keep credentials, signed URLs, and raw exceptions out of diagnostics.
+
+Give each kind of problem a stable code. For example, use `vad_fallback` each time the voice detector falls back to its default settings. Putting a chunk number in the code would make the [overflow summary](../specification/streaming-sessions.md#session-diagnostics) grow with every chunk. Leave `diagnostics_truncated` to the session. It can overwrite a warning that uses this code.
 
 If the session fails, yield `TranscriptionEvent.make_error(code)` and stop. Pass `recoverable=True` only when the current session can continue. If you adapt upstream messages with `model_validate`, supply a boolean on every error. An omitted flag on a `UserDict` can [reach a network client as `null`](../specification/websocket.md#event-errors).
 
