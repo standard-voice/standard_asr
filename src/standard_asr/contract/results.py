@@ -1,19 +1,12 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Standard ASR transcription result models (constant schema).
+"""Read transcripts, individual words, segments, channels and diagnostics.
 
-The result schema is **constant**: capabilities and parameters decide whether
-optional fields are *populated*, never the return type's shape (spec, section
-"Transcription Result"). The same :class:`Segment` / :class:`Word` submodels are
-shared between batch results and streaming events.
-
-Null rules (disambiguation):
-
-* A field is ``None`` -> the data was **not requested / not applicable**.
-* A field is ``[]`` -> it **was requested but is empty** (for example, silence).
-* Whether a feature is *supported* is answered by capabilities, never by a
-  field being ``None``.
+Batch and streaming results use the same :class:`TranscriptionResult`. A list can be empty after
+the engine processed silence. ``None`` means the data was not requested or does not apply. A
+streaming result can also lack a word list if no event supplied one. To check support for a
+feature, ask the engine.
 """
 
 from __future__ import annotations
@@ -46,36 +39,22 @@ DIAG_FLAT_WORDS_MISSING = "flat_words_missing"
 
 
 def to_json_value(value: object) -> JsonValue:
-    """Project a Python value into the wire value space.
+    """Prepare a model or an existing JSON value for a diagnostic or an ``extra`` field.
 
-    Every wire-visible slot -- ``Diagnostic.provided`` / ``effective``, every
-    ``extra`` mapping -- is declared :data:`~pydantic.JsonValue`, because the
-    Python objects and the JSON documents are meant to be the same protocol
-    seen twice (G5.2). Declaring them ``Any`` admitted values with no JSON
-    representation at all, which then failed during the wire projection --
-    after an endpoint had already committed to a response.
+    For a Pydantic model this calls ``model_dump(mode="json")``. Check any mapping keys before
+    that conversion. A serializer can turn both ``1`` and ``"1"`` into the same key and lose an
+    entry.
 
-    Two things stand between an ordinary value and that declaration, and this
-    helper is where both are handled:
-
-    * a **structured** value (a pydantic submodel such as a
-      ``DiarizationRequest``) has a JSON form but is not itself JSON, so it
-      is dumped;
-    * a **typed container** (``list[str]``, ``dict[str, int]``) IS JSON data,
-      but a type checker does not accept it where ``list[JsonValue]`` is
-      expected, because ``list`` is invariant. That is a static-analysis
-      artifact, not a real mismatch, so it is absorbed here once instead of
-      forcing a ``cast`` at every call site.
-
-    Runtime validation is unaffected: the model still validates what it is
-    given, so a value that is genuinely not JSON is rejected loudly at
-    construction, naming the field.
+    Other inputs pass through unchanged. This lets typed lists and dictionaries satisfy the return
+    annotation. The receiving model validates the data. Calling this function alone cannot tell
+    you whether an arbitrary object is valid JSON.
 
     Args:
-        value: The value to hand to a wire-visible slot.
+        value: Model to serialize or data you can already represent as JSON.
 
     Returns:
-        The value's JSON projection.
+        The model's JSON-compatible data or the original value. A serialization error from the
+        model propagates to the caller.
     """
     if isinstance(value, BaseModel):
         return cast("JsonValue", value.model_dump(mode="json"))
@@ -162,23 +141,21 @@ WireJsonValue = Annotated[JsonValue, BeforeValidator(require_json_string_keys)]
 
 
 class Diagnostic(BaseModel):
-    """A structured, non-fatal notification from the standard layer.
+    """Explain a change, limitation or inconsistency without failing the request.
 
-    Diagnostics report lossy conversions, assumed parameters, best_effort
-    degradations, and similar non-ideal paths. They also disclose an engine
-    fault in a result that the standard layer delivers instead of rejecting,
-    such as a ``text`` that is not the segment texts concatenated
-    (``text_segments_mismatch``). The standard layer may also have corrected
-    the fault, as when it fills ``words`` that the engine left out
-    (``flat_words_missing``).
+    Use ``code`` to decide what to do. Show ``message`` to a person. For example, a warning can
+    explain that the engine omitted word details or that the core filled them in.
 
     Attributes:
-        level: Severity, ``"info"`` or ``"warning"``.
-        code: Stable machine-readable code (for example, ``"audio_conversion"``).
-        message: Human-readable explanation.
-        param: The parameter the diagnostic concerns, if any.
-        provided: The value the application provided, if relevant.
-        effective: The value that took effect, if relevant.
+        level: ``"info"`` for context or ``"warning"`` for a problem worth checking.
+        code: Stable identifier, such as ``"text_segments_mismatch"``.
+        message: What happened and, when possible, how to address it.
+        param: Name of the parameter involved, if any.
+        provided: Original value, if relevant and available as JSON.
+        effective: Value used for this request, if available as JSON.
+
+    Raises:
+        ValidationError: A field is invalid, including a value that fails JSON validation.
     """
 
     # allow_inf_nan=False for the same reason JsonValue is used above: NaN
@@ -195,27 +172,17 @@ class Diagnostic(BaseModel):
 
 
 def validate_speaker_label(value: str | None) -> str | None:
-    """Validate a speaker label at construction (shared by every ``speaker`` field).
-
-    One rule for :class:`Segment`, :class:`Word`, and
-    :class:`~standard_asr.runtime.streaming.TranscriptionEvent`: a label
-    must be non-empty, not whitespace-only, and carry no leading/trailing
-    whitespace. ``""`` would be an undefined third state between ``None``
-    (no attribution) and a real label; edge whitespace (``"A "`` vs ``"A"``)
-    silently breaks within-result label consistency -- two strings = two
-    speakers -- so both are **rejected, never normalized** (normalizing would
-    hide an engine bug behind a silently rewritten value; the same stance as
-    ``phrase_hints``). ``None`` (no attribution) passes through.
+    """Check a speaker label without changing its spelling or spacing.
 
     Args:
-        value: The candidate speaker label, or ``None``.
+        value: Speaker identifier for this result, or ``None`` for no label.
 
     Returns:
-        The validated value unchanged.
+        The original string or ``None``. Internal spaces and line breaks are allowed.
 
     Raises:
-        ValueError: If ``value`` is empty, whitespace-only, or has leading or
-            trailing whitespace.
+        PydanticCustomError: The label is empty, contains only whitespace or has whitespace at
+            either end. Model construction reports this as a validation error.
     """
     if value is None:
         return value
@@ -239,32 +206,27 @@ def validate_speaker_label(value: str | None) -> str | None:
 
 
 class Word(BaseModel):
-    """Word-level detail, shared between batch results and streaming events.
+    """A word with measured start and end times.
 
-    Note:
-        Time is measured in float seconds with the origin at the first submitted
-        sample (audio time ``t=0``), the same origin as the streaming cursor.
-        ``start`` / ``end`` are therefore non-negative finite
-        floats and ``end >= start`` (a zero-duration span is allowed). NaN / Inf
-        are rejected (``allow_inf_nan=False``). Engines convert ms /
-        protobuf-duration / ticks into this frame; a negative or inverted span is
-        an engine bug, so the model refuses to represent one rather than let it
-        surface as a silent wrong timestamp downstream.
+    Use seconds from the first sample submitted for this recording or session. A word can extend
+    beyond a segment's measured span. Use the segment's own word list to determine which words
+    belong to it.
 
     Attributes:
-        start: Word start time in seconds (origin = first submitted sample;
-            non-negative, finite).
-        end: Word end time in seconds (non-negative, finite, ``>= start``).
-        text: Word text.
-        probability: Optional confidence in ``[0, 1]``.
-        logprob: Optional log-probability (kept separate from ``probability``).
-        speaker: Optional speaker label.
-        channel: Optional channel index for provenance (``>= 0``).
-        extra: Engine-specific extra data.
+        start: Time the word begins, in seconds.
+        end: Time the word ends, at or after ``start``.
+        text: Word as the engine returned it.
+        probability: Confidence from zero to one, inclusive.
+        logprob: Log probability, when the engine reports one.
+        speaker: Speaker label. In a segment, ``None`` inherits that segment's speaker for
+            display. The stored value stays ``None``.
+        channel: Nonnegative index of the source channel.
+        extra: Engine-specific data with plain string keys and JSON values.
 
     Raises:
-        ValueError: If field validation fails (incl. NaN/Inf, a negative time,
-            or ``end < start``).
+        ValidationError: A required field is missing, a time is negative or out of order, or a
+            field is invalid. Numbers must be finite. See :func:`validate_speaker_label` for label
+            rules.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
@@ -327,70 +289,31 @@ class Word(BaseModel):
 
 
 class Segment(BaseModel):
-    """Segment-level detail, shared between batch results and streaming events.
+    """A portion of a transcript, including any spaces that join it to its neighbors.
 
-    Note:
-        ``start`` / ``end`` follow the same time frame as :class:`Word`:
-        non-negative finite float seconds with origin at the first submitted
-        sample (``t=0``), ``end >= start`` (zero-duration allowed), and NaN /
-        Inf rejected -- OR ``None`` when the engine measured no such time.
-        ``None`` is data, not absence-of-field: the values themselves are the
-        single source of timing truth (there is no side-channel marker), and
-        the legal shapes are pinned by :attr:`timestamp_status`. An ``end``
-        without a ``start`` is unrepresentable (rejected at construction):
-        no engine measures where speech stopped without knowing it started.
+    For ``"Hello world."`` an engine can send ``"Hello"`` and ``" world."``. Each space occurs
+    once. List order determines reading order even when timing is incomplete.
 
-        Ordering: within one channel, MEASURED segments are time-ordered, and
-        the top-level :class:`TranscriptionResult.segments` with a ``start``
-        are sorted by ``(start, channel, speaker)`` (cross-channel spans may
-        overlap; ``speaker`` is the final tie-break for equal-``(start,
-        channel)`` overlapping segments, ``None`` sorting before any real
-        label). A ``start=None`` segment has no time position: the producer
-        keeps the list in READING order instead (list order is the reading
-        order, and ``TranscriptionResult.text`` is the segment texts
-        concatenated in list order), so a single unmeasured segment never
-        scrambles -- or forces fabricated positions into -- an otherwise real
-        timeline.
-
-        Text: ``text`` carries every character this segment adds to the
-        transcript, including the spaces and punctuation that join it to the
-        segments around it. A space may end one segment, start the next, or
-        be a segment of its own, but it appears only once. Concatenating the texts of
-        consecutive segments with no separator gives the transcript: English
-        ``"Hello"`` then ``" world."``, Chinese ``"今天"`` then ``"天气很好。"``.
-        The standard layer never inserts, strips, or collapses whitespace,
-        so an engine that sends ``"Hello"`` then ``"world"`` produces
-        ``"Helloworld"`` everywhere.
+    Both time fields are required. Supply ``None`` for an unmeasured time. A start without an end
+    is valid. An end without a start is invalid. Times use the same origin as :class:`Word`.
 
     Attributes:
-        start: Segment start time in seconds (origin = first submitted sample;
-            non-negative, finite), or ``None`` when unmeasured.
-        end: Segment end time in seconds (non-negative, finite, ``>= start``),
-            or ``None`` when unmeasured. Requires ``start``.
-        text: Segment transcript text, boundary whitespace included.
-        words: The result's words that belong to this segment, as the same
-            ``Word`` values in the same order (spec TR.4). ``None`` when the
-            engine does not nest them. The engine decides which words
-            belong to a segment, so a word can cross the segment's
-            measured boundary. When a segment carries ``words``, even
-            ``[]``, the engine MUST also fill the ``words`` of the result or
-            channel that holds it (spec TR.4). If the engine leaves that
-            ``words`` as ``None``,
-            :func:`~standard_asr.runtime.interface.finalize_result` fills it
-            from the segments where it can, and attaches a
-            ``flat_words_missing`` diagnostic.
-        speaker: Optional speaker label (authoritative diarization shape).
-        channel: Optional channel index for provenance (``>= 0``).
-        avg_logprob: Optional average log-probability.
-        no_speech_prob: Optional no-speech probability.
-        temperature: Optional decoding temperature.
-        compression_ratio: Optional compression-ratio metric.
-        extra: Engine-specific extra data (engine-owned; the standard reserves
-            no keys here).
+        start: Seconds from the first sample or ``None``.
+        end: Seconds from the first sample, at or after ``start``, or ``None``.
+        text: All characters this segment contributes to the transcript.
+        words: Words the engine assigned to this segment. If present, even as an empty list, these
+            must appear in the same order in the containing result's word list.
+        speaker: Label for this speaker within the result. A word can have its own label.
+        channel: Nonnegative index of the source channel.
+        avg_logprob: Average log probability reported by the engine.
+        no_speech_prob: Engine's estimate of the probability of no speech.
+        temperature: Temperature used to decode the segment.
+        compression_ratio: Compression ratio reported by the engine.
+        extra: Engine-specific data with plain string keys and JSON values.
 
     Raises:
-        ValueError: If field validation fails (incl. NaN/Inf, a negative time,
-            ``end < start``, or ``end`` without ``start``).
+        ValidationError: A field is missing or invalid. Times must be nonnegative and in order.
+            Numbers must be finite. See :func:`validate_speaker_label` for label rules.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
@@ -491,16 +414,12 @@ class Segment(BaseModel):
 
     @property
     def timestamp_status(self) -> Literal["measured", "start_only", "unavailable"]:
-        """The segment's timing shape, derived from ``start``/``end``.
-
-        Derived, not stored: the nullable values are the single source of
-        truth, so the status can never disagree with them (the previous
-        design stored fabricated ``0.0`` spans guarded by a mutable
-        side-channel marker -- two truths that could, and did, diverge).
+        """Identify which times the engine measured.
 
         Returns:
-            ``"measured"`` (full span), ``"start_only"`` (real onset, no
-            usable span), or ``"unavailable"`` (no timing).
+            ``"measured"`` if both times are present, even if they are equal. A start alone gives
+            ``"start_only"``. Two ``None`` values give ``"unavailable"``. The status is derived
+            from the times and does not appear in the serialized segment.
         """
         if self.start is None:
             return "unavailable"
@@ -510,30 +429,17 @@ class Segment(BaseModel):
 
 
 def synthesize_segment_speaker(words: Sequence[Word] | None) -> str | None:
-    """Derive a segment-level speaker label from its words (the pinned synthesis rule).
+    """Choose the most frequent speaker label in a segment's words.
 
-    THE single synthesis rule of the standard layer, used when an engine
-    populates ``Word.speaker`` but leaves the authoritative ``Segment.speaker``
-    ``None``:
-
-    * **Majority by word count** -- the label carried by the most words wins.
-    * **Tie** -> the speaker of the earliest (lowest-index) word among the
-      tied labels.
-    * Words with ``speaker=None`` do **not** vote.
-    * No speaker-bearing words (or ``words`` ``None``/empty) -> ``None``.
-
-    This function is deliberately the ONLY implementation -- both the batch
-    post-processing (``EngineBase.transcribe``) and the streaming reducer
-    (:class:`~standard_asr.runtime.streaming.StreamReducer`) call it, never a private
-    copy. Portability demands it: the same engine and audio MUST yield the same
-    ``Segment.speaker`` whether the app took the batch or the streaming path;
-    two drifting copies of the rule would silently break that promise.
+    Every labeled word counts once. The label that occurs first in list order wins a tie. For
+    example, ``B, A, A, B`` gives ``B``. Use this only when the segment lacks its own label.
 
     Args:
-        words: The segment's word-level details, or ``None``.
+        words: Words in this segment, in reading order.
 
     Returns:
-        The synthesized speaker label, or ``None`` when no word carries one.
+        The selected label, or ``None`` if there are no labeled words. Neither the words nor the
+        segment change.
     """
     if not words:
         return None
@@ -552,34 +458,22 @@ def synthesize_segment_speaker(words: Sequence[Word] | None) -> str | None:
 
 
 class ChannelResult(BaseModel):
-    """Per-channel transcription for multi-channel audio.
+    """The transcript and details for one source channel.
+
+    The corresponding records also belong in the combined :class:`TranscriptionResult`. Reuse the
+    values from that list, including the spaces that join this channel's segments to another
+    channel's. A channel transcript can therefore begin or end with a space.
 
     Attributes:
-        channel: Channel index.
-        text: Full transcript for this channel. When ``segments`` is a list,
-            the engine MUST build ``text`` as the segment texts concatenated
-            in list order, with no separator (spec TR.1). The validators that
-            run when the object is built do not check this; see
-            :func:`text_segments_diagnostics`. The ``text`` can start or end
-            with a space: in the top-level list, this channel's first or last
-            segment can carry the space that joins it to another channel's
-            segment (spec TR.1).
-        segments: The top-level segments that belong to this channel, as the
-            same ``Segment`` values in the same order (spec TR.4). This is an
-            engine obligation that nothing checks.
-        words: The top-level words that belong to this channel, as the same
-            ``Word`` values in the same order (spec TR.4), so they follow this
-            channel's segment order. A segment's own ``words`` are the words
-            of this list that belong to it. Nothing checks that these
-            values correspond either. If the engine leaves ``words`` as
-            ``None`` while a segment of this channel carries ``words``, even
-            ``[]``, :func:`~standard_asr.runtime.interface.finalize_result`
-            attaches a ``flat_words_missing`` diagnostic. It also fills
-            ``words`` from this channel's segments, unless the top-level
-            ``words`` stays ``None``.
+        channel: Nonnegative index, unique among the result's channels.
+        text: Transcript for this channel. If there are segments, join their text without a
+            separator.
+        segments: This channel's segments in reading order.
+        words: This channel's words in segment order or, without segments, in reading order.
 
     Raises:
-        ValueError: If field validation fails.
+        ValidationError: A required field is missing, the index is negative or a field is invalid.
+            Construction does not compare the text with the segments.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -598,80 +492,40 @@ class ChannelResult(BaseModel):
 
 
 class TranscriptionResult(BaseModel):
-    """The constant-shape result returned by ``transcribe`` and stream reduction.
+    """The complete transcript across all channels, with optional timing and speaker details.
 
-    The top-level ``text`` / ``segments`` / ``words`` are always the complete,
-    channel- and speaker-agnostic transcription. For multi-channel audio they
-    hold every channel's segments and words in reading order, not channel 0
-    alone, so ignoring ``channels`` is always safe and lossless.
+    For the transcript alone, read ``text``. For word or segment details, read the top-level lists
+    even when ``channels`` is present. Each list must include the data from every channel.
+
+    When ``segments`` is a list, the engine must set ``text`` to ``"".join(s.text for s in
+    segments)``. That includes ``text=""`` for an empty list. If the engine has text but no
+    segmentation, use ``segments=None``.
+
+    Construction checks field values, channel IDs and the presence of matching top-level lists. It
+    does not compare the contents, check the reading order or enforce the text rule.
+    :func:`~standard_asr.runtime.interface.finalize_result` reports text differences and fills
+    missing word lists where possible.
 
     Attributes:
-        text: Full transcript (required). When ``segments`` is a list, the
-            engine MUST build ``text`` as
-            ``"".join(segment.text for segment in segments)`` (spec TR.1), so
-            ``[]`` segments require ``text == ""``; an engine that has text
-            but no segments sets ``segments=None``. Each segment text carries
-            the spaces and punctuation that join it to its neighbors; nothing
-            adds a separator or strips one. The standard layer keeps whatever
-            the engine sent, so ``text`` can start with a space, as Whisper's
-            does in English and other space-delimited scripts. The
-            validators that run when the object is built do not check the
-            equality; :func:`text_segments_diagnostics` describes the check
-            and the diagnostic that a result breaking it carries. On a
-            multi-channel result the equality applies to the top-level list
-            and to each channel. Each segment's boundary whitespace joins it
-            to its neighbors in that list, whichever channel they come from
-            (spec TR.1). A ``ChannelResult`` holds the same values as its
-            channel's segments in that list (spec TR.4), so its ``text`` can
-            start or end with a space.
-        detected_language: Detected language as a well-formed BCP-47 tag in
-            ``auto`` mode; ``None`` when not applicable.
-        language_confidence: Detection confidence in ``[0, 1]``.
-        duration: Audio duration in seconds, if known (non-negative, finite).
-        segments: Segments across all channels, if available. List order is
-            the reading order, and ``text`` is the segment texts
-            concatenated in that order. Segments WITH a ``start`` SHOULD be
-            sorted by ``(start, channel, speaker)`` (monotonic within a
-            channel; ``speaker`` is the final tie-break, ``None`` sorting
-            first); a ``start=None`` segment has no time position, so the
-            engine places it by reading order. The ordering is an **engine
-            obligation**, neither enforced at construction nor checked by
-            the compliance suite: the streaming reducer keeps the order in
-            which the engine announced the segments and never re-sorts. The
-            SRT/VTT renderers' defensive re-sort of measured cues is the only
-            standard-layer safety net.
-        words: Every ``Word`` the engine supplied, in segment order: the
-            first segment's words, then the second segment's, and so on.
-            When ``segments`` is ``None``, the list order is the reading
-            order the engine gives; the standard layer neither makes
-            segments from word timestamps nor reorders the words. Where two
-            channels' segments overlap in time, the words stay grouped by
-            segment. A segment's own ``words``, when present, are the words
-            of this list that belong to it (spec TR.4). That correspondence
-            is an engine obligation that nothing checks. If the engine
-            leaves ``words`` as ``None`` while a segment carries ``words``,
-            even ``[]``, :func:`~standard_asr.runtime.interface.finalize_result`
-            fills it from the segments in segment order. It also attaches a
-            ``flat_words_missing`` diagnostic. Each word keeps its own field
-            values here, so a word whose ``speaker`` is ``None`` stays
-            ``None`` even when its segment has a speaker. An application that
-            needs the speaker such a word inherits (spec TR.5) reads the word
-            in its segment's ``words``; it must not guess a word's segment
-            from timestamps.
-        channels: Per-channel results when channel separation was performed. Each
-            ``channel`` index MUST be unique (one entry per channel),
-            enforced at construction.
-        diagnostics: Conversion / best_effort / degradation diagnostics, and
-            the standard layer's disclosures about the result itself, such
-            as ``text_segments_mismatch`` and ``flat_words_missing``.
-        extra: Engine-specific / experimental data (incl. provider formats).
+        text: Full transcript with the engine's spacing and punctuation.
+        detected_language: Canonical BCP-47 tag detected in automatic mode, when available.
+        language_confidence: Confidence in the detected language from zero to one, inclusive.
+        duration: Length of the audio in seconds, if known.
+        segments: Segments in reading order. Order those with a start by start time, then channel,
+            then speaker. Missing channel or speaker sorts first. Keep ties in their original
+            order and place untimed segments where they read correctly.
+        words: All words supplied by the engine. Keep each segment's words together in segment
+            order, even across overlapping channels. Without segments, use the engine's reading
+            order. A flat word list alone cannot tell you which speaker a word inherits.
+        channels: Separate transcripts when the engine distinguished the audio channels.
+        diagnostics: Notices about this request or result in delivery order.
+        extra: Engine-specific data with plain string keys and JSON values.
 
     Raises:
-        ValueError: If field validation fails (incl. NaN/Inf, a negative
-            ``duration``, or a malformed ``detected_language``). Also if two
-            ``channels`` entries share a ``channel`` index, or if a
-            ``channels`` entry carries ``segments`` or ``words`` while the
-            top-level field is ``None``.
+        ValidationError: A field is missing or invalid, two channels share an index or a channel
+            supplies segments or words while the corresponding top-level list is ``None``.
+            Duration must be finite and nonnegative. A detected language must be a well-formed tag
+            other than ``"auto"``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
@@ -892,31 +746,18 @@ def _text_segments_mismatch(
 
 
 def text_segments_diagnostics(result: TranscriptionResult) -> list[Diagnostic]:
-    """Return a diagnostic for each view of ``result`` that breaks the TR.1 equality.
+    """Find transcripts that differ from the text of their segments.
 
-    When a view's ``segments`` is a list, the engine MUST build its ``text``
-    as ``"".join(segment.text for segment in segments)`` (spec TR.1). The
-    views are the top level and each ``ChannelResult``. The function is pure:
-    it returns one ``text_segments_mismatch`` warning diagnostic per view
-    that differs and modifies nothing. The validators that run when the
-    result is built do not reject a mismatch: the standard layer delivers
-    both values as the engine returned them, with these diagnostics.
-
-    :meth:`~standard_asr.runtime.interface.EngineBase.transcribe` attaches
-    these diagnostics to every result it returns, through
-    :func:`~standard_asr.runtime.interface.finalize_result`. That function
-    attaches them to a result from any engine and adds none that the result
-    already carries.
-    :func:`~standard_asr.compliance.check_transcription_result` reports each
-    one as an error. The streaming reducer builds ``text`` by the same
-    concatenation, so a reduced result never produces one.
+    Each comparison joins the segments in list order with no separator and preserves whitespace. A
+    missing segment list skips the check. An empty list requires empty text.
 
     Args:
-        result: The result to check.
+        result: Combined transcript and any individual channel transcripts.
 
     Returns:
-        The diagnostics, in view order: the top-level view first, then the
-        channels in list order. Empty when every view keeps the equality.
+        One ``text_segments_mismatch`` warning per mismatch, starting with the combined transcript
+        and continuing in channel list order. The messages do not quote the transcript. The
+        function leaves the result and its diagnostics unchanged.
     """
     found: list[Diagnostic] = []
     diagnostic = _text_segments_mismatch("TranscriptionResult", result.text, result.segments)
@@ -997,40 +838,19 @@ def flat_words_missing_diagnostic(
 
 
 def missing_words_diagnostics(result: TranscriptionResult) -> list[Diagnostic]:
-    """Return a diagnostic for each view of ``result`` whose ``words`` is missing.
+    """Find missing word lists when at least one segment supplies a list.
 
-    The views are the top level and each ``ChannelResult``. A view's
-    ``words`` is missing when it is ``None`` while at least one of the
-    view's segments carries a ``words`` list. An empty list counts: it says
-    that word timestamps ran and found no words. When a segment carries a
-    ``words`` list, the engine MUST also fill the view's own ``words`` with
-    every ``Word`` it supplied for the view, in segment order (spec TR.4).
-    An application that reads only the view's ``words`` would otherwise
-    miss the segments' words. A view whose ``segments`` is ``None`` or
-    ``[]`` has nothing to report.
-
-    The function is pure: it returns one ``flat_words_missing`` warning
-    diagnostic per such view and modifies nothing. It looks only at whether
-    each ``words`` is ``None`` and compares no values. So it says nothing
-    about whether a ``words`` list the engine set agrees with the segments,
-    or whether two views agree with each other.
-
-    :func:`~standard_asr.runtime.interface.finalize_result` applies the
-    same test, fills the ``words`` it can, and attaches a diagnostic with
-    the same code; for a view it filled, the message says so. A view it
-    could not fill gets this function's diagnostic unchanged.
-    :func:`~standard_asr.compliance.check_transcription_result` reports the
-    ``flat_words_missing`` diagnostics a result carries and the ones this
-    function still finds in its data, each once. It reports each as an
-    error. The streaming reducer fills ``words`` from the segments by the
-    same rule, so a reduced result never produces one.
+    Even an empty segment word list counts. An existing combined or channel list passes this check
+    regardless of its contents. Use :func:`~standard_asr.runtime.interface.finalize_result` to
+    fill the gaps it can reconstruct.
 
     Args:
-        result: The result to check.
+        result: Combined transcript and any individual channel transcripts.
 
     Returns:
-        The diagnostics, in view order: the top-level view first, then the
-        channels in list order. Empty when no view's ``words`` is missing.
+        One ``flat_words_missing`` warning per affected transcript, starting with the combined
+        transcript and continuing in channel list order. This checks the current data, so a list
+        filled earlier no longer produces a warning. The function leaves the result unchanged.
     """
     found: list[Diagnostic] = []
     counts = missing_words_counts(result.words, result.segments)

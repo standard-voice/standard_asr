@@ -1,30 +1,14 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Subtitle renderers for transcription results (SRT / VTT).
+"""Turn a transcript into SubRip (SRT) or WebVTT subtitles.
 
-The core library renders the constant :class:`~standard_asr.contract.results.TranscriptionResult`
-into SRT and VTT, so every compliant engine gets subtitle output for free
-(spec, section "Transcription Result"). This replaces the old
-``response_format`` option: rendering is a post-hoc transformation, not a request
-parameter. Provider-rendered high-fidelity formats remain available only via
-``result.extra["provider_formats"]``. Speaker labels are rendered only on
-explicit opt-in (``include_speakers=True``): SRT prefixes the cue
-text with ``[<label>]: ``, WebVTT wraps the cue body in a ``<v <label>>`` span.
+Each subtitle entry, called a cue, needs text and a time interval. Both functions use the
+top-level segments, skip blank ones and round each endpoint to milliseconds. A measured span from
+1.0001 to 1.0004 seconds would disappear. Choose how to handle that case with ``on_unrenderable``.
 
-Timing policy: a subtitle cue is an interval claim that must survive the
-output's millisecond grid to be seen at all. A segment is UNRENDERABLE when
-it lacks a measured span
-(:attr:`~standard_asr.contract.results.Segment.timestamp_status`
-``"start_only"`` / ``"unavailable"``) or when its measured span quantizes to
-zero milliseconds (players silently drop a ``T --> T`` cue -- the render
-would report success while the text never appears). Neither dropping text
-nor fabricating timing is the renderer's to choose silently: the default
-(``on_unrenderable="error"``) raises
-:class:`~standard_asr.contract.exceptions.SubtitleRenderingError`, and the
-caller picks the loss explicitly (``"omit"`` / ``"collapse"``). The nullable
-``start``/``end`` values and the output grid are the only signals consulted
--- no diagnostics, no markers, no value-sniffing.
+If the engine supplied no segment list, a transcript with visible text becomes one cue. An
+explicitly empty list produces no cues. Neither function estimates times from individual words.
 """
 
 from __future__ import annotations
@@ -444,62 +428,34 @@ def to_srt(
     include_speakers: bool = False,
     on_unrenderable: UnrenderablePolicy = "error",
 ) -> str:
-    """Render a transcription result as SRT.
+    """Return SubRip subtitles as a string.
 
-    Cue text is sanitized so it cannot forge cue structure (line terminators
-    normalized, interior blank-line runs collapsed). Unlike :func:`to_vtt`, SRT
-    has **no character-reference mechanism**, so ``&`` and angle brackets in
-    transcript text are emitted verbatim: an engine-leaked ``<unk>`` token or
-    ``<i>`` is passed through as-is. Most SRT players render angle-bracket text
-    literally, but some interpret a subset of HTML-like tags; if a downstream
-    consumer must neutralize tags, do so on the transcript text before
-    rendering. (WebVTT, which mandates escaping, is handled by :func:`to_vtt`.)
-
-    Speaker rendering: SRT has no speaker syntax, so opting in
-    mutates the cue text itself -- each labeled cue is prefixed with
-    ``[<label>]: ``. The default is ``False`` on text-purity grounds (the
-    renderer is a projection of the transcript; injecting labels uninvited
-    would surprise every consumer that treats the cue text as speech), not for
-    backward compatibility. Cues whose ``speaker`` is ``None`` are rendered
-    unchanged; empty-text segments are skipped even when labeled (a label
-    with no payload is not a cue).
-
-    Unrenderable segments: a segment without a measured span, or whose
-    measured span quantizes to zero milliseconds on the output grid (its
-    ``T --> T`` cue would be silently dropped by players), cannot render as
-    a visible cue. By default that raises
-    :class:`~standard_asr.contract.exceptions.SubtitleRenderingError` -- the
-    render never silently drops, hides, or fabricates -- and the caller opts
-    into a loss explicitly: ``on_unrenderable="omit"`` renders only the
-    renderable cues (the other segments' text is absent from the file),
-    ``"collapse"`` renders one synthetic whole-text cue ``[0, duration]``
-    (or ``[0, 3 s]`` when ``duration`` is unknown or quantizes to zero
-    milliseconds; the fallback exists for the same player behavior).
-    ``result.segments is None`` (segmentation not requested/applicable) uses
-    the same whole-text fallback under every policy; ``segments == []``
-    (requested but empty, for example, silence) ALWAYS yields no cues. The synthetic
-    cue carries no speaker label -- a whole-text cue has no single
-    attributable speaker -- so ``include_speakers`` has no effect on it.
-    Pass a fully renderable result for time-accurate (and
-    speaker-attributed) subtitles.
+    Visible segments appear in order of start time, then channel and speaker. Missing values sort
+    first. Each numbered cue has a time range with a comma before the milliseconds. The renderer
+    trims the ends of the cue text, normalizes line endings and collapses blank lines. It
+    preserves characters such as ``<`` and ``>``. Check how your player handles markup before
+    displaying text from outside your application.
 
     Args:
-        result: The transcription result to render.
-        include_speakers: Render ``Segment.speaker`` labels as ``[<label>]: ``
-            cue-text prefixes. Default ``False`` (pure transcript text).
-        on_unrenderable: Policy for segments that cannot render as visible
-            cues (unmeasured span, or a span that quantizes to zero
-            milliseconds): ``"error"`` (default) raises; ``"omit"`` keeps
-            only renderable cues; ``"collapse"`` renders one whole-text cue.
+        result: Transcript to render. If ``segments`` is ``None``, use one cue for the full text
+            unless it is empty or all whitespace. An empty list gives no cues.
+        include_speakers: Prefix a labeled segment with ``[label]: ``. Line breaks in the label
+            become spaces. A whole-transcript cue has no label.
+        on_unrenderable: Policy for visible text without a positive span after rounding to
+            milliseconds. ``"error"`` raises, ``"omit"`` drops the affected cues and
+            ``"collapse"`` replaces the entire timeline with one cue. That cue starts at zero and
+            ends at the audio duration, or at three seconds if the duration is absent or rounds to
+            zero.
 
     Returns:
-        The SRT document as a string.
+        Numbered cues separated by blank lines, with a final newline. With no cues, the result is
+        an empty string.
 
     Raises:
-        SubtitleRenderingError: Under the default ``"error"`` policy, when any
-            segment cannot render as a visible cue.
-        ValueError: If ``on_unrenderable`` is not one of the three policies
-            (see :func:`_cues`).
+        SubtitleRenderingError: A segment with visible text lacks a usable interval and the policy
+            is ``"error"``.
+        ValueError: The policy is unknown.
+        OverflowError: A time is too large to convert to milliseconds.
     """
     blocks: list[str] = []
     index = 1
@@ -536,49 +492,31 @@ def to_vtt(
     include_speakers: bool = False,
     on_unrenderable: UnrenderablePolicy = "error",
 ) -> str:
-    """Render a transcription result as WebVTT.
+    """Return WebVTT subtitles as a string.
 
-    Cue text is escaped per the W3C WebVTT cue-text grammar (``&`` -> ``&amp;``,
-    ``<`` -> ``&lt;``, ``>`` -> ``&gt;``) so payload text -- including
-    engine-leaked ``<unk>`` / ``<|...|>`` tokens or "AT&T" -- is shown verbatim
-    instead of being silently dropped by the browser's cue-span tokenizer. Cue
-    structure is also protected (line terminators normalized, blank-line runs
-    collapsed, ``-->`` neutralized by the ``>`` escape).
-
-    Speaker rendering: opting in wraps the whole cue body of each
-    labeled cue in WebVTT's native voice span, ``<v <label>>``. The default is
-    ``False`` on text-purity grounds (the renderer is a projection of the
-    transcript), not for backward compatibility. Cues whose ``speaker`` is
-    ``None`` are rendered unchanged; empty-text segments are skipped even when
-    labeled.
-
-    Unrenderable segments: identical policy contract to :func:`to_srt` -- a
-    segment without a measured span, or whose span quantizes to zero
-    milliseconds on the output grid, raises by default
-    (:class:`~standard_asr.contract.exceptions.SubtitleRenderingError`), and
-    the caller opts into ``"omit"`` (renderable cues only) or ``"collapse"``
-    (one synthetic whole-text cue) explicitly. ``segments is None`` uses the
-    whole-text fallback under every policy; ``segments == []`` always yields
-    zero cues; the synthetic cue carries no speaker label.
+    The renderer uses the same order and timing rules as :func:`to_srt`. WebVTT uses a period
+    before the milliseconds. The renderer trims cue text, normalizes line endings and collapses
+    blank lines. It escapes ``&``, ``<`` and ``>`` in both text and labels so a player can display
+    them literally.
 
     Args:
-        result: The transcription result to render.
-        include_speakers: Render ``Segment.speaker`` labels as ``<v <label>>``
-            voice spans wrapping the cue body. Default ``False`` (pure
-            transcript text).
-        on_unrenderable: Policy for segments that cannot render as visible
-            cues (unmeasured span, or a span that quantizes to zero
-            milliseconds): ``"error"`` (default) raises; ``"omit"`` keeps
-            only renderable cues; ``"collapse"`` renders one whole-text cue.
+        result: Transcript to render. Without a segment list, visible text produces one cue. An
+            empty list gives no cues.
+        include_speakers: Introduce each labeled segment with a ``<v label>`` voice tag. Line
+            breaks in the label become spaces. A whole-transcript cue has no label.
+        on_unrenderable: For visible text with missing times or a span that rounds to zero,
+            ``"error"`` raises, ``"omit"`` drops the affected cues and ``"collapse"`` uses one cue
+            for the entire transcript.
 
     Returns:
-        The WebVTT document as a string.
+        A ``WEBVTT`` header and any cues, separated by blank lines. With no cues the result is
+        just the header and a newline.
 
     Raises:
-        SubtitleRenderingError: Under the default ``"error"`` policy, when any
-            segment cannot render as a visible cue.
-        ValueError: If ``on_unrenderable`` is not one of the three policies
-            (see :func:`_cues`).
+        SubtitleRenderingError: A segment with visible text lacks a usable interval and the policy
+            is ``"error"``.
+        ValueError: The policy is unknown.
+        OverflowError: A time is too large to convert to milliseconds.
     """
     blocks: list[str] = ["WEBVTT"]
     for cue in _cues(result, on_unrenderable=on_unrenderable):

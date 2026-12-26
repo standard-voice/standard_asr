@@ -86,7 +86,7 @@ Both renderers skip empty or blank segments. For a segment with text, missing ti
 
 If you can accept a loss, choose it explicitly. With `on_unrenderable="omit"` the file loses the text of the affected segments. With `"collapse"` a single bad segment makes the renderer replace the entire timeline with one cue for the full transcript, without speaker labels.
 
-When `segments=None`, visible text produces one cue from zero to `duration`. If the duration is missing or rounds to zero milliseconds, that cue lasts three seconds. With `segments=[]` there are no cues. See [subtitle rules](../specification/transcription-result.md#tr-6) for whitespace, markup, and timing.
+When `segments=None`, visible text produces one cue from zero to `duration`. If the duration is missing or rounds to zero milliseconds, that cue lasts three seconds. With `segments=[]` there are no cues. See the [Python examples](../reference/subtitles.md) for the output of each policy and [subtitle rules](../specification/transcription-result.md#tr-6) for whitespace, markup, and timing.
 
 ## Investigate differences between text and subtitles {#diagnostics}
 

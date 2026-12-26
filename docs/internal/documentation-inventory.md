@@ -46,7 +46,7 @@
 | `docs/content/reference/engine.md` | 作者匯入 | 常數淹沒基底類別 | 依實作工作導向方法 | 待核 |
 | `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 連結處置與結構化欄位 | 待核 |
 | `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
-| `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 連結輸出指南 | 待核 |
+| `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 從結果導向聲道、時間與說話人，分開檢查、補齊和改寫 | 合併詞列表與原結果分別驗證 |
 | `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 改按字幕、結果與診斷引導。保留舊模組標題錨點 | 核對診斷容額與替換行為，待整頁複讀 |
 | `docs/content/reference/wire.md` | PCM 編解碼 | 只提一種編碼 | 加入 audio.format，實跑三樣本 PCM 往返與單聲道檢查 | 四個程式區塊及 166 項相關測試通過，網站已建置 |
 
@@ -251,3 +251,6 @@
 | `docs/content/reference/protocol.md` | 檢查協議與回傳值 | 找不到檢查單一值的方法 | 分開檢查版本、特性、同步呼叫的結果 | 兩個程式區塊、錯誤案例和舊版本測試 |
 | `src/standard_asr/contract/protocol_version.py` | 版本解析與最低版本 | 套件、協議和功能版本混淆 | 說明何時先檢查特性，如何判斷相容 | AR.1、版本解析與功能測試 |
 | `src/standard_asr/runtime/protocol_boundary.py` | 同步回傳值檢查 | 沒有區分略過類別檢查與必須回傳 None | 示範準備方法的錯誤回傳值，說明清理協程和兩種結果 | 104 項含協議、同步呼叫和參考測試 |
+| `src/standard_asr/contract/results.py` | 結果模型與檢查 | 驗證、引擎義務與交付補齊混雜 | 按來源拆開時間、空值、說話人和 JSON 規則 | 362 項含結果、介面、應用和參考測試及 JSON 反例 |
+| `src/standard_asr/renderers.py` | 字幕輸出 | 聲稱引擎專屬字幕必須使用固定鍵，省略空白邊界 | 重寫 SRT 與 WebVTT 的格式、選項及例外 | 極短時長、無法表示的毫秒與標記 |
+| `docs/content/reference/subtitles.md` | 查詢字幕策略 | 缺乏可比較的實際輸出 | 同一結果比較三種策略，連到 TR.6 | 逐字比對兩種檔案，檢查錯誤物件 |

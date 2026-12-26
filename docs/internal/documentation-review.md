@@ -370,3 +370,10 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 ## 檢查協議與同步呼叫
 
 原本可以從合規報告讀到方法的錯誤，但 `contract.protocol_version` 和 `runtime.protocol_boundary` 沒有參考頁。依 AR.1、IC.11、`tests/test_protocol_version.py` 和 `tests/test_protocol_boundary.py` 補上版本、功能檢查順序，以及同步方法回傳協程時的處理。在 `reference/protocol.md` 執行舊引擎宣告、支援的特性、錯誤回傳值和字串 `"no"`。特別分開 `expected_type=None` 和 `expected_type=type(None)`，後者才能驗證 `prepare()` 是否回傳 `None`。檢查器可能嘗試關閉協程，因此呼叫者應選回報問題或拋例外其中一種做法。未擴大它對任意外掛的安全承諾。
+
+## 交付文字、序列化和字幕
+
+- `contract/results.py:49`（基準）的 `to_json_value` 容易被讀成任意物件的 JSON 驗證器。實際只對 Pydantic 模型呼叫 `model_dump(mode="json")`，其他值原樣傳出。直接交給 `extra` 的數字鍵會失敗。若先把 `{1: "first", "1": "last"}` 放入接受任何鍵的模型，再呼叫這個函式，實測只留下 `{"1": "last"}`。TR.1 要求原始鍵為普通字串。文件補上轉換前的責任，未改公用函式。
+- 另測巢狀的非有限值、位元組、集合和元組，結果欄位拒絕。有單獨 UTF-16 代理碼位的字串能通過建構，實測 `model_dump_json()` 會失敗。這和建構後更改內部容器都是保留伺服器編碼錯誤處理的理由。後續可討論協議怎樣描述 Unicode 的範圍。`Segment.no_speech_prob` 只檢查有限數，不能據名稱宣稱會拒絕小於零的值。
+- `renderers.py:4` 原稱供應商輸出僅能放在 `extra["provider_formats"]`。TR.6 舉這個鍵為例，沒有保留鍵名。另依 `_cues` 和 `_whole_text_cue` 把空陣列、無分段、只有空白的段和無法量化的時間分開。實測 0.0005 秒全文回退到三秒，開始與結束均捨入一秒的短段則由策略決定。極端但有限的 `1e308` 秒乘千會溢位，Python 會拋 `OverflowError`。未另設上限。
+- 參考頁以有段內詞但沒合併列表的結果驗證 TR.4。檢查函式不修改資料，`finalize_result` 傳回有補齊診斷的副本。搭配程式碼測試分別確認段文字保留空白、詞不因繼承說話人而改值、空段不增加字幕例外的 `total`。
