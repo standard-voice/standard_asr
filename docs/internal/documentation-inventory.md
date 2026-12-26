@@ -15,7 +15,7 @@
 | `CHANGELOG.md` | 發行變更 | 歷史記錄容易被當成現行手冊 | 保留版本、日期與事件 | 待核 |
 | `CLAUDE.md` | 工具轉介 | 只有一行轉介 | 保留 @AGENTS.md 單行指引 | 已核對 |
 | `CONTRIBUTING.md` | 提交、依賴與 CI | Node 版本錯誤，CI 清單漏項 | 分開必要步驟與政策 | 待核 |
-| `README.md` | 選擇與試用 | 重複推銷，前提不清 | 安裝、首次呼叫與閱讀路徑 | 待核 |
+| `README.md` | 選擇與試用 | 重複推銷，前提不清 | 安裝、首次呼叫與閱讀路徑 | 21 個舊錨點和 21 個站內連結。兩種發行檔、真實環境與 CI 範例 |
 | `RELEASING.md` | 發行與復原 | 設計和操作前提交錯 | 依流程重排，核對不可逆操作 | 待核 |
 | `STYLE.md` | 英文寫作標準 | 規則與工具範圍交錯 | 精簡查找路徑，保留檢查表 | 待核 |
 | `TERMINOLOGY.md` | 術語及詞彙來源 | 過寬表格 | 分組釋義，保留用字限制 | 待核 |
@@ -31,7 +31,7 @@
 | `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 首個外掛留在原址。另見 batch、configuration、model-files、streaming、events、compliance 與 plugin-entry-points | 3.12 與 3.13 安裝、15 項外掛教材測試及真實串流 |
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 解釋名稱、註冊與封裝差異，指出舊版和漏裝怎麼查，補上交付須知。行為測試見 compliance.md | 重建完整與缺檔的 wheel。交叉測試 pip、CLI、隔離執行和兩種轉錄 |
 | `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 待核 |
-| `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按任務分流 | 待核 |
+| `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 以會議錄音說明可共用的部分與換引擎的條件，直達第一次轉錄、製作及選擇外掛 | 手機和桌面各點四個入口 |
 | `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版與相依衝突 | pip、uv、加裝兩種 extra、PyPI 及 Git 查核。Windows 待原生測試 |
 | `docs/content/mission.md` | 取捨原則 | 目標寫成保證 | 以實例說明各角色責任 | 待核 |
 | `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 只裝一個外掛，權重獨立檢查，另引導至選用模型及串流專頁 | 新環境安裝、實測下載失敗和替代引擎推理，從 Markdown 執行測試 |
@@ -131,7 +131,7 @@
 | `docs/internal/work_doc/sample.py` | 原型程式 | 舊匯入與 options | 標明年代，另給可執行範例 | 待核 |
 | `docs/site/app/(home)/page.tsx` | 首頁 | 範例不完整 | 改用能執行的呼叫 | 待核 |
 | `docs/site/components/streaming-timeline.tsx` | 互動字幕 | 空格、終態及顯示順序 | 以事件重播比對 | 待核 |
-| `docs/content/meta.json` | 全站導覽 | 手冊與規格混讀 | 首頁與教學優先。指南、作者、API 和規格各有自己的 meta.json | 已建置，待操作 |
+| `docs/content/meta.json` | 全站導覽 | 手冊與規格混讀 | 總覽、首次轉錄、安裝和選外掛優先，再按工作和規格分組 | 桌面與手機、六組導覽的建置檢查 |
 
 ## 原 protocol.md 的章節去向（基準行號）
 
@@ -280,3 +280,10 @@
 | `src/standard_asr/contract/__init__.py` | 共用資料型別 | 用途抽象 | 分清應用與外掛匯入 | 語法樹 |
 | `src/standard_asr/runtime/__init__.py` | 執行請求 | 暗示自動隱藏所有機密 | 縮小到驗證時避免回顯輸入值 | 語法樹與機密資料測試 |
 | `docs/site/components/api-target.tsx` | 搜尋、書籤與頁內跳轉 | 使用瀏覽器歷史 API 時缺少目前位置 | 撤回此嘗試，改為直接在文件寫完整成員名稱 | 僅記錄中間版本，交付時無此檔 |
+
+## 第一次使用、選擇與驗證
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/content/choose-a-plugin.md` | 手上有應用程式的使用者 | 只說要裝外掛，沒有說要裝在哪裡 | 區分應用程式、Python 環境和伺服器，評估語言與音訊去向 | 兩個安裝環境的 list、show、status，以及網頁入口 |
+| `tests/test_docs_apps.py` | 應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 16 項測試及型別檢查 |

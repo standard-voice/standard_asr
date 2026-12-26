@@ -480,3 +480,11 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 舊外掛頁和第一輪改寫都沒把「列出模型」與「wheel 裡真的有程式碼」的差別說透。依 `specification/init-config.md` IC.2、`plugins/discovery.py` 的 `load_factory` 及合規檢查，補上失敗案例、使用者需要的安裝資訊，以及該移除的測試入口。試驗只在本機安裝，沒有對外發佈。
 
 在新的 Python 3.13.5 虛擬環境照抄第一頁兩份檔案。刻意把 `py-modules` 改成空陣列，再執行封裝頁的建置與安裝指令。`pip check` 通過，`standard-asr list` 有模型，在原始碼旁執行 `check_plugin.py` 還能得到 `hello`。`show` 和 `python -I check_plugin.py` 卻找不到模組，合規報 `entrypoint_factory_unloadable`。重裝完整的 wheel，六項檢查都通過。另在乾淨環境移除 `my-engine/base` 登錄，保留 `English` 繼承的 `MyEngine`，只提供兩個真實的語音預設。關閉下載後，批次回傳 `go forward ten meters`，串流回傳 `go forward ten years`，結構檢查都通過。這是作者還要用已知音檔檢查辨識品質的直接理由。
+
+## 讓三種讀者都能從首頁找到下一步
+
+原 `README.md:48–178` 和 `docs/content/index.md:20–28` 省略了實際使用前提。第一頁想說明的「一行換引擎」只有在模式、輸入、設定和需求都相容時才成立。改以會議錄音說明哪些程式碼可以共用，提前交代開發版本、使用者安裝選擇、引擎作者的起點。保留原有的 21 個 GitHub 標題位置，首頁引用的 21 條文件網址都在靜態輸出中找到。README 原有的字幕政策、下載和串流程式碼移交既有工作指南維護。移除在所有網路介面啟動伺服器的預設示範，安全要求仍以 `server-safety.md#access` 為準。
+
+新增 `choose-a-plugin.md` 給使用現成應用程式的人。指出選擇本機或遠端服務對錄音去向的影響，以及在錯的環境安裝時，為什麼應用程式看不到外掛。依 `download-policy.md`，關閉工件下載不能阻止把音訊傳往遠端。
+
+將 README 第一段 Python 與入門範例做逐字核對，連同下一段能力查詢和選外掛頁的三個命令納入測試。以 Python 3.12 實際安裝的 faster-whisper 確認列舉、檢視與檔案狀態。關閉下載、缺少檔案時，裸 `status` 回傳 0，加 `--require-ready` 回傳 1，`pull` 及轉錄回傳 2。另以本機外掛替換模型鍵，命令及 Python 都轉出 `go forward ten meters`。本機建置原始碼壓縮檔和 wheel，兩者都通過 `twine check --strict`。沒有發佈。

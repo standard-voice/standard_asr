@@ -176,6 +176,19 @@ def test_first_transcription(recording: None, capsys: pytest.CaptureFixture[str]
     assert any(line.startswith("audio_conversion ") for line in lines)
 
 
+def test_readme_examples_follow_the_first_transcription(
+    recording: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    readme = (_PAGES.parents[1] / "README.md").read_text(encoding="utf-8")
+    first, capabilities = re.findall(r"```python\n(.*?)```", readme, re.DOTALL)
+    assert [first] == _examples("quickstart.md")
+    namespace: dict[str, Any] = {}
+    exec(compile(first, "README.md", "exec", dont_inherit=True), namespace)
+    assert capsys.readouterr().out.startswith("Decoded 16000 samples\n")
+    exec(compile(capabilities, "README.md", "exec", dont_inherit=True), namespace)
+    assert capsys.readouterr().out.splitlines() == ["['faster-whisper/tiny']", "True", "True"]
+
+
 def test_interface_examples_require_live_input_before_using_a_format(recording: None) -> None:
     """A batch engine can recommend a format but cannot accept microphone audio."""
     path = "reference/interface.md"
@@ -426,15 +439,16 @@ def test_session_controls_receive_the_same_events(recording: None) -> None:
         assert manual == whole and events == other
 
 
-def test_cli_commands_return_a_result_with_segment_times(
-    recording: None, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("path", ["tools/command-line.md", "choose-a-plugin.md"])
+def test_cli_examples_run_with_an_installed_preset(
+    path: str, recording: None, capsys: pytest.CaptureFixture[str]
 ) -> None:
     import json
     import shlex
 
     from standard_asr.toolchain import cli
 
-    page = (_PAGES / "tools/command-line.md").read_text(encoding="utf-8")
+    page = (_PAGES / path).read_text(encoding="utf-8")
     for block in re.findall(r"```bash\n(.*?)```", page, re.DOTALL):
         for line in block.replace("\\\n", " ").splitlines():
             command, *args = shlex.split(line)

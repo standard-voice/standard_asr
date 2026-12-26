@@ -5,7 +5,7 @@ description: Choose a compatible core and plugin, add audio or server support, a
 
 # Install Standard ASR {#installation}
 
-For your [first transcription](./quickstart.md), install the plugin in that guide. It installs the core and the command line for you. Use this page to choose a version, add optional packages, or fix a setup where a plugin is missing.
+For your [first transcription](./quickstart.md), install the plugin in that guide. It installs the core and the command line for you. If you use an existing app, first check [where the app runs the engine](./choose-a-plugin.md#install-it-where-the-engine-runs).
 
 ## Choose a version {#core-package}
 
