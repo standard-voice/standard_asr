@@ -1,18 +1,16 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""FastAPI server utilities for Standard ASR.
+"""Serve installed engines over HTTP and WebSocket with FastAPI.
 
-**Security note (operators MUST read).** These endpoints intentionally ship
-**without authentication**: they are designed for localhost / trusted-LAN
-use and for fronting by a reverse proxy. The capability, metadata, and schema
-endpoints are deliberately readable without auth (declared metadata is
-discoverable without instantiation or authentication). Before
-exposing this server beyond localhost, operators **MUST** front it with
-authentication and rate limiting -- there is no per-endpoint auth, no quota, and
-transcription is CPU/GPU-expensive. A configurable request-body cap
-(:data:`DEFAULT_MAX_BODY_BYTES`) guards against memory-exhaustion DoS, but it is
-not a substitute for a rate limiter.
+Install the ``server`` extra on the host that runs the engines. Use :func:`run` to start a local
+server or :func:`create_app` to supply a registry and integrate the application with an existing
+deployment.
+
+Anyone who can reach these endpoints can read model declarations and start work on the operator's
+account. The server provides no authentication, rate limits or quotas. Before exposing it beyond
+localhost, put both HTTP and WebSocket routes behind a reverse proxy that authenticates clients
+and limits request rates. Keep the application port private.
 """
 
 from __future__ import annotations
@@ -312,15 +310,22 @@ class _BodySizeLimitMiddleware:
 
 
 class TranscribeJsonRequest(BaseModel):
-    """JSON payload for transcription requests.
+    """The JSON body of a request to ``POST /v1/transcribe:json``.
+
+    This model checks the shape of the body. The endpoint validates the options before looking up
+    the model. The engine processes the audio later. Constructing this object cannot establish
+    that the recording is decodable or the model is installed.
 
     Attributes:
-        model: Model key in ``engine/model`` format.
-        audio: Base64 data URI or raw base64 audio payload.
-        options: Optional transcription options as JSON object.
+        model: An installed model key, such as ``"example/english"``.
+        audio: The encoded recording as standard Base64 without line breaks, optionally prefixed
+            with a data URI header such as ``data:audio/wav;base64,``.
+        options: Portable request fields, as a JSON object. The endpoint rejects unknown options,
+            including ``provider_params`` even with a null value.
 
     Raises:
-        ValueError: If validation fails.
+        ValidationError: A required field is missing, a field has an invalid type or the request
+            has an unknown top-level field.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -333,22 +338,16 @@ class TranscribeJsonRequest(BaseModel):
 
 
 class StreamConfigRequest(BaseModel):
-    """The WebSocket config/handshake frame -- a CLOSED request model.
-
-    ``extra="forbid"`` is the load-bearing part: the old ad-hoc parse
-    (``config["audio_format"]`` + ``config.get("options")``) silently ignored
-    unknown top-level keys, so a client typo (``"optinos"``) started the
-    session with defaults while the client believed its options were applied
-    -- a silent wrong result, the exact failure mode every other request
-    model on the wire surface already forbids.
+    """The first WebSocket message describing an incremental audio stream.
 
     Attributes:
-        audio_format: The negotiated raw-audio wire format for the session.
-        options: Optional transcription options as a JSON object (validated
-            against the portable ``WireRuntimeParams`` set by the caller).
+        audio_format: The format of all subsequent binary audio messages.
+        options: Portable options. The server separately validates these with
+            ``WireRuntimeParams`` before starting a session.
 
     Raises:
-        ValueError: If validation fails (unknown keys included).
+        ValidationError: The required format is missing or invalid, the options have the wrong
+            shape or a top-level field is unknown.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -362,14 +361,17 @@ class StreamConfigRequest(BaseModel):
 
 
 class TranscribeResponse(BaseModel):
-    """Standard transcription response.
+    """The response body for a successful multipart or JSON transcription.
 
     Attributes:
-        model: Model key that handled the request.
-        result: Standard ASR transcription result.
+        model: The key as the client submitted it. It can differ from the canonical name in the
+            registry.
+        result: The finalized transcript. Check its diagnostics for changes to the request and any
+            missing details.
 
     Raises:
-        ValueError: If validation fails.
+        ValidationError: A required value is missing, invalid or accompanied by an unknown
+            top-level field.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -385,36 +387,34 @@ def create_app(
     max_ws_frame_bytes: int = DEFAULT_MAX_WS_FRAME_BYTES,
     max_ws_session_bytes: int = DEFAULT_MAX_WS_SESSION_BYTES,
 ):
-    """Create a FastAPI application for Standard ASR.
+    """Build the HTTP and WebSocket application without starting a listener.
+
+    Install ``standard-asr[server]`` first. Protect all routes with authentication and rate limits
+    before exposing the server beyond localhost. Supply positive integers for the byte limits.
+    They apply to the incoming messages. Decoded audio and model work can require much more
+    memory.
 
     Args:
-        registry: Pre-discovered registry to expose. When ``None`` (the
-            default), plugins are auto-discovered via ``discover_models()``. An
-            explicitly passed registry is used as-is **even when empty** (an
-            empty ``ModelRegistry({})`` exposes zero models; it does *not* fall
-            back to discovery).
-        max_body_bytes: Maximum accepted request-body size in bytes. Requests
-            exceeding this are rejected with ``413`` *before* the body is
-            decoded, bounding peak memory (see :data:`DEFAULT_MAX_BODY_BYTES`).
-        max_ws_frame_bytes: Maximum size of a single WebSocket frame in bytes
-            (audio frames *and* the config/handshake frame). The HTTP body-size
-            guard does not cover the WS scope, so the stream bridge enforces this
-            per-frame cap directly; an over-cap frame closes the socket with a
-            policy error (see :data:`DEFAULT_MAX_WS_FRAME_BYTES`). The transport
-            also imposes its own ``ws_max_size`` (uvicorn's default is 16 MiB),
-            so the effective bound is ``min(max_ws_frame_bytes, transport
-            ws_max_size)``; :func:`run` passes ``ws_max_size=max_ws_frame_bytes``
-            so the two match.
-        max_ws_session_bytes: Cumulative cap on total audio bytes ingested over
-            one WebSocket session; exceeding it closes the socket with a policy
-            error (see :data:`DEFAULT_MAX_WS_SESSION_BYTES`).
+        registry: Models to expose. Omit to discover installed presets when building the
+            application. An explicitly empty registry exposes no models.
+        max_body_bytes: Bytes per HTTP request, including JSON or form overhead. An excessive
+            declared length gives HTTP 413 before the body is read. The server also counts
+            received bytes as the parser reads them. It withholds the chunk that crosses the
+            limit. Earlier chunks may already have reached a multipart parser.
+        max_ws_frame_bytes: Bytes in one WebSocket configuration message encoded as UTF-8 or one
+            binary audio message. A transport with a smaller limit can close the connection first.
+        max_ws_session_bytes: Total binary audio bytes per connection. Exceeding either WebSocket
+            limit at the application produces ``payload_too_large`` and closes the connection.
 
     Returns:
-        FastAPI application instance.
+        app (FastAPI): An application bound to the selected registry. Rebuild it with a fresh
+            registry after installing plugins.
 
     Raises:
-        ImportError: If FastAPI dependencies are missing.
-        ValueError: If any byte cap is not positive.
+        ValueError: Any byte limit is zero or negative.
+        ImportError: FastAPI or one of its required imports is missing.
+        RuntimeError: FastAPI cannot register the file upload route, for example if the multipart
+            parser is missing.
     """
     if max_body_bytes <= 0:
         raise ValueError("max_body_bytes must be a positive integer.")
@@ -477,31 +477,19 @@ def create_app(
 
     @app.get("/v1/health")
     def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
-        """Return basic service health.
+        """Check that the server can answer a request.
 
-        Args:
-            None.
-
-        Returns:
-            Health status payload.
-
-        Raises:
-            None.
+        A response of ``{"status": "ok"}`` tells you the service is running. It does not load a
+        plugin, verify model files or contact a recognition provider.
         """
         return {"status": "ok"}
 
     @app.get("/v1/models")
     def list_models() -> list[ModelInfo]:  # pyright: ignore[reportUnusedFunction]
-        """List discovered models.
+        """List the model keys in the server's registry.
 
-        Args:
-            None.
-
-        Returns:
-            List of model info objects.
-
-        Raises:
-            None.
+        Use the ``key`` field in later requests. An entry can appear here even if its plugin fails
+        to import or still needs configuration.
         """
         infos: list[ModelInfo] = []
         for name in model_registry.names():
@@ -511,28 +499,14 @@ def create_app(
 
     @app.get("/v1/metadata/{model:path}")
     def declared_metadata(model: str) -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
-        """Return an engine's declared metadata as the metadata JSON document.
+        """Read the model's declared metadata and inference artifact requirements.
 
-        The endpoint resolves one engine class without instantiating it. It
-        checks the engine's protocol version before reading
-        ``declared_metadata``, so an engine on a protocol line this core does
-        not support is never read as if it had declared no artifacts. A
-        protocol incompatibility is an installed plugin or deployment fault,
-        not a request fault, and therefore uses the
-        metadata boundary's scrubbed 500 response.
+        Use a key from ``GET /v1/models``, including the slash. The server checks the class's
+        protocol version without constructing an instance. The declaration cannot tell you which
+        files are present on the server.
 
-        Args:
-            model: Model key in ``engine/model`` format.
-
-        Returns:
-            The metadata JSON document that
-            ``DeclaredEngineMetadata.to_protocol_dict()`` returns.
-
-        Raises:
-            HTTPException: 404 if the model key is unknown; scrubbed 500 if
-                the plugin fails to load, its declared protocol line is
-                unsupported, its declaration is invalid, or its metadata JSON
-                document cannot be encoded.
+        An unknown key gives 404. A failed import, an incompatible protocol version or an invalid
+        declaration can give 500.
         """
 
         def _project(engine_class: Any) -> dict[str, Any]:
@@ -551,20 +525,15 @@ def create_app(
         file: bytes = File(...),
         options: str | None = Form(None),
     ) -> Response:
-        """Transcribe audio from a multipart file upload.
+        """Transcribe one recording sent as a multipart form.
 
-        Args:
-            model: Model key in ``engine/model`` format.
-            file: Uploaded audio payload.
-            options: Optional JSON options string.
+        Send the model key in ``model`` and the encoded recording in ``file``. Put portable
+        options in ``options`` as text containing a JSON object. For example, send
+        ``{"language":"en"}`` for a model that allows the override. Check the field names. The
+        server ignores extra form fields.
 
-        Returns:
-            The transcription response, pre-encoded by
-            :func:`_run_transcription` (the single wire projection;
-            ``response_model`` stays for the OpenAPI schema).
-
-        Raises:
-            HTTPException: If decoding or transcription fails.
+        The response contains the submitted key and the result, including any diagnostics.
+        Malformed options JSON gives 400. An invalid option gives 422. An unknown model gives 404.
         """
         # The request-body cap is enforced at the ASGI boundary by
         # _BodySizeLimitMiddleware (Content-Length *and* actual bytes), so the
@@ -602,18 +571,14 @@ def create_app(
     async def transcribe_json(  # pyright: ignore[reportUnusedFunction]
         payload: TranscribeJsonRequest,
     ) -> Response:
-        """Transcribe audio from a JSON payload.
+        """Transcribe a recording sent as Base64 in a JSON body.
 
-        Args:
-            payload: JSON request payload.
+        Supply the installed key in ``model`` and the encoded audio in ``audio``. The optional
+        ``options`` field takes a JSON object. Only portable transcription options are accepted.
+        Use the server environment for credentials.
 
-        Returns:
-            The transcription response, pre-encoded by
-            :func:`_run_transcription` (the single wire projection;
-            ``response_model`` stays for the OpenAPI schema).
-
-        Raises:
-            HTTPException: If decoding or transcription fails.
+        The response contains the submitted key and the result, including any diagnostics. Unknown
+        fields and invalid options give 422 before model lookup. An unknown model gives 404.
         """
         # The request-body cap is enforced at the ASGI boundary by
         # _BodySizeLimitMiddleware (Content-Length *and* actual bytes), so the
@@ -642,25 +607,14 @@ def create_app(
 
     @app.get("/v1/capabilities/{model:path}")
     def capabilities(model: str) -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
-        """Return an engine's declared capabilities as the capability JSON document.
+        """Read the features and limits the plugin declares for a model.
 
-        Read from the engine **class** without instantiating it (declared
-        metadata is readable without instantiation or authentication).
+        Use the ``batch`` section for uploads and ``streaming`` for WebSocket sessions. A
+        configured engine can support fewer features. The server reads the declaration without
+        creating an instance.
 
-        Args:
-            model: Model key in ``engine/model`` format.
-
-        Returns:
-            The capability JSON document that ``Capabilities.to_protocol_dict()``
-            returns for the declared capability tree.
-
-        Raises:
-            HTTPException: 404 if the model key is unknown or the engine
-                declares no capabilities; scrubbed 500 if the registered
-                model's plugin fails to load, its declared protocol line is
-                unsupported, its capability descriptor
-                raises, or its capability JSON document cannot be encoded (see
-                :func:`_metadata_or_http_error`).
+        An unknown key or a missing declaration gives 404. Failure to load the plugin or read the
+        declaration can give 500.
         """
 
         def _project(engine_class: Any) -> dict[str, Any]:
@@ -673,25 +627,12 @@ def create_app(
 
     @app.get("/v1/params-schema/{model:path}")
     def params_schema(model: str) -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
-        """Return the JSON Schema for an engine's ``provider_params``.
+        """Get the JSON Schema for the model's engine-specific request parameters.
 
-        Read from the engine **class** without instantiating it.
-        Note that ``provider_params`` cannot yet be *sent* over the wire
-        (the JSON/multipart transcribe endpoints accept only the portable
-        standard set); this schema is published for discovery and UI generation.
+        An empty object means the engine declares no parameter type. Use the schema when preparing
+        typed requests for the Python API. HTTP and WebSocket requests reject ``provider_params``.
 
-        Args:
-            model: Model key in ``engine/model`` format.
-
-        Returns:
-            The provider-params JSON Schema, or ``{}`` if the engine has none.
-
-        Raises:
-            HTTPException: 404 if the model key is unknown; scrubbed 500
-                if the registered model's plugin fails to load, its
-                declared protocol line is unsupported, its
-                descriptor raises, or its schema is unencodable (see
-                :func:`_metadata_or_http_error`).
+        An unknown key gives 404. Failure to load the plugin or generate a schema can give 500.
         """
 
         def _project(engine_class: Any) -> dict[str, Any]:
@@ -704,29 +645,14 @@ def create_app(
 
     @app.get("/v1/config-schema/{model:path}")
     def config_schema(model: str) -> dict[str, Any]:  # pyright: ignore[reportUnusedFunction]
-        """Return the JSON Schema for an engine's init config (``config_type``).
+        """Get the JSON Schema for the model's initialization settings.
 
-        Read from the engine **class** without instantiating it. This is the
-        wire-side discovery path for settings UIs: a
-        non-Python client can render the engine's configuration form (secret
-        fields carry ``format: password`` / ``writeOnly`` markers) before the
-        engine is ever constructed. The schema describes field *shapes* only --
-        it never contains configured values, so it is safe to expose without
-        authentication alongside the capabilities endpoint.
+        The schema can include declared defaults. It contains no live instance settings. Treat
+        password fields as secrets. Configure the engine on the server. This API has no route for
+        submitting these settings.
 
-        Args:
-            model: Model key in ``engine/model`` format.
-
-        Returns:
-            The init-config JSON Schema, or ``{}`` if the engine does not
-            declare a class-level ``config_type``.
-
-        Raises:
-            HTTPException: 404 if the model key is unknown; scrubbed 500
-                if the registered model's plugin fails to load, its
-                declared protocol line is unsupported, its
-                descriptor raises, or its schema is unencodable (see
-                :func:`_metadata_or_http_error`).
+        An engine without a configuration type returns an empty object. An unknown key gives 404.
+        Failure to load the plugin or generate a schema can give 500.
         """
 
         def _project(engine_class: Any) -> dict[str, Any]:
@@ -741,22 +667,16 @@ def create_app(
     async def stream(  # pyright: ignore[reportUnusedFunction]
         websocket: WebSocket, model: str
     ) -> None:
-        """Bridge a WebSocket to an engine streaming session.
+        """Accept a WebSocket session for one model.
 
-        Protocol: the client first sends a JSON text frame
-        ``{"audio_format": {"encoding", "sample_rate", "channels"}, "options": {...}}``,
-        then binary audio frames, then any text frame to signal end-of-audio (or
-        simply disconnects). The server streams each
-        :class:`~standard_asr.runtime.streaming.TranscriptionEvent` back as a JSON text
-        frame. An error before the bridge is reported as one
-        ``{"type": "error", "code", "message"}`` frame, then the socket closes.
-        That frame is not always the FIRST one: the route forwards the initial
-        diagnostics frame before the bridge enters the session, so a failure in
-        the engine's ``_open`` hook lands behind it (server-api.md 4.2).
+        Read configuration as JSON text, then raw audio as binary messages. Any subsequent text
+        ends input. Send events and diagnostics while the client sends audio. A failure while
+        opening the session can follow the first diagnostics message. The client should continue
+        reading until the socket closes.
 
         Args:
-            websocket: The client WebSocket connection.
-            model: Model key in ``engine/model`` format.
+            websocket: The connection accepted by this route.
+            model: The requested model key.
         """
         await websocket.accept()
         try:
@@ -1927,40 +1847,32 @@ def run(
     max_ws_frame_bytes: int = DEFAULT_MAX_WS_FRAME_BYTES,
     max_ws_session_bytes: int = DEFAULT_MAX_WS_SESSION_BYTES,
 ) -> None:
-    """Run the FastAPI server using Uvicorn.
+    """Run a local server in the calling process until Uvicorn stops.
 
-    Auto-reload is intentionally **not** offered here. Uvicorn's reload (and
-    multi-worker) modes require the app to be passed as an import string, but this
-    function builds and passes a configured ``FastAPI`` instance (so the byte
-    caps are honored); uvicorn rejects ``reload`` for a non-import-string app by
-    exiting the process. Rather than ship a parameter that can only fail, the
-    server library does not own dev-reload: run uvicorn directly against an import
-    string for that workflow.
+    The server discovers plugins at startup. It accepts requests without authentication. Keep it
+    on localhost unless a reverse proxy restricts access and request rates for both HTTP and
+    WebSocket routes.
 
-    The WebSocket per-frame cap is wired to uvicorn's transport ``ws_max_size``
-    so the app-level bound (``max_ws_frame_bytes``) and the transport bound are
-    the **same** honest value -- uvicorn's default ``ws_max_size`` is 16 MiB, so
-    without this a smaller app cap would not actually bound a frame at the
-    transport (and a larger one would be silently clamped by the transport). The
-    config/handshake frame is additionally bounded by the app cap in
-    :func:`_receive_config_frame`, so the effective per-frame bound is
-    ``min(app cap, transport ws_max_size)`` regardless of deployment.
+    This function passes a configured application to Uvicorn. To use automatic reload or multiple
+    workers, run Uvicorn directly with an importable application or factory.
 
     Args:
-        host: Bind host.
-        port: Bind port.
-        log_level: Uvicorn log level.
-        max_body_bytes: HTTP request-body cap (see :func:`create_app`).
-        max_ws_frame_bytes: WebSocket per-frame cap; also passed to uvicorn as
-            ``ws_max_size`` (see :func:`create_app`).
-        max_ws_session_bytes: WebSocket per-session cap (see :func:`create_app`).
-
-    Returns:
-        None.
+        host: Network address to listen on.
+        port: TCP port to listen on.
+        log_level: Uvicorn log level, such as ``"info"``.
+        max_body_bytes: Maximum HTTP body size in bytes, including encoding overhead.
+        max_ws_frame_bytes: Limit in bytes for each configuration or binary audio message. Also
+            passed to Uvicorn as ``ws_max_size``.
+        max_ws_session_bytes: Limit on the total audio bytes in a WebSocket session. See
+            :func:`create_app` for how the server counts bytes.
 
     Raises:
-        ImportError: If Uvicorn is not installed.
-        ValueError: If any byte cap is not positive (via :func:`create_app`).
+        ImportError: Uvicorn or the FastAPI dependencies could not be imported.
+        ValueError: Any byte limit is zero or negative.
+        RuntimeError: The upload route cannot be registered or the caller is already running an
+            event loop.
+        SystemExit: Uvicorn can stop the process on startup failure, for example if the port
+            is already in use.
     """
     try:
         import uvicorn

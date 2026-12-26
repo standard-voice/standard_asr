@@ -168,7 +168,7 @@
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/websocket.md` | 串流協議 §4（原伺服器第 146–235 行） | 握手、事件、錯誤和關閉混讀 | 按連線階段重寫，保留 §4.1–4.4 | 16 次連線，ASGI 與 Uvicorn 上限測試，JSON 範例及 178 項測試通過 |
-| `docs/content/specification/server-safety.md` | 原伺服器 §1、§3.7 的存取、上限與日誌 | 混淆客戶端與維運輸出 | 保存原義務，列出已驗證的實作差異 | 兩層上限與脫敏測試，建站通過 |
+| `docs/content/specification/server-safety.md` | 原伺服器 §1、§3.7 的存取、上限與日誌 | 混淆客戶端與維運輸出 | 保存原義務，列出已驗證的實作差異 | 八組 8 MiB 邊界實測、HTTP 與 WebSocket、日誌與例外規則 |
 
 ## 應用開發指南新增頁面
 
@@ -267,3 +267,6 @@
 | `docs/content/reference/sync.md` | 阻塞式串流 | 關閉和超時語義埋在事件列表內 | 移入 SyncSession，解釋執行緒和讀取者限制，示範空錄音 | 439 項相關測試及手機書籤 |
 | `src/standard_asr/compliance.py` | 合規檢查 | 混淆報告、跳過和可拋出的例外 | 改寫 19 個公開說明與方法，列明影響結果的條件 | 語法樹、實例、例外與交叉引用 |
 | `docs/content/reference/engine-checks.md` | 已設定好的引擎 | 原頁裡測錄製和會呼叫服務的檢查混雜 | 將實例和同步會話測試與其輔助型別移入此頁 | 以 wheel 中的串流引擎和批量引擎執行 |
+| `src/standard_asr/toolchain/server.py` | Python 伺服器及 FastAPI 說明 | 對 413、健康狀態和錯誤過度承諾 | 改寫模組、模型、公開函式和路由說明 | 15 個 docstring，OpenAPI 3.1 結構比對及真實服務 |
+| `docs/content/reference/server.md` | 自行部署和驗證請求 | 只有 CLI 和協議入口 | 新增嚴格發現的應用工廠與可攜選項範例 | 以 Uvicorn 啟動、上限兩側的實測和 CI |
+| `tests/test_docs_server.py` | 伺服器文件驗證 | JSON、路由、選項和限制容易過期 | 核對 HTTP、WebSocket 和應用工廠 | 五項測試 |

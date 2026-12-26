@@ -113,6 +113,8 @@ Print the path to the Standard ASR cache. Add `--ensure` to create it if necessa
 
 Start the FastAPI [reference server](./server-api.md). Install the `server` extra first. The defaults are `--host 127.0.0.1`, `--port 8000`, and `--log-level info` for Uvicorn.
 
+If the port is in use, choose another with `--port` and update the client URL. On startup failure Uvicorn can exit the process with its own status. A script that launches the server should treat any nonzero exit as failure.
+
 The server uses lenient discovery and accepts no discovery flags. It has no built-in authentication. Before exposing it beyond localhost, put it behind a reverse proxy that [authenticates clients and limits request rates](./server-safety.md#access).
 
 ### `standard-asr doctor` {#standard-asr-doctor}
@@ -167,6 +169,8 @@ One model's failure must leave the others their checks. A factory failure can ap
 ## 2. Output and exit codes {#2-output-conventions}
 
 Text is the default. The CLI writes results to stdout and command errors to stderr. A compliance report is a result and includes its own failure details. Status markers are plain ASCII, such as `[OK]`, `[FAIL]`, `[WARN]`, and `[INFO]`.
+
+Log records belong on stderr. The Python `serve` command has a known exception to this rule. With the default log level Uvicorn can write access logs to stdout. For example, a successful `GET /v1/health` can produce an access log line. Avoid parsing the server process's stdout as response data.
 
 The CLI sets stdout and stderr to UTF-8 when the streams allow reconfiguration. A host that replaces or locks a stream must supply a suitable encoding. The CLI does not silently replace transcript characters.
 

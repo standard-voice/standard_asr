@@ -61,6 +61,7 @@ MODULE_PAGES = [
     "standard_asr.runtime.protocol_boundary",
     "standard_asr.runtime.redaction",
     "standard_asr.runtime.streaming",
+    "standard_asr.toolchain.server",
     "standard_asr.engine",
     "standard_asr",
 ]

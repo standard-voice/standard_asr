@@ -23,6 +23,8 @@ STANDARD_ASR_FASTER_WHISPER__DEVICE=cpu standard-asr serve
 
 Leave the process running. It listens on `127.0.0.1:8000`. Requests cannot set the device or provide engine credentials. Supply settings in the server's environment before starting it. A new request can construct another engine and load the model again.
 
+If the port is busy, add `--port 8001` and use that port in the client examples below. To change the [upload limit](../reference/server.md#limit-uploads-in-a-deployment), use the Python server API.
+
 Anyone who can reach this service can run the installed engines. Before allowing access beyond localhost, [set up authentication and rate limits](../specification/server-safety.md#access). A local server can still call a remote recognition service if you select a remote engine.
 
 ## Check which models are available {#models}

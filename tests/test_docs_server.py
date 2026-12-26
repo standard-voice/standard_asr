@@ -91,3 +91,35 @@ def test_portable_options_and_server_limits() -> None:
         "max_ws_frame_bytes": server.DEFAULT_MAX_WS_FRAME_BYTES,
         "max_ws_session_bytes": server.DEFAULT_MAX_WS_SESSION_BYTES,
     }
+
+
+def test_reference_server_factory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The example serves the selected registry and limits the whole HTTP request."""
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    import standard_asr
+
+    def discover_models(*, strict: bool) -> ModelRegistry:
+        assert strict
+        return ModelRegistry({})
+
+    monkeypatch.setattr(standard_asr, "discover_models", discover_models)
+    page = _SPEC.parent / "reference" / "server.md"
+    source = page.read_text("utf-8")
+    code = re.findall(r"```python\n(.*?)```", source, re.DOTALL)[0]
+    namespace: dict[str, Any] = {}
+    exec(compile(code, str(page), "exec", dont_inherit=True), namespace)
+    app = namespace["make_app"]()
+    limit = re.search(r"(\d+) MiB", source)
+    assert limit
+    body_bytes = int(limit[1]) * 1024 * 1024
+    with TestClient(app) as client:
+        assert client.get("/v1/models").json() == []
+        for length, expected in ((body_bytes, 404), (body_bytes + 1, 413)):
+            response = client.post(
+                "/v1/transcribe:json",
+                headers={"Content-Length": str(length)},
+                json={"model": "example/english", "audio": "AA=="},
+            )
+            assert response.status_code == expected

@@ -17,7 +17,7 @@ Review which plugins you install. They run in the server process and can read it
 
 ## 1.2 Byte limits {#byte-limits}
 
-Pass positive integers in bytes to `standard_asr.toolchain.server.create_app` or `run`. A request of exactly 16 MiB fits the default HTTP limit.
+Pass positive integers in bytes to [`standard_asr.toolchain.server.create_app`](../reference/server.md#create_app) or [`run`](../reference/server.md#run). A request of exactly 16 MiB fits the default HTTP limit.
 
 | Argument | Default | What counts |
 | --- | --- | --- |
