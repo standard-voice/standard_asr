@@ -35,31 +35,7 @@ require_engine_protocol(engine)  # raises ProtocolCompatibilityError on a mismat
 
 ### Inspect and acquire inference artifacts
 
-Engines report the persistent artifacts needed by a configured inference path:
-
-```python
-from standard_asr import ArtifactAcquisitionError
-
-report = engine.artifact_status()
-for requirement in report.requirements:
-    for action in requirement.required_actions:
-        print(action.message, action.url or "")
-
-if any(
-    requirement.state != "ready" and requirement.can_acquire_now
-    for requirement in report.requirements
-):
-    try:
-        report = engine.acquire_artifacts()
-    except ArtifactAcquisitionError as exc:
-        # Blocked, not broken: a license to accept, a sign-in, downloads turned off.
-        if exc.report is not None:
-            report = exc.report
-```
-
-Status inspection is side-effect-free. Explicit acquisition never fabricates a transcription request. A manual prerequisite, such as accepting terms or providing files, appears as a structured `ArtifactAction`; an engine that can only acquire during first inference reports that limitation explicitly. `acquire_artifacts()` can still raise after completing runnable work when a different required artifact remains blocked. The error carries the final report and any newly discovered `required_actions`, which is why the sample reads them from the exception instead of parsing its message.
-
-These facts do not classify an engine as local or remote. See [Inference artifacts](../reference/artifacts.md) for states, refresh behavior, progress, and errors.
+Use the configured engine to [check and download model files](./model-files.md). A model can appear in the registry before you have the weights or permission to download them.
 
 ## 3. Pass audio — whatever you have
 

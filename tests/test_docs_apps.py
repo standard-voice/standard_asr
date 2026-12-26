@@ -91,3 +91,75 @@ def test_first_transcription(recording: None, capsys: pytest.CaptureFixture[str]
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "Decoded 16000 samples"
     assert any(line.startswith("audio_conversion ") for line in lines)
+
+
+def _run_guide(name: str) -> dict[str, Any]:
+    path = f"app-developers/{name}.md"
+    programs = _examples(path)
+    assert programs
+    namespace: dict[str, Any] = {}
+    for program in programs:
+        exec(compile(program, path, "exec", dont_inherit=True), namespace)
+    return namespace
+
+
+def test_download_example_reports_partial_success(
+    recording: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from standard_asr import (
+        ArtifactAcquisitionError,
+        ArtifactAction,
+        ArtifactReport,
+        ArtifactRequirement,
+    )
+
+    example = _run_guide("model-files")
+    assert example["download"]().readiness == "not_applicable"
+
+    # A download can uncover a license requirement after fetching the weights.
+    # The same action can appear on the error and on the failed requirement.
+    terms = ArtifactAction(kind="accept_terms", message="Review the terms")
+    report = ArtifactReport.from_requirements(
+        mode="batch",
+        applicable=True,
+        requirements=(
+            ArtifactRequirement(
+                artifact_id="weights",
+                label="Weights",
+                state="ready",
+                required_for_inference=True,
+                can_acquire_now=False,
+                may_acquire_during_inference=False,
+                source_is_mutable=False,
+            ),
+            ArtifactRequirement(
+                artifact_id="dictionary",
+                label="Dictionary",
+                state="missing",
+                required_for_inference=True,
+                can_acquire_now=False,
+                may_acquire_during_inference=False,
+                source_is_mutable=False,
+                acquisition_blocker="action_required",
+                required_actions=(terms,),
+            ),
+        ),
+    )
+    failure = ArtifactAcquisitionError(
+        "Cannot download dictionary",
+        reason="action_required",
+        report=report,
+        required_actions=(terms,),
+    )
+
+    class Blocked:
+        def acquire_artifacts(self, context: object, *, progress: object) -> None:
+            raise failure
+
+    example["engine"] = Blocked()
+    with pytest.raises(ArtifactAcquisitionError) as raised:
+        example["download"]()
+    assert raised.value is failure
+    output = capsys.readouterr().out
+    assert "Weights ready" in output and "Dictionary missing" in output
+    assert output.count(terms.message) == 1

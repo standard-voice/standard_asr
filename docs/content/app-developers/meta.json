@@ -3,6 +3,7 @@
   "defaultOpen": true,
   "pages": [
     "discover-and-use",
+    "model-files",
     "streaming",
     "errors",
     "..."

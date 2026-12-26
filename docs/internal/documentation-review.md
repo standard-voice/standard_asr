@@ -192,3 +192,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 - 在乾淨的 Python 3.12 虛擬環境，只裝上述外掛，得到七個模型。核心未安裝 `soundfile`、SciPy 或 FastAPI。另測加入兩個 extra，`pip check`、`compliance entrypoints`、`doctor` 成功。另一個全新的 uv 專案透過 `uv add` 也找到七個模型。獨立安裝 PyPI 的 `0.1.1`，確認 `--help` 沒有 `status` 和 `pull`。Debian 的系統 Python 3.13 缺少 `ensurepip`，安裝頁增列處置。沒有改動系統環境。
 - 直接擷取教學指令和 Python。無權重且禁下載時，CLI 退出 2，Python 拋出 `ArtifactUnavailableError`。換成先前的本機語音外掛，在新建的 Python 3.13 環境僅用核心和外掛，兩者皆辨識出「go forward ten meters」，並收到 `audio_conversion`。只替換模型鍵，保留 `device="cpu"`。不把這次結果算為 Whisper 推理成功。Windows 的啟用指令未上機測試。
 - `tests/test_docs_apps.py` 用測試入口點執行入門程式，從真正的 WAV 檔案檢查樣本數、設定與診斷，不需要連網或下載模型。全套測試 2,921 項，行與分支 100%。建站通過。另修正 `tests/test_docs_cli.py` 的註解，說清楚子命令與其他帶選項的參數如何區分。
+
+## 下載失敗後保留報告
+
+原 `app-developers/discover-and-use.md:36–63` 的程式捕捉取得錯誤後只替換區域變數，沒有顯示新動作或傳回失敗。原 `reference/artifacts.md:7–117` 混合操作指南和資料結構。依 AR.2–9、`runtime/interface.py:853–935,1326–1652`、`contract/artifacts.py:101–411` 和 `contract/exceptions.py:355–451`，把從狀態判斷是否提供下載、合併操作指示、回呼執行緒、準備離線及重新整理放到 `app-developers/model-files.md`。類型、狀態、就緒判斷和阻礙留在參考頁。使用者刪除快取後引擎仍可能重新下載。下載開關管的是網路取得工件，不能據此判斷是否會把語音送往遠端。
+
+從 Markdown 擷取範例，實跑一般成功、必需項受阻但其他項成功、只有阻礙、選用項未就緒、不支援、禁止下載、嘗試後仍未就緒、回呼失敗、原生錯誤和未知狀態十種情況。另測四組進度計數，含未知總量和零總量。用實際外掛重現 `downloads_disabled`。新增測試證實同一項動作同時跟著例外和需求傳入時只顯示一次，程式仍把原例外傳回。相關測試 146 項通過。

@@ -88,5 +88,5 @@ If you see no text, play the file and check that it contains audible speech. An 
 ## Next steps {#next-steps}
 
 - [Choose another model](./app-developers/discover-and-use.md) and check which features it supports.
-- [Read the artifact report](./reference/artifacts.md) before deploying to a machine without network access.
+- [Read the artifact report](./app-developers/model-files.md) before deploying to a machine without network access.
 - [Display live captions](./app-developers/streaming.md) while audio is arriving.

@@ -40,7 +40,7 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/content/reference/artifacts.md` | 推理工件 | 三種讀者混雜 | 分開操作、宣告與參考 | 待核 |
+| `docs/content/reference/artifacts.md` | 推理工件 | 三種讀者混雜 | 保留報告參考，操作移至 app-developers/model-files.md，作者義務連 AR | 已驗證資料模型、狀態與例外，待補自動產生的欄位 |
 | `docs/content/reference/capabilities.md` | 能力型別 | 缺少查詢選擇 | 補實例查詢和角色 | 待核 |
 | `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 按檢查時機列輸入 | 待核 |
 | `docs/content/reference/engine.md` | 作者匯入 | 常數淹沒基底類別 | 依實作工作導向方法 | 待核 |
@@ -169,3 +169,9 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/websocket.md` | 串流協議 §4（原伺服器第 146–235 行） | 握手、事件、錯誤和關閉混讀 | 按連線階段重寫，保留 §4.1–4.4 | 16 次連線，ASGI 與 Uvicorn 上限測試，JSON 範例及 178 項測試通過 |
 | `docs/content/specification/server-safety.md` | 原伺服器 §1、§3.7 的存取、上限與日誌 | 混淆客戶端與維運輸出 | 保存原義務，列出已驗證的實作差異 | 兩層上限與脫敏測試，建站通過 |
+
+## 應用開發指南新增頁面
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/content/app-developers/model-files.md` | 部署和下載（原選用指南 §2 和工件參考前七節） | 捕捉錯誤後未傳回，未顯示新動作 | 依實際操作順序區分檢查、取得、重試和離線 | 十種情境、四種計數及真實外掛禁下載均已驗證 |

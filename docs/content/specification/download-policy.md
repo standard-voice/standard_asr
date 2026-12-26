@@ -69,4 +69,4 @@ Use the same model, configuration, cache location, and operating system account 
 3. Run `standard-asr status faster-whisper/tiny --require-ready`. Exit 0 means the required artifacts are ready or the engine has no applicable artifact requirements. This check cannot tell you whether a remote service is reachable or the device can load the model.
 4. Try a transcription in the deployment environment. If the application needs warm-up, call `prepare()` on the same instance you use for transcription. A separate `standard-asr prepare` process cannot keep that instance warm.
 
-A later cache eviction can make a previously ready model unavailable. See [Inference artifacts](../reference/artifacts.md) for the Python checks and [CLI exit codes](./cli.md#2-output-conventions) for script behavior.
+A later cache eviction can make a previously ready model unavailable. See [Inference artifacts](../app-developers/model-files.md) for the Python checks and [CLI exit codes](./cli.md#2-output-conventions) for script behavior.

@@ -123,5 +123,11 @@
   "/docs/quickstart": {
     "check-capabilities": "/docs/app-developers/discover-and-use/#5-check-capabilities-before-relying-on-a-feature",
     "stream-real-time": "/docs/app-developers/streaming/#opening-a-session"
+  },
+  "/docs/reference/artifacts": {
+    "readiness-can-expire": "/docs/app-developers/model-files/#readiness",
+    "explicit-acquisition": "/docs/app-developers/model-files/#acquire",
+    "where-artifacts-land": "/docs/app-developers/model-files/#cache",
+    "progress": "/docs/app-developers/model-files/#progress"
   }
 }
