@@ -230,6 +230,7 @@ class CandidateLanguagesConstraints(_ConstraintNode):
     """Limit the number of candidate languages for automatic detection.
 
     Attributes:
+        role: Limits :attr:`RuntimeParams.candidate_languages` during detection.
         max: Positive maximum after normalization, removal of duplicates and filtering for
             detectable languages. Omit the entire constraints object for no declared limit.
     """
@@ -241,6 +242,7 @@ class PromptConstraints(_ConstraintNode):
     """Limit prompt length, including any text added from phrase hints.
 
     Attributes:
+        role: Applies to the prompt the engine receives, including any added hints.
         max_tokens: Positive upper bound on the runtime's estimate, or ``None`` for no declared
             limit. The runtime counts runs of non-whitespace text and adds units for characters in
             selected scripts. A long URL can count as one unit here but many tokens in the engine.
@@ -264,6 +266,7 @@ class PhraseHintsConstraints(_ConstraintNode):
     Each limit is a positive integer when set. Omit a limit to leave it open.
 
     Attributes:
+        role: Limits the list passed as :attr:`RuntimeParams.phrase_hints`.
         max_terms: Maximum number of entries in the list.
         max_chars_per_term: Maximum Unicode code points in one entry.
         max_words_per_term: Maximum words in one entry, splitting at whitespace.
@@ -282,6 +285,7 @@ class DiarizationConstraints(_ConstraintNode):
     """Describe how many speakers the engine can distinguish.
 
     Attributes:
+        role: Describes the engine's limit. A caller cannot request a speaker count here.
         max_speakers: Positive maximum, if known. The standard request has no speaker count field.
     """
 
@@ -295,6 +299,7 @@ class TraitFlagCapability(_FlagLikeNode):
     """Describe behavior that the application can observe.
 
     Attributes:
+        role: The engine controls this behavior. There is no matching request field.
         supported: Whether the behavior is possible, such as producing partial transcripts.
     """
 
@@ -305,8 +310,9 @@ class LanguageOverrideCapability(_FlagLikeNode):
     """Allow an application to choose a language for one request.
 
     Attributes:
-        supported: Whether ``RuntimeParams.language`` can replace the configured language in this
-            mode. The language must still be selectable.
+        role: The request field is :attr:`RuntimeParams.language`.
+        supported: Whether a request can override the configured language in this mode. The
+            language must still be selectable.
     """
 
     role: Literal["requestable"] = "requestable"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -316,6 +322,7 @@ class CandidateLanguagesCapability(_FlagLikeNode):
     """Restrict automatic detection to a list of languages.
 
     Attributes:
+        role: The request field is :attr:`RuntimeParams.candidate_languages`.
         supported: Whether the engine can use a candidate list in this mode. An unsupported list
             in automatic mode produces a diagnostic even with strict checking.
         constraints: Maximum list size, if limited.
@@ -329,6 +336,7 @@ class WordTimestampsCapability(_FlagLikeNode):
     """List the timing units a request can select.
 
     Attributes:
+        role: The request field is :attr:`RuntimeParams.word_timestamps`.
         supported: Whether this mode accepts a ``word_timestamps`` option.
         granularities: Every supported unit, once each. The runtime checks membership directly. An
             unsupported node can leave the list empty.
@@ -374,6 +382,7 @@ class PromptCapability(_FlagLikeNode):
     """Accept a text prompt to guide recognition.
 
     Attributes:
+        role: The request field is :attr:`RuntimeParams.prompt`.
         supported: Whether this mode can use a prompt. The engine can still choose different
             words.
         constraints: Limit on prompt length, if any.
@@ -387,6 +396,7 @@ class PhraseHintsCapability(_FlagLikeNode):
     """Accept a list of terms to favor during recognition.
 
     Attributes:
+        role: The request field is :attr:`RuntimeParams.phrase_hints`.
         supported: Whether this mode can use hints directly. An application can separately allow
             conversion to a supported prompt.
         constraints: Limits on the list and each term.
@@ -404,6 +414,7 @@ class DiarizationCapability(_FlagLikeNode):
     that case it can also honor an explicit request.
 
     Attributes:
+        role: The request field is :attr:`RuntimeParams.diarization`.
         supported: Whether the application can request speaker labels.
         always_on: Whether the engine labels speakers even without a request.
         constraints: Maximum number of distinguishable speakers, if known.
@@ -454,6 +465,7 @@ class ReconnectCapability(_CapabilityNode):
     """Describe what the engine can preserve across a reconnect.
 
     Attributes:
+        role: The engine decides how to reconnect. A caller cannot select a mode.
         mode: ``"seamless"`` promises lossless resumption. ``"lossy"`` allows a gap.
             ``"unsupported"`` offers no reconnect. The engine handles any reconnect.
     """
@@ -471,6 +483,7 @@ class FinalityCapability(_CapabilityNode):
     """State how far a segment must progress before a successful end to the session.
 
     Attributes:
+        role: The engine sets this guarantee for its output.
         mode: With ``"final"`` the engine may close segments but makes no promise to do so. With
             ``"closed"`` it must close every final segment still in the transcript before
             ``done``. Segments retired by ``supersede`` no longer count. A session that knows this
@@ -490,6 +503,8 @@ class StreamTimestampsCapability(_CapabilityNode):
     """Identify the source of timing information for streaming results.
 
     Attributes:
+        role: Describes how the engine obtains times. Callers request timing units
+            separately through :attr:`RuntimeParams.word_timestamps`.
         mode: ``"native_frame_aligned"`` for timings aligned to the original frames,
             ``"post_align"`` for a subsequent alignment step, or ``"none"`` for no timings.
     """

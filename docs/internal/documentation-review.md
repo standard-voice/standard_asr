@@ -111,6 +111,7 @@
 - `runtime/interface.py:98` 高估 `isinstance`。方法全回字串仍可通過。`require_engine_protocol` 也只查特定宣告。`reference/protocol.md` 示範檢查同步回傳值。要驗證回傳 `None`，須用 `expected_type=type(None)`。`None` 本身會略過檢查。
 - `plugins/discovery.py:67–80` 及 `ModelRegistry.create` 混淆能讀類別和能建構。無法讀類別的工廠仍可能建出實例。把 `my-engine/base` 登記為 `other/different`，建立也成功。合規才報 `properties_key_mismatch`。建議評估建立時是否也拒絕。`keys_by_engine` 能正規化大寫篩選字，`spec` 先驗格式。嚴格模式仍依 `on_conflict` 處理同提供者的重複鍵。
 - `compliance.py:333–382` 漏掉預設會跳過無效入口點。非空註冊表用 `names=[]` 或只給不存在的名稱可能過。立即送出終止錯誤仍可通過橋接和序列檢查。讀 `config` 失敗可能跳出 `check_streaming_param_gating`。建議決定空篩選、設定失敗要不要轉為報告。
+- 原 `contract/capabilities.py` 的 14 個 `role` 在產生頁只有型別和預設。依 C §3.3 與 RT §3.1，在 class docstring 指出六個可請求欄位，另說明特性和限制。用說話人標籤及關閉的時間戳驗證表單判斷。核對 HTML 的 281 個屬性與六個連結、`llms-full.txt` 和 `tests/test_dump_api.py` 的方法與屬性檢查。
 - C R2、R6 下，`Capabilities.model_validate({"supported": True})` 輸出會保留這個鍵，查詢仍為假。非 `x_*` 的未知節點帶 `mode` 也可能多出計算值。規格與 `reference/capabilities.md` 區分查詢和轉送。要釐清未知資料與衍生鍵的優先序。
 - `contract/language.py:184–207` 直接呼叫 `effective_language("DE", None, has_language_axis=False, runtime_override_supported=True)` 得 `"DE"`。驗證標籤只篩格式，`"auto"` 也過。`gate_params` 不處理候選。`contract/properties.py` 的 `sample_rate_accepted("any", -1)` 也為真。各頁補輸入前提與完整呼叫的不同步驟。
 

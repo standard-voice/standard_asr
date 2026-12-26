@@ -622,6 +622,29 @@ def test_public_names_have_descriptions(reference: list[dict[str, Any]]) -> None
     assert not missing
 
 
+def test_class_members_have_descriptions(reference: list[dict[str, Any]]) -> None:
+    """A field can have a type and a default but no explanation, as role once did."""
+    for module in reference:
+        for cls in module["members"]:
+            if cls["kind"] != "class":
+                continue
+            for method in cls["methods"]:
+                assert method["docstring"], (cls["name"], method["name"])
+            described = {
+                item["name"]
+                for section in cls["docstring"]
+                if section["kind"] == "attributes"
+                for item in section["items"]
+                if item["description"].strip()
+            }
+            for row in cls["attributes"]:
+                if not row["published"] or row["name"] in described or row["field_description"]:
+                    continue
+                assert any(
+                    part["kind"] == "text" and part["value"].strip() for part in row["docstring"]
+                ), (cls["name"], row["name"])
+
+
 def test_only_documentation_comments_describe_constants(tmp_path: Path) -> None:
     """A regular comment above a constant is private. An attribute docstring wins."""
     (tmp_path / "values.py").write_text(

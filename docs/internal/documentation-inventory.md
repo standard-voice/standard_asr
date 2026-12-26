@@ -91,7 +91,7 @@
 | 位置 | 用途 | 原有問題或來源 | 處理與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/reference/config.md` | ＋設定讀寫和序列化 | 同名 strict 的作用不同 | 分別驗證方法引數及欄位，遮罩後再讀憑據 | 兩種 JSON、供應及還原假憑據 |
-| `docs/content/reference/capabilities.md` | 能力型別 | 缺少查詢選擇 | 對照開啟識別、支援與可請求，說明依呼叫時機選查詢 | 505 項含合規、路徑與能力測試 |
+| `docs/content/reference/capabilities.md` | 能力型別 | 缺少查詢選擇 | 示範如何判斷說話人標籤、上限與時間戳，區分用途與支援 | 505 項含合規、路徑與能力測試，六個請求欄位皆可點入 |
 | `docs/content/reference/properties.md` | ＋模型宣告查詢 | 缺少取樣率與檔案需求的決策範例 | 示範硬性要求和自行供應工件 | 98 項屬性與宣告相關測試 |
 | `docs/content/reference/artifacts.md` | 推理工件 | 三種讀者混雜 | 保留報告參考，操作移至 app-developers/model-files.md，作者義務連 AR。對照必需與選用檔案 | 報告範例、未來狀態碼與自動產生的欄位通過 |
 | `docs/content/reference/downloads.md` | ＋下載與快取位置 | 把選路徑與建立混為一談 | 示範相對路徑、環境與原生快取 | 不寫檔的測試與先前平台案例 |
@@ -248,7 +248,7 @@
 | `docs/site/scripts/check-content.mjs` | 檢查目錄 | 錯字或遺漏會讓導覽不完整 | 逐層比對 meta.json 和內容 | 匯出前檢查 |
 | `docs/site/scripts/check-export.mjs` | 檢查網站投影 | 移動可能使舊書籤失效 | 直接核對 HTML、正式搜尋索引及 Markdown。移除暫用的 `/api/lookup` | 在副本製造錯誤，五種都能攔截。重建與書籤回歸通過 |
 | `docs/site/scripts/client.test.mjs` | ＋維護者重跑跨語言範例 | 標準庫不執行 JavaScript | 在既有文件 CI 檢查兩支程式及替換事件 | Node 24 四項通過，含五種恢復旗標 |
-| `docs/site/scripts/dump_api.py` | Python 簽名和欄位 | 漏繼承欄位、外掛方法和部分預設值 | 讀取繼承欄位、實作方法與常數註解。展開可靜態判定的預設值，保留完整回傳說明、別名與書籤 | 27 項測試、207 個模型欄位及全體呼叫簽名。97 和 104 個匯入與定義物件相同 |
+| `docs/site/scripts/dump_api.py` | Python 簽名和欄位 | 漏繼承欄位、外掛方法和部分預設值 | 讀取繼承欄位、實作方法與常數註解。展開可靜態判定的預設值，保留完整回傳說明、別名與書籤 | 28 項測試、207 個模型欄位及全體呼叫簽名。97 和 104 個匯入與定義物件相同 |
 | `docs/site/scripts/legacy_fragments.json` | 舊 MkDocs 段落 | 標題轉換後的片段碼不對 | 改正四條對照 | 逐條比對實際 HTML |
 | `docs/site/scripts/postbuild.mjs` | 產生舊站入口 | 編碼過的段名和查詢字串會遺失 | 解碼、查對照及保留查詢 | 21 個入口與舊協議書籤 |
 | `docs/site/scripts/xref_baseline.txt` | API 交叉引用例外 | 已收錄的名稱仍未連到定義 | 逐一補齊或修正引用，清空舊例外 | 無未解析引用 |
@@ -314,7 +314,7 @@
 | `tests/test_docs_reference.py` | ＋參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊，對照探測使用的上限 | 27 頁 Python 範例及提示詞上限 |
 | `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 由段落 ID 取得各自的範例。比對教學與已安裝成品的宣告和兩種音訊輸入 | 20 項、Pyright、四種缺漏實驗、原生解碼、CLI 與跨頁事件 |
 | `tests/test_docs_server.py` | ＋伺服器文件驗證 | JSON、路由、選項和限制容易過期 | 核對 HTTP、WebSocket 和應用工廠 | 七項測試，含 HTTP 結果、首頁首則事件及最低版本的 OpenAPI 故障重現 |
-| `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 逐一測匯入身分、簽名和欄位，含跨模組常數與外部名稱保留 | 27 項測試、Ruff 和 Pyright |
+| `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 逐一測匯入身分、簽名和欄位，含跨模組常數與外部名稱保留 | 28 項測試，涵蓋 89 個方法和 281 個屬性說明 |
 | `scripts/vale.sh` | 英文檢查範圍 | 拆出的中文檔誤套英文規則 | 列舉中文檔案，保留英文規格檢查 | 自我測試及全庫檢查 |
 | `.github/workflows/ci.yml` | 範例回歸 | 跨語言示例缺檢查 | 文件工作加入 Node.js 解析及事件重播 | 本機執行相同命令 |
 | `.github/workflows/dependency-review.yml` | 套件授權核對 | 已不用舊 UI 別名 | 移除舊豁免 | 比對安裝清單、工作流靜態檢查 |

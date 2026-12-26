@@ -30,9 +30,13 @@ assert tree.role_at("batch.diarization.always_on") == "trait"
 assert not tree.can_request("batch.diarization.always_on")
 ```
 
-A request field can also exist without support. This engine declares a batch mode and leaves timestamps at their default.
+Use [`role_at()`](#Capabilities.role_at) to decide what to put on the screen. A `trait` such as automatic labeling describes what the engine does. Show `constraints` such as the [maximum number of speakers](#DiarizationConstraints.max_speakers) next to the corresponding control. In this example the engine gives no maximum.
+
+For a [standard capability](../specification/capabilities.md#capability-roles), `requestable` means there is a request field. Use [`can_request()`](#Capabilities.can_request) to decide whether to enable the control. The same engine declares batch mode but leaves word timestamps disabled. It declares no streaming mode at all.
 
 ```python
+assert tree.role_at("batch.diarization.constraints") == "constraints"
+assert labels.constraints.max_speakers is None
 assert tree.role_at("batch.word_timestamps") == "requestable"
 assert not tree.can_request("batch.word_timestamps")
 assert tree.role_at("streaming.word_timestamps") is None
