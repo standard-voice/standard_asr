@@ -580,3 +580,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 已發行版和開發版能否共用客戶端
 
 原 `CHANGELOG.md:38–44` 的改名敘述從開發中途算起。實裝 `standard-asr==0.1.1` 後匯出 42 個應用與 52 個引擎名稱，所有舊應用名仍在，引擎有 13 個舊名已不在。舊版 `ModelInfo` 位於 `standard_asr.server:223`，開發途中才有 `toolchain.server`。`main` 在 `plugins/discovery.py:388`。新設 `upgrade.md` 從已裝版本出發。兩版 `_scrub_event_for_client` 對同一語句的 `partial` 與 `final` 分別傳 `stable_until=3/null` 和 `stable_text="go "/"go back"`。新版拒收舊鍵，兩版路徑卻都是 `/v1`。比對 `list --strict`、`--strict-discovery`、`--json`、`status`、`pull`、時間欄位、配置鍵及公開匯出。新增範例測試。建議第一次凍結前討論如何讓獨立部署的客戶端辨識這個代差，未擅改路徑或相容語義。
+
+## 發版說明的時間界線
+
+原 `CHANGELOG.md:11–845` 會原樣進入下次 Release 筆記，混有多輪開發推導和已被修正的斷言，如「公開 API 不變」（第 377 行，僅當次搬動）與 `doctor` 的無條件保證（第 666 行）。以 0.1.1 使用者需要的改動、舊名與例外重寫尚未發行段，保留相容性與安全限制並連至規格。逐項對照上述程式證據，所有原始調查與推導仍可由 `git show 4a70a91:CHANGELOG.md` 取得。比照 `release.yml:125–145` 提取，約 7.85 萬字元縮至 1.41 萬。自 `## [0.1.1]` 起 3,488 位元組不變。
