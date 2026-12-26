@@ -1,46 +1,21 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Credential-safe rendering of validation errors and exceptions (accident model).
+"""Remove raw validation inputs from error details, summaries and logs.
 
-A pydantic :class:`~pydantic.ValidationError` echoes the offending ``input``
-value verbatim in both its structured ``errors()`` entries and its ``str()``
-form. When a caller mis-places a secret (an ``api_key`` dropped into a request
-body, the server's ``options`` field, or the CLI's ``--options`` JSON), that
-value would be reflected back into whatever surface renders the error -- a
-client response, an intermediary proxy, CI logs, or a copy-pasted bug report.
-That is a credential leak, and the project forbids it on **every** transport.
+Pydantic can include a rejected value in both the structured error and its printed message. A
+misplaced API key can then reach a client, a log or a bug report. Use
+:func:`sanitize_validation_errors` for client details and :func:`log_exception_safely` when
+handling an exception. These helpers depend on Pydantic and work without the server extra.
 
-This module is the single owner of that scrubbing rule so the server (HTTP/WS),
-the CLI, the compliance suite, and the streaming layer cannot drift on it. It
-depends only on ``pydantic`` (no FastAPI), so the near-zero-dependency CLI path
-can reuse it without pulling in the optional ``[server]`` stack.
+Installed plugins run as trusted code. Keep credentials out of field names, custom messages,
+exception arguments and log arguments. The helpers recognize common accidents, such as a wrapper
+copying a validation error into its message. They cannot reliably detect transformed values,
+copies made after losing the original chain or secrets that look like ordinary field names.
 
-**Trust model (see AGENTS.md).** The defense here targets ACCIDENTS, not
-adversaries: an installed engine plugin already runs arbitrary in-process code,
-so no log-path machinery can contain a malicious one, and none is attempted.
-The rules are deliberately cheap and total:
-
-* validation-error detail is rebuilt from ``type``/``loc``/``msg`` only (the
-  ``input`` echo, ``ctx``, and ``url`` are dropped), credential-named fields
-  and input-echoing messages are redacted, and a ``loc`` component that does
-  not look like a field name (pasted key material is long or punctuated) is
-  masked;
-* exception text destined for an operator surface goes through
-  :func:`safe_exception_summary`, which renders the ``cause``/``context``
-  chain one line per link and substitutes the sanitized message for any
-  ``ValidationError`` link;
-* :func:`log_exception_safely` logs a full traceback only when the active
-  chain carries no ``ValidationError`` (a traceback re-renders every link's
-  raw message, echo included).
-
-**Accepted limits, by design.** An author who interpolates an error's text
-into their own message *and then* discards the chain, or a sensitive value
-that happens to be shaped exactly like a field name, can still reach a log.
-Closing those residuals required proving properties of third-party code and
-introspecting pydantic internals -- machinery whose own complexity produced
-more defects than the residuals it closed. If one of these residuals bites in
-practice, the answer is a targeted rule here, not a prover.
+Review operator output before sharing it. Short unknown keys can survive, and a validator's own
+message can still span several lines. The rules for logging are stricter than the current
+implementation in both respects.
 """
 
 from __future__ import annotations
@@ -104,14 +79,13 @@ _MAX_CHAIN_LINKS = 8
 
 
 def loc_to_list(loc: object) -> list[object]:
-    """Normalize a pydantic error ``loc`` into a plain list.
+    """Copy a Pydantic error location into a list.
 
     Args:
-        loc: The ``loc`` value from a single pydantic error entry (a tuple/list
-            of path components, or a scalar).
+        loc: The ``loc`` value from a validation error entry.
 
     Returns:
-        The components as a list (a scalar is wrapped in a single-element list).
+        A shallow copy of a list or tuple, or a one-item list containing any other value.
     """
     if isinstance(loc, (list, tuple)):
         return list(loc)  # pyright: ignore[reportUnknownArgumentType]
@@ -119,13 +93,14 @@ def loc_to_list(loc: object) -> list[object]:
 
 
 def loc_is_credential(loc: list[object]) -> bool:
-    """Return whether a pydantic error ``loc`` names a credential-like field.
+    """Check whether a location mentions a credential.
 
     Args:
-        loc: The normalized ``loc`` path components.
+        loc: Path components from one validation error.
 
     Returns:
-        ``True`` if any string component of ``loc`` contains a credential token.
+        Whether a string component contains a known credential term, ignoring case. For example,
+        both ``api_key`` and ``token_count`` match. The check uses names alone.
     """
     for part in loc:
         if isinstance(part, str):
@@ -201,33 +176,23 @@ def _msg_echoes_input(error: dict[str, Any]) -> bool:
 def sanitize_validation_errors(
     errors: Sequence[Any], *, loc_prefix: Sequence[object] = ()
 ) -> list[dict[str, Any]]:
-    """Strip the echoed ``input`` (and ``url``) from pydantic error entries.
+    """Build client error details without the original input, context or help URL.
 
-    FastAPI / pydantic's default error detail echoes the offending ``input``
-    value verbatim (and may repeat it under ``ctx``). When a caller mis-places a
-    secret (for example, an ``api_key`` in the JSON body or ``options``), that value is
-    reflected back into the client / any intermediary proxy / a copied bug report
-    -- a credential leak. This rebuilds each entry from only the safe structured
-    fields (``type``, ``loc``, ``msg``), thereby dropping the ``input`` echo, the
-    ``ctx``, and the ``url`` entirely; redacts the ``msg`` of any entry whose
-    ``loc`` names a credential-like field or whose message echoes the input
-    value; and masks any ``loc`` component that does not look like schema text
-    (a caller mapping key can be pasted key material -- see
-    :func:`_sanitize_loc_component`).
+    Each entry keeps only ``type``, ``loc`` and ``msg``. A message becomes ``[redacted]`` if the
+    location mentions a credential or the message repeats a nonempty input value verbatim. For a
+    dictionary input, the check compares the string form of each top-level value.
+
+    Location strings that look like field names or Pydantic markers survive. Other strings become
+    ``[redacted-key]``. Non-string components, including array indices, pass through. A short
+    unknown key can still look like a field name.
 
     Args:
-        errors: The raw ``ValidationError.errors()`` / ``RequestValidationError``
-            error list.
-        loc_prefix: Path components prepended to each entry's ``loc`` so a
-            standalone ``ValidationError`` (for example, from an ``options`` build or
-            engine construction, whose ``loc`` is relative to its own model) is
-            anchored under the request field it came from (for example, ``["options"]`` /
-            ``["config"]``). The prefix participates in credential-field
-            detection so a prefixed credential path is still redacted; its own
-            components are the standard layer's text and are kept verbatim.
+        errors: Entries from a Pydantic or FastAPI validation error's ``errors()`` method.
+        loc_prefix: Trusted components to put before each location, such as ``("options",)``. The
+            prefix participates in credential detection and is copied verbatim.
 
     Returns:
-        A new list of sanitized error entries safe to return to a client.
+        A new list of dictionaries in the original order, with a list for each location.
     """
     prefix = list(loc_prefix)
     sanitized: list[dict[str, Any]] = []
@@ -255,21 +220,16 @@ def sanitize_validation_errors(
 
 
 def sanitized_validation_message(exc: ValidationError, *, prefix: str = "Invalid options") -> str:
-    """Build a safe, input-free summary string from a pydantic error.
-
-    Used where a single ``detail`` string is expected (the ``options`` build
-    path on the server and the CLI ``--options`` parser, engine-construction
-    failures). Mirrors :func:`sanitize_validation_errors`: it names the offending
-    fields and the validator message but never echoes the submitted value, and
-    redacts credential-like fields entirely.
+    """Format field locations and messages without Pydantic's raw input display.
 
     Args:
-        exc: The pydantic validation error.
-        prefix: Leading label naming what failed validation (for example,
-            ``"Invalid configuration"`` for engine-construction errors).
+        exc: Pydantic validation error.
+        prefix: Trusted description of the operation that failed.
 
     Returns:
-        A human-readable, secret-free error string.
+        The prefix and the results of :func:`sanitize_validation_errors` in a single string.
+        Locations use dots between components and ``(root)`` for the whole model. The message can
+        still contain line breaks from a validator.
     """
     parts: list[str] = []
     for entry in sanitize_validation_errors(exc.errors()):
@@ -285,23 +245,16 @@ def sanitized_validation_message(exc: ValidationError, *, prefix: str = "Invalid
 def config_error_from_validation(
     exc: ValidationError, *, prefix: str = "Invalid configuration"
 ) -> ConfigError:
-    """Wrap a construction-time ``ValidationError`` as a secret-safe ``ConfigError``.
-
-    Init-config validation raises pydantic's ``ValidationError``, which an
-    application cannot catch as the standard layer's :class:`ConfigError` and
-    which echoes the offending input verbatim. This rebuilds it as a
-    ``ConfigError`` whose message is the input-free summary
-    (:func:`sanitized_validation_message`) and whose ``details`` carries the
-    sanitized structured entries -- so callers can ``except ConfigError``
-    uniformly and a mis-placed secret is never reflected back (EC-1; spec:
-    explicit error contract, never echo a credential).
+    """Build a configuration error with details suitable for field-level feedback.
 
     Args:
-        exc: The pydantic validation error raised at construction.
-        prefix: Leading label naming what failed (for example, the engine / model).
+        exc: Error raised while validating an engine configuration.
+        prefix: Trusted description of the failed operation.
 
     Returns:
-        A :class:`ConfigError` carrying the scrubbed message and ``details``.
+        A :class:`~standard_asr.contract.exceptions.ConfigError` with a formatted message and
+        sanitized entries in ``details``. If you raise it from the original exception, a normal
+        traceback can still print the raw input.
     """
     return ConfigError(
         sanitized_validation_message(exc, prefix=prefix),
@@ -310,17 +263,14 @@ def config_error_from_validation(
 
 
 def safe_str(value: object) -> str | None:
-    """Stringify a value without raising (a total ``str``).
-
-    Every renderer in this module runs inside an error path -- often the last
-    containment layer before a crash escapes -- and an arbitrary object's
-    ``__str__`` can itself raise. The error path must degrade, never cascade.
+    """Try to convert a value to text while reporting another error.
 
     Args:
-        value: The value to stringify.
+        value: Object to format.
 
     Returns:
-        ``str(value)``, or ``None`` when stringification raised.
+        The result of ``str(value)``, or ``None`` if it raises an ``Exception``. The text receives
+        no redaction.
     """
     try:
         return str(value)
@@ -373,45 +323,44 @@ def _chain_links(exc: BaseException) -> list[BaseException]:
 
 
 def chain_has_validation_error(exc: BaseException) -> bool:
-    """Return whether the ``cause``/``context`` chain carries a ``ValidationError``.
+    """Check the cause or context chain for a Pydantic validation error.
 
-    The one cheap question every rich-rendering decision keys on: a raw
-    traceback (or ``str()``) of a chain with a ``ValidationError`` link
-    re-renders that link's message, ``input_value`` echo included.
+    Follow the explicit cause where present. Otherwise follow the context, even if ``raise ...
+    from None`` suppressed its display. Stop at a repeated exception or after eight exceptions,
+    including the one supplied.
 
     Args:
-        exc: The outermost exception.
+        exc: Exception at the start of the search.
 
     Returns:
-        ``True`` if any chain link is a pydantic ``ValidationError``.
+        Whether a visited exception is a Pydantic ``ValidationError``. A separate context hidden
+        by an explicit cause is outside the search.
     """
     return any(isinstance(link, ValidationError) for link in _chain_links(exc))
 
 
 def safe_exception_summary(exc: BaseException) -> str:
-    """Summarize an exception chain in one line, never echoing pydantic input.
+    """Summarize an exception and its causes for an operator.
 
-    THE primitive for embedding third-party exception text into an
-    operator-visible string -- compliance issue messages, streaming error
-    events' ``extra["detail"]``, CLI error reports, server logs. Each
-    ``cause``/``context`` link renders as ``TypeName: text`` where ``text``
-    is the sanitized message for a ``ValidationError`` link
-    (:func:`sanitized_validation_message` -- fields named, values never) and
-    the link's own single-lined ``str()`` otherwise.
+    The chain follows the rules in :func:`chain_has_validation_error`. For ordinary messages, the
+    function collapses whitespace, marks truncation after 400 characters and withholds
+    messages that copy a whole line from a validation error in the chain if the line has at least
+    16 characters after trimming.
+
+    A validation error uses :func:`sanitized_validation_message` instead. Its message can still
+    contain short rejected keys, exceed the ordinary limit or span lines. Keep original inputs out
+    of custom messages.
 
     Args:
-        exc: The exception to summarize.
+        exc: Exception to describe, such as an engine failure wrapping a validation error.
 
     Returns:
-        A single-line, bounded, input-echo-free summary of the chain.
+        A string in order from the supplied exception to its causes, with type names and messages.
+        A placeholder marks a failed conversion to text.
     """
     links = _chain_links(exc)
-    # A wrapper that interpolated the chained error into its own message
-    # (``raise RuntimeError(f"engine failed: {exc}")`` -- the most common
-    # honest-author echo accident) copied ``str(ve)`` BYTE-FOR-BYTE, so a
-    # plain substring test against the chained errors' own lines catches it
-    # with no machinery. A paraphrased or re-encoded echo escapes this --
-    # the documented accepted limit.
+    # A wrapper may have copied a validation error verbatim. Check each original line
+    # before collapsing whitespace. Reworded messages need care at the call site.
     echo_fragments = [
         line
         for link in links
@@ -441,19 +390,17 @@ def safe_exception_summary(exc: BaseException) -> str:
 
 
 def log_exception_safely(log: logging.Logger, msg: str, *args: object) -> None:
-    """Log the active exception without ever echoing pydantic input values.
+    """Log the current exception at error level inside an exception handler.
 
-    Drop-in replacement for ``Logger.exception`` inside an ``except`` block.
-    A chain with no ``ValidationError`` link delegates to ``log.exception``
-    unchanged (full traceback -- the operator keeps every frame); a chain
-    carrying one logs the scrubbed one-line summary instead, because the
-    native traceback formatter re-renders every link's raw message,
-    ``input_value`` echo included.
+    If :func:`chain_has_validation_error` finds a validation error, log
+    :func:`safe_exception_summary` without a traceback. Otherwise log the full traceback. Without
+    an active exception, log just the caller's message. Check that the message and its arguments
+    are safe to print on every path.
 
     Args:
-        log: The logger to write to.
-        msg: The log message (may contain ``%``-style placeholders).
-        *args: Arguments for the message's placeholders.
+        log: Logger to write to.
+        msg: Trusted message, optionally with percent-style placeholders.
+        *args: Values for those placeholders. The function does not redact them.
     """
     exc = sys.exc_info()[1]
     if exc is None:

@@ -51,6 +51,7 @@ MODULE_PAGES = [
     "standard_asr.runtime.config",
     "standard_asr.runtime.downloads",
     "standard_asr.runtime.gating",
+    "standard_asr.runtime.redaction",
     "standard_asr.runtime.streaming",
     "standard_asr.engine",
     "standard_asr",
