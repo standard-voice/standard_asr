@@ -150,8 +150,9 @@ def _annotation_tokens(
 def _constant_default(value: str | griffe.Expr | None) -> dict[str, str]:
     """Read a module constant without importing the documented code.
 
-    Byte limits use products of integers. Leave calls, imported names and
-    other expressions in source form. A cycle has no usable value.
+    Byte limits use products of integers. Follow aliases only inside the
+    package Griffe loaded. Keep calls and other expressions in source
+    form. A cycle has no usable value.
     """
     if not isinstance(value, griffe.ExprName):
         return {}
@@ -163,6 +164,13 @@ def _constant_default(value: str | griffe.Expr | None) -> dict[str, str]:
             return {}
         seen.add(value.canonical_path)
         constant = value.parent.module.members.get(value.name)
+        if isinstance(constant, griffe.Alias):
+            try:
+                constant = constant.final_target
+            except (griffe.AliasResolutionError, griffe.CyclicAliasError):
+                return {}
+            if constant.package is not value.parent.module.package:
+                return {}
         if not isinstance(constant, griffe.Attribute) or constant.path != value.canonical_path:
             return {}
         value = constant.value

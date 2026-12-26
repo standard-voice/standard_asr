@@ -458,3 +458,7 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 原 DEP.5 要求只在能確定版本交集為空時報衝突。`toolchain/doctor.py` 的一般交集判斷和 1.x、2.x 分類支線不同。實測 Python 3.13.5 配 `packaging 26.3`，在暫存目錄加一份 `std_example-1.0.dist-info`，註冊 `example/base` 並宣告 `Requires-Dist: numpy!=2.*`。指令回傳 1，錯把條件說成 `numpy<2`，還說缺少 wheel。`SpecifierSet(">=2.1,!=2.*").is_unsatisfiable()` 回傳假，`3.0`、`3.1` 都滿足版本條件。這只能證明版本範圍有交集，不代表這些 wheel 確實存在。相同測試改用 `numpy>=3` 卻回傳 0。建議未來判定「只支援 1.x」時檢查整個補集，並在報告版本衝突前確認完整交集。
 
 另測不合法的 `numpy>=not-a-version` 會被忽略並回傳 0，直接參照網址的條件會顯示 `(any)`。缺外掛套件中繼資料時可能只顯示未知名稱，與缺少核心套件資料或 `packaging` 導致 `analysis_unavailable` 不同。保留 DEP.5 原則，把差異明列於「Python 实现的限制」與診斷參考。以無 `packaging` 的隔離外掛環境、受標記條件限制的資料、實際執行 `uv pip check` 和 `python -m pip check` 及 379 項相關測試交叉核對。
+
+## 公開匯入和跨模組預設值
+
+`diagnose` 從 `plugins/discovery.py:52` 匯入預設入口點群組。原來僅解開同一模組的常數，簽名仍要讀者去查 `ENTRYPOINT_GROUP`。將範圍擴到 Griffe 已載入的同一套件中能靜態追查的名稱，不匯入外部套件，不執行函式。新增這個案例和未安裝外部套件的反例。兩個主要入口各有 97、104 個公開名稱；測試匯入每一個，確認它和參考頁指向的是同一個 Python 物件。27 項產生器測試通過。

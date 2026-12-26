@@ -215,16 +215,19 @@ def test_variadic_parameters_carry_no_synthetic_default(record: dict[str, Any]) 
 def test_named_defaults_in_signatures_and_parameter_descriptions(tmp_path: Path) -> None:
     """Explain byte limits without executing calls, including in the parameter list."""
     (tmp_path / "sizes.py").write_text(
-        '''LIMIT = 2 * 1024 * 1024
+        '''from an_uninstalled_package import SIZE
+
+LIMIT = 2 * 1024 * 1024
 ALIAS = LIMIT
 OTHER = read_setting()
 
-def read(limit=ALIAS, other=OTHER, **options):
+def read(limit=ALIAS, other=OTHER, size=SIZE, **options):
     """Read a file.
 
     Args:
         limit: Maximum bytes.
         other: Another option.
+        size: A setting from another package.
         **options: Additional options.
     """
 ''',
@@ -233,12 +236,25 @@ def read(limit=ALIAS, other=OTHER, **options):
     pkg = griffe.load("sizes", search_paths=[tmp_path], docstring_parser=griffe.Parser.google)
     entry = dump_api._serialize_function(pkg["read"], "read")
     descriptions = next(s for s in entry["docstring"] if s["kind"] == "parameters")
-    for limit, other, options in (entry["parameters"], descriptions["items"]):
+    for limit, other, size, options in (entry["parameters"], descriptions["items"]):
         assert limit["default"] == "ALIAS"
         assert limit["resolved_default"] == str(2 * 1024 * 1024)
         assert other["default"] == "OTHER"
         assert "resolved_default" not in other
+        assert size["default"] == "SIZE"
+        assert "resolved_default" not in size
         assert "default" not in options
+
+
+def test_imported_default_in_doctor(reference: list[dict[str, Any]]) -> None:
+    """The parser can follow an import in the package it already loaded."""
+    from standard_asr.plugins.discovery import ENTRYPOINT_GROUP
+
+    doctor = next(m for m in reference if m["path"] == "standard_asr.toolchain.doctor")
+    diagnose = next(m for m in doctor["members"] if m["name"] == "diagnose")
+    group = diagnose["parameters"][0]
+    assert group["default"] == "ENTRYPOINT_GROUP"
+    assert group["resolved_default"] == repr(ENTRYPOINT_GROUP)
 
 
 def test_positional_only_kind_is_published(record: dict[str, Any]) -> None:
@@ -473,13 +489,33 @@ def test_bare_name_resolves_when_every_candidate_is_one_symbol(facade: dict[str,
 
 
 @pytest.fixture(scope="module")
-def reference() -> list[dict[str, Any]]:
+def package() -> Any:
+    return griffe.load("standard_asr", docstring_parser=griffe.Parser.google, resolve_aliases=True)
+
+
+@pytest.fixture(scope="module")
+def reference(package: Any) -> list[dict[str, Any]]:
     """Read the package the same way the site does, before it resolves links."""
-    pkg = griffe.load("standard_asr", docstring_parser=griffe.Parser.google, resolve_aliases=True)
     return [
-        dump_api._serialize_module(dump_api._module_page(pkg, path))
+        dump_api._serialize_module(dump_api._module_page(package, path))
         for path in dump_api.MODULE_PAGES
     ]
+
+
+def test_documented_imports_reach_the_same_objects(
+    package: Any, reference: list[dict[str, Any]]
+) -> None:
+    """Check each application and engine import against its published definition."""
+    from importlib import import_module
+
+    symbols = dump_api._build_symbol_index(reference, package)
+    for path in ("standard_asr", "standard_asr.engine"):
+        namespace = import_module(path)
+        for name in namespace.__all__:
+            definition = symbols[f"{path}.{name}"]
+            owner = import_module(definition["page"])
+            assert owner is not namespace, name
+            assert getattr(namespace, name) is getattr(owner, definition["anchor"]), name
 
 
 def test_reference_matches_model_fields(reference: list[dict[str, Any]]) -> None:
