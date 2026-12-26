@@ -560,3 +560,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 勘正 Starlette 上限的日期
 
 `docs/compatibility-advisories.md:20` 把 2026-07-05 標為解除日。[PR #40](https://github.com/standard-voice/standard_asr/pull/40) 那天提出，`99a6088` 在 08-08 才移除上限。分列兩個事件，保留 07-15 的更正。對照 PyPI 上 Starlette 1.2.0 與 1.3.1 的 wheel 內 `testclient.py`，確認有舊用戶端時會回退並警告。另查 FastAPI 0.132 與 0.133 的相依宣告、合併時的鎖檔、五筆公告的首次修復版本與目前專案依賴。保留舊標題錨點，未改版本政策。
+
+## 根據回傳型別區分術語
+
+原 `TERMINOLOGY.md` 把 segment 定義成帶時間範圍的文字，會讓讀者直接相減。`contract/results.py:291` 與規格允許 `start`、`end` 同時未知，只有 `Word` 必有兩者。保留 31 個詞條和五個入口，按情境分組。將範例和 API 裡的 `stable prefix` 統一為 `stable text`，讓人能以欄位名找到規則。另依 `runtime/interface.py:1402–1424` 補上取得選用檔案後仍未就緒和整項消失的不同例外。重新比對 38 個來源檔的非文件 AST 相同，文件、API 匯出與檔案生命週期共 181 測試通過。

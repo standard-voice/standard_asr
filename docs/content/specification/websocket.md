@@ -89,7 +89,7 @@ Place a new segment at its first position in reading order. A replacement can re
 
 On `partial` and `final` the server always sends `stable_text` as a string. On `partial` it can be empty. On `final` it equals `text`. Other events must carry `null` in that field. The engine is responsible for this last rule. The server and session do not enforce it.
 
-The stable prefix survives ordinary revisions. A `closed` final can reformat it once. A `supersede` retires the whole segment, including its prefix. The [finality rules](./streaming-segments.md#st-5-3) distinguish an ordinary final from a closed one.
+Ordinary revisions preserve the stable text. A `closed` final can reformat it once. A `supersede` retires the whole segment, including its stable text. The [finality rules](./streaming-segments.md#st-5-3) distinguish an ordinary final from a closed one.
 
 To display the remainder, a client MUST remove exactly the code point sequence of `stable_text` from the start of `text` and keep everything after it. Do not trim, fold case, or normalize. Counting code units or bytes works if both strings use the same encoding. The client MUST NOT use a count of perceived characters to find the split. Engines must choose a grapheme boundary. The standard layer [checks only some boundaries](./streaming-events.md#grapheme-gaps). A renderer can check the boundary itself and style a shorter prefix as stable.
 

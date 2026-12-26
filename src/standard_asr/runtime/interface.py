@@ -189,7 +189,7 @@ class StandardASR(Protocol):
 
         For live audio, check ``supports("streaming_input")`` and pass ``audio_format``. For a
         complete recording, check ``supports("streaming_output")`` and pass ``audio``. Omitting
-        both asks for incremental input in a format the adapter manages.
+        both lets the engine interpret incoming chunks without a format declaration.
 
         Args:
             audio_format: Encoding, rate and channel count of incoming frames. Send bytes in that
@@ -2212,7 +2212,7 @@ class EngineBase(ABC):
         """Create a session without entering it. Override this synchronous method for streaming.
 
         For a complete recording, consume ``prepared_audio`` in your session. Otherwise read
-        incoming chunks. If both audio arguments are ``None``, the adapter must know how to
+        incoming chunks. If both audio arguments are ``None``, the engine must know how to
         interpret the chunks without a caller-supplied format.
 
         Args:

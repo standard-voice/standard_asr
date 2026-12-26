@@ -33,7 +33,7 @@ Use `result.segments` to show utterances on a timeline. Times are seconds from t
 
 Segment text includes the spaces between segments. Joining `"Ready?"` and `" Yes."` gives `"Ready? Yes."`. Adding a space would give you two. Keep each segment intact and use `"".join(...)` if you need to join a selection.
 
-To highlight words as the audio plays, use `result.words`. Each entry has a start and an end. The words in this example lack the punctuation in the transcript. They can also cover only part of it. Don't reconstruct the transcript by joining them.
+To highlight words as the audio plays, use `result.words`. Each entry has a start and an end. The words in this example lack the punctuation in the transcript. They can also cover only part of it. For the full transcript, use `result.text`.
 
 ## Tell an empty list from missing data {#missing}
 

@@ -63,7 +63,9 @@ List a contiguous range of live IDs in reading order, then fresh IDs in their in
 
 ## Match events to declarations {#declarations}
 
-A `partial` requires `emits_partials`, a nonempty stable prefix on a partial requires `partial_stability`, and a `supersede` requires `re_segments`. These traits belong to `streaming`. Declare timestamps, word timing, and speaker labeling before including the corresponding fields. For example, setting `audio_processed_until` requires a timestamp mode other than `none`.
+Declare `streaming.emits_partials` before sending a `partial`. If any partial carries nonempty `stable_text`, also declare `streaming.partial_stability`. To send a `supersede`, declare `streaming.re_segments`.
+
+Declare timestamps, word timing, and speaker labeling before including the corresponding fields. For example, setting `audio_processed_until` requires a timestamp mode other than `none`.
 
 Use `finality_level.mode="closed"` only if you close every final segment that survives until `done`. The default `"final"` lets you close some or all without promising it.
 
@@ -81,7 +83,7 @@ Use `super().__init__(strict_lifecycle=True)` in a test session to turn violatio
 
 ## Report a gap or failure {#reconnect}
 
-Your adapter reconnects to the upstream service. Determine which audio the service already processed before using `replay_buffer()`. A replayable source can include chunks the service has yet to receive. A live source keeps only recent chunks. Preserve IDs, times, language, and speaker identity across the interruption.
+Your engine handles reconnects to the upstream service. Determine which audio the service already processed before using `replay_buffer()`. A replayable source can include chunks the service has yet to receive. A live source keeps only recent chunks. Preserve IDs, times, language, and speaker identity across the interruption.
 
 Call `self.note_reconnect(start, end, content_lost=lost)` with the gap times in seconds. It emits a reconnect `progress` event. If replay left a gap, pass `True` to add a recoverable `content_lost` error immediately afterward. An old chunk leaving the buffer alone does not establish loss. See [ST §6.3](../specification/streaming-sessions.md#st-6-3).
 

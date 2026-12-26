@@ -2551,7 +2551,7 @@ def check_event_sequence(
         the diagnostic code. The seven capability checks in :func:`bind_session_capabilities` each
         report their own code at most once, without the prefix. All these issues are errors.
 
-        A passing report cannot prove every stable prefix ends between complete characters. See
+        A passing report cannot prove that stable text always ends between characters. See
         :func:`validate_stable_text` for known gaps. Only the engine can ensure that a closed
         final preserves what the speaker said.
     """
@@ -2658,8 +2658,8 @@ def assert_stable_text_invariant(events: Iterable[TranscriptionEvent]) -> None:
     """Fail a test if an event breaks an earlier promise about stable text.
 
     Use this when the number of partials varies with reader speed. A later partial or ordinary
-    final must preserve the previous stable prefix, including its character boundary. A partial
-    cannot shorten that prefix. The check also detects an open segment with stable text when
+    final must preserve earlier stable text and the character boundary where it ended. A partial
+    cannot shorten the stable text. The check also detects an open segment with stable text when
     ``done`` arrives.
 
     The check permits one change of presentation on a closed final and withdrawal by replacement.

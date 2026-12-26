@@ -101,9 +101,9 @@ function caption(finalOnly = false) {
 
 This recognizer uses one segment. Another can split a sentence even after a `final`. With A, B, C on screen, replacing B with D and E reserves the order A, D, E, C. Even if E arrives first, the empty slot for D stays in place. Appending D and E would put them after C. Keep all spaces in the text.
 
-For work you can cancel, such as translating the start of a sentence, use [`stable_text`](../specification/websocket.md#ws-4-1-4). To style the two parts of a `partial` differently, set `n` to `event.stable_text.length`. Display the stable prefix followed by `event.text.slice(n)`.
+For work you can cancel, such as translating the start of a sentence, use [`stable_text`](../specification/websocket.md#ws-4-1-4). To style the two parts of a `partial` differently, set `n` to `event.stable_text.length`. Display the stable text followed by `event.text.slice(n)`.
 
-A replacement withdraws the entire segment, including the stable prefix. A final with `finality: "closed"` can reformat the text or correct the speaker one last time.
+A replacement withdraws the entire segment, including its stable text. A final with `finality: "closed"` can reformat the text or correct the speaker one last time.
 
 ## Send the samples and read the replies {#stream}
 

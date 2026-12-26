@@ -455,7 +455,7 @@ class ReconnectCapability(_CapabilityNode):
 
     Attributes:
         mode: ``"seamless"`` promises lossless resumption. ``"lossy"`` allows a gap.
-            ``"unsupported"`` offers no reconnect. The adapter handles any reconnect.
+            ``"unsupported"`` offers no reconnect. The engine handles any reconnect.
     """
 
     role: Literal["trait"] = "trait"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -637,7 +637,7 @@ class StreamingCapabilities(_Container):
             :class:`GuidanceCapabilities` value to :class:`StreamingGuidanceCapabilities`.
         emits_partials: Whether a segment can have a provisional transcript.
         re_segments: Whether ``supersede`` can retire and replace segments.
-        partial_stability: Whether a partial can identify a nonempty stable prefix.
+        partial_stability: Whether a partial can include nonempty stable text.
         reconnect: Availability and possible loss of audio on reconnect.
         finality_level: Promise about closing final segments before ``done``.
         timestamps: Source of timing information in this mode.

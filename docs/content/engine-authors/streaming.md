@@ -118,7 +118,7 @@ This preset has one language and one wire format. It expects every chunk to cont
 
 A session can end without receiving audio. Wait for the first nonempty chunk before starting the decoder.
 
-The decoder can revise the entire utterance, so no partial promises a stable prefix. Each event carries the whole current text. When `_produce` finishes normally, the base supplies `done`. For a recognizer that splits or merges segments, see [how to replace text](./events.md#supersede).
+The decoder can revise the entire utterance. Each `partial` carries the whole current text and leaves `stable_text` empty. When `_produce` finishes normally, the base supplies `done`. For a recognizer that splits or merges segments, see [how to replace text](./events.md#supersede).
 
 ## Try both paths {#try-session}
 

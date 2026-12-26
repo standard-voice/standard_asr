@@ -126,7 +126,9 @@ Inspect `ArtifactAcquisitionError.reason` to choose a response.
 | `busy` | Wait for the current operation. Honor `retriable_after` in seconds when present. |
 | `failed` | Inspect the report and failure details. Check status again before retrying. |
 
-The engine checks the files again after acquisition. A failure in either inspection gives `ArtifactStatusError`. Files may already be on disk when the final check fails. A target that still isn't ready after acquisition counts as a failure, even if it was optional. If inference or warm-up cannot proceed without a missing file, expect `ArtifactUnavailableError`. Acquisition during inference can also raise `ArtifactAcquisitionError`. See the [error guide](./errors.md) and the [artifact reference](../reference/artifacts.md).
+The engine checks the files again after acquisition. If either inspection fails with `ArtifactStatusError`, check the files before retrying. They may already be on disk. Every item the engine tried to acquire must now be `ready`, even an optional one. A different state gives `ArtifactAcquisitionError` with reason `failed`. An item missing from the final report gives `EngineContractError`.
+
+If inference or warm-up cannot proceed without a missing file, expect `ArtifactUnavailableError`. Acquisition during inference can also raise `ArtifactAcquisitionError`. See the [error guide](./errors.md) and the [artifact reference](../reference/artifacts.md).
 
 ## Prepare for offline use {#offline}
 

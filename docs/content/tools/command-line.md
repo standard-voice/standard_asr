@@ -25,7 +25,7 @@ Use a key from `list`. With `show` you can see the plugin's capabilities, what i
 
 If a required file is missing and you want to download it, run `standard-asr pull faster-whisper/tiny --set device=cpu`. If the plugin asks you to accept terms or sign in, follow the [instructions in its report](../app-developers/model-files.md#failures).
 
-In a deployment script, use `status --require-ready` to stop before transcription when the model isn't ready. Plain `status` can succeed with a report that says `unavailable`. To prevent downloads during inference, also set [the download policy](../specification/download-policy.md#1-environment-toggle).
+In a deployment script, use `status --require-ready` to stop before transcription unless the model is ready. Plain `status` can succeed with a report that says `unavailable`. To prevent downloads during inference, also set [the download policy](../specification/download-policy.md#1-environment-toggle).
 
 ## Pass settings and request options {#options}
 
@@ -73,4 +73,4 @@ for notice in result["diagnostics"]:
 
 For `transcribe`, exit 2 usually means you can fix the key, input, settings, or request. Exit 1 can mean the engine failed. Check the error message before retrying. Other commands have their own [exit codes](../specification/cli.md#exit-codes).
 
-If `list` shows no models, check the [active environment](../installation.md#verify). If the model is present but won't load, try [troubleshooting](../app-developers/errors.md). For a service that accepts uploads, [start the local server](./http.md).
+If `list` shows no models, check the [active environment](../installation.md#verify). If the model is listed but fails to load, try [troubleshooting](../app-developers/errors.md). For a service that accepts uploads, [start the local server](./http.md).

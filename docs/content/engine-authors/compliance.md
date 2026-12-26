@@ -20,7 +20,7 @@ The first command reports malformed keys, collisions, and problems reading class
 
 The second command includes registration checks. It passes a foreign `provider_params` object and expects rejection. For a streaming engine, it can also try an unsupported request and check how the engine responds. Run `standard-asr compliance run` without a model key to check every installed preset.
 
-These probes rely on the engine rejecting invalid requests before inference. Use a test account for a paid service. A bug in the adapter can incur charges.
+These probes rely on the engine rejecting invalid requests before inference. Use a test account for a paid service. If the engine sends the request anyway, the service may charge you.
 
 ### A key changed during an upgrade {#key-mismatch}
 
@@ -91,7 +91,7 @@ Compare both transcripts with the audio. A terminal error can end a valid event 
 
 `check_event_sequence` checks the segment lifecycle, stability, speaker changes, the audio cursor, and termination. Pass `capabilities` to check [what the engine promised](./events.md#declarations). Use the instance's effective capabilities when the configuration disables a feature. Omitting the argument skips the capability checks.
 
-`assert_stable_text_invariant` also works on a slice without a terminal event. It stops at the first terminal event. An earlier lifecycle rejection can keep an update from reaching the stability check. This helper cannot prove that every stable prefix ends between [complete characters](./events.md#stable).
+`assert_stable_text_invariant` also works on a slice without a terminal event. It stops at the first terminal event. An earlier lifecycle rejection can keep an update from reaching the stability check. This helper cannot prove that stable text always ends between [complete characters](./events.md#stable).
 
 ## Choose checks for your test suite {#checks}
 

@@ -139,7 +139,7 @@ DIAG_LIFECYCLE_AFTER_TERMINAL = "lifecycle_after_terminal"
 DIAG_LIFECYCLE_PARTIAL_AFTER_FINAL = "lifecycle_partial_after_final"
 #: A second final arrived for the same segment without closing it.
 DIAG_LIFECYCLE_FINAL_AFTER_FINAL = "lifecycle_final_after_final"
-#: An update broke a previous stable prefix before closing the segment.
+#: An update changed the segment's stable text before the segment closed.
 DIAG_STABLE_TEXT_REWRITTEN = "stable_text_rewritten"
 #: An update changed a speaker label that the engine had already committed to.
 DIAG_LOCKED_SPEAKER_REWRITTEN = "locked_speaker_rewritten"
@@ -153,7 +153,7 @@ DIAG_STABLE_TEXT_CLAMPED = "stable_text_clamped"
 DIAG_STABLE_TEXT_ABANDONED = "stable_text_abandoned"
 #: The engine emitted a partial without declaring partial output.
 DIAG_STREAM_EXCEEDS_EMITS_PARTIALS = "stream_exceeds_emits_partials"
-#: A partial included a nonempty stable prefix without declared support.
+#: A partial included stable text without declared support.
 DIAG_STREAM_EXCEEDS_PARTIAL_STABILITY = "stream_exceeds_partial_stability"
 #: The engine sent a supersede event without declaring support for replacing segments.
 DIAG_STREAM_EXCEEDS_RE_SEGMENTS = "stream_exceeds_re_segments"
@@ -233,7 +233,9 @@ async def _cancel_all_tasks() -> None:
 
 
 def validate_stable_text(text: str, stable_text: str) -> bool:
-    """Check a proposed stable prefix for a mismatch or a cut inside a combining sequence.
+    """Check whether stable text matches the beginning of a segment.
+
+    The check also rejects some splits inside a combining sequence.
 
     For example, a letter alone fails if the next code point is its accent. The same letter with
     the accent included can pass. Compare the strings exactly as the engine sent them. Trimming,
@@ -570,12 +572,12 @@ class TranscriptionEvent(BaseModel):
 
         Args:
             segment_id: The segment to introduce or update.
-            text: The full text so far. Preserve the previous stable prefix.
+            text: The full text so far. Keep all previous stable text at the start.
             **kw: Optional event fields. Use ``stable_text`` to mark the prefix known to be
                 stable, ending between user-perceived characters.
 
         Returns:
-            A partial with an empty stable prefix if you omit ``stable_text``.
+            A partial event. Omitting ``stable_text`` sets it to ``""``.
         """
         return cls(type="partial", segment_id=segment_id, text=text, **kw)
 
@@ -588,7 +590,7 @@ class TranscriptionEvent(BaseModel):
 
         Args:
             segment_id: The segment to introduce or finish.
-            text: The whole segment, including any earlier stable prefix.
+            text: The whole segment, starting with any earlier stable text.
             **kw: Optional event fields. Include all the word, time and speaker data to keep in
                 the result.
 

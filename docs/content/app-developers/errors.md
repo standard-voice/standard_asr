@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Find out why a model won't load, a recording failed, or the transcript lacks a feature you requested.
+description: Find out why a model failed to load, a recording failed, or the transcript lacks a feature you requested.
 ---
 
 # Troubleshoot a transcription {#errors--diagnostics}
@@ -9,7 +9,7 @@ If you got a result, [read its diagnostics](#diagnostics-non-fatal) first. An em
 
 If a call raised an exception, start with the operation that failed.
 
-## The model is missing or won't load {#when-each-exception-fires}
+## The model is missing or fails to load {#when-each-exception-fires}
 
 Run `standard-asr list` from the [environment running your application](../installation.md#verify). If the key is missing, check the plugin installation and any discovery warnings. Use the full key, including the slash.
 
@@ -58,7 +58,7 @@ else:
 
 If you see `InvalidProviderParamError` after switching engines, remove the previous plugin's `provider_params` or construct the new plugin's type. Changing `strict` has no effect on this error. See [request options](./request-options.md).
 
-## The recording won't decode {#audio}
+## The audio decoder failed {#audio}
 
 `AudioProcessingError` covers input, size, and conversion failures. Check that the file is readable, contains audio, and fits the [input limits](./audio.md#local-files). For a waveform, supply the actual sample rate. The more specific errors give you a place to start.
 

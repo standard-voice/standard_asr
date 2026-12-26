@@ -13,7 +13,7 @@ This client uses Python 3.11 or later, the `websockets` library from the `server
 
 ## Choose the format {#audio-format}
 
-For `faster-whisper/tiny` use a short [16 kHz mono WAV recording](../app-developers/streaming.md#convert) with 16-bit PCM samples. For another engine, check `streaming_input.supported` in [its capabilities](./http.md#models). Ask the operator about the required sample rate and encoding. The capabilities response doesn't include them.
+For `faster-whisper/tiny` use a short [16 kHz mono WAV recording](../app-developers/streaming.md#convert) with 16-bit PCM samples. For another engine, check `streaming_input.supported` in [its capabilities](./http.md#models). Ask the operator about the required sample rate and encoding. The capabilities response omits both.
 
 Save both Python blocks below in order as `stream_client.py`. The first sends only the samples. Use `readframes` to skip the WAV header. Its size varies because WAV files can include extra information such as the name of the encoder.
 
