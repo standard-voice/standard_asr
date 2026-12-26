@@ -82,22 +82,18 @@ _LITERAL_BLOCK_RE = re.compile(r"::\n\n((?:(?:    .*)?\n)+(?:    .*)?)", re.MULT
 
 
 def _roles_to_xrefs(text: str) -> str:
-    """Rewrite Sphinx markup in ``text`` into neutral Markdown.
-
-    Roles become ``xref:`` links the renderer resolves against the symbol
-    index; ``::`` literal blocks become fenced code blocks.
-
-    Args:
-        text: Docstring Markdown that may contain ``:class:`` -style roles.
-
-    Returns:
-        The rewritten text.
-    """
+    """Convert Sphinx roles before Google-style parsing can treat a colon as a separator."""
 
     def repl(match: re.Match[str]) -> str:
         shorten, path = match.groups()
         label = path.rsplit(".", 1)[-1] if shorten else path
         return f"[`{label}`](xref:{path})"
+
+    return _ROLE_RE.sub(repl, text)
+
+
+def _fence_literals(text: str) -> str:
+    """Fence literal blocks after the parser removes each section's indentation."""
 
     def fence(match: re.Match[str]) -> str:
         body = match.group(1)
@@ -105,7 +101,7 @@ def _roles_to_xrefs(text: str) -> str:
         code = "\n".join(lines).strip("\n")
         return f":\n\n```python\n{code}\n```\n"
 
-    return _LITERAL_BLOCK_RE.sub(fence, _ROLE_RE.sub(repl, text))
+    return _LITERAL_BLOCK_RE.sub(fence, text)
 
 
 def _annotation_tokens(
@@ -154,10 +150,23 @@ def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
     if obj.docstring is None:
         return []
     sections: list[dict[str, Any]] = []
-    for section in obj.docstring.parsed:
+    # In "A :class:`Result`" Griffe would read "A" as the result's name. Keep
+    # the parent so untyped descriptions still use the signature's annotation.
+    source = obj.docstring
+    doc = griffe.Docstring(
+        _roles_to_xrefs(source.value),
+        lineno=source.lineno,
+        endlineno=source.endlineno,
+        parent=source.parent,
+    )
+    # Each of these sections describes one value, including when it is a tuple.
+    # Physical line breaks in the prose do not start new return values.
+    for section in doc.parse(
+        griffe.Parser.google, returns_multiple_items=False, receives_multiple_items=False
+    ):
         kind = section.kind.value
         if kind == "text":
-            sections.append({"kind": "text", "value": _roles_to_xrefs(section.value)})
+            sections.append({"kind": "text", "value": _fence_literals(section.value)})
         elif kind in {"parameters", "other parameters", "attributes"}:
             sections.append(
                 {
@@ -166,7 +175,7 @@ def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
                         {
                             "name": item.name,
                             "annotation": _annotation_tokens(item.annotation),
-                            "description": _roles_to_xrefs(item.description),
+                            "description": _fence_literals(item.description),
                             **(
                                 {"default": str(item.value)}
                                 if getattr(item, "value", None) is not None
@@ -185,7 +194,7 @@ def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
                         {
                             "name": item.name or None,
                             "annotation": _annotation_tokens(item.annotation),
-                            "description": _roles_to_xrefs(item.description),
+                            "description": _fence_literals(item.description),
                         }
                         for item in section.value
                     ],
@@ -198,7 +207,7 @@ def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
                     "items": [
                         {
                             "annotation": _annotation_tokens(item.annotation),
-                            "description": _roles_to_xrefs(item.description),
+                            "description": _fence_literals(item.description),
                         }
                         for item in section.value
                     ],
@@ -217,7 +226,7 @@ def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
             if description.lstrip().startswith(">>>"):
                 value = f"```python\n{description}\n```"
             else:
-                value = _roles_to_xrefs(description)
+                value = _fence_literals(description)
             sections.append(
                 {
                     "kind": "admonition",
@@ -226,9 +235,9 @@ def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
                 }
             )
         elif kind == "deprecated":
-            sections.append({"kind": "deprecated", "value": _roles_to_xrefs(section.value)})
+            sections.append({"kind": "deprecated", "value": _fence_literals(section.value)})
         else:
-            sections.append({"kind": "text", "value": _roles_to_xrefs(str(section.value))})
+            sections.append({"kind": "text", "value": _fence_literals(str(section.value))})
     return sections
 
 
@@ -401,7 +410,7 @@ def _serialize_attribute(attr: griffe.Attribute, name: str) -> dict[str, Any]:
             start -= 1
         if start < end:
             text = "\n".join(line[2:].removeprefix(" ") for line in lines[start:end])
-            description = [{"kind": "text", "value": _roles_to_xrefs(text)}]
+            description = [{"kind": "text", "value": _fence_literals(_roles_to_xrefs(text))}]
     return {
         "kind": "attribute",
         "name": name,

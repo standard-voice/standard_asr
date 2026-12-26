@@ -348,3 +348,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 原 C R6 和 `tests/test_capabilities.py:726–743` 都說根物件沒有 `supported`。一般宣告確實如此。另試 `Capabilities.model_validate({"supported": True})` 時，Python 允許該鍵，`to_protocol_dict()` 保留它，但 `supports("supported")` 為假。提示詞的 `constraints` 也能保留同名額外鍵，本身仍不受支援。已知分組及模式的輸出改由計算結果覆蓋，例如 `timestamps.mode="none"` 搭配額外 `supported=True` 仍輸出假。`role` 有容器專屬檢查（同測試檔第 1551 行起），`supported` 沒有對等規則。
 
 依 `contract/capabilities.py` 的 `_get_child`、`_derive_supported` 和 `_to_canonical`，分開寫出規格和現況。另一例是非 `x_*` 的未知欄位若為含 `mode` 的字典，輸出也可能有推算的 `supported`，查詢仍會忽略該路徑。建議另案釐清 C R2 保留未知內容與 C R6 產生衍生欄位的邊界。未改序列化。
+
+## 第二輪實讀發現 API 回傳值被按行切斷
+
+在 360 像素寬的畫面開啟 `Capabilities.can_request`，同一段說明的每一行前面都出現 `bool`。根因是 `docs/site/scripts/dump_api.py` 直接採用 Griffe 的 Google 解析預設。每個齊頭的實體行被當成獨立的回傳值或產出值。句首 `A :class:` 還會把冠詞讀成回傳值名稱，連結遺失。修改解析順序，先處理角色連結，再依來源的單值約定解析 `Returns`、`Yields` 和 `Receives`，保留函式本身的型別。元組也算一個回傳值。程式碼範例仍在分節後才處理縮排。
+
+新增 `tests/test_dump_api.py` 的函式及產生器兩案。檢查這輪 131 個回傳段和 4 個產出段，每段都只有一個值。重新輸出、型別檢查與 23 項產生器測試通過。於桌面和手機驗證說明連續、型別只有一份。

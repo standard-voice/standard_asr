@@ -173,6 +173,37 @@ def test_documented_init_sections_reach_the_class_record(record: dict[str, Any])
     assert [item["name"] for item in parameter_items] == ["level"]
 
 
+@pytest.mark.parametrize(("heading", "kind"), [("Returns", "returns"), ("Yields", "yields")])
+def test_wrapped_result_keeps_one_type_and_its_link(
+    tmp_path: Path, heading: str, kind: str
+) -> None:
+    """A wrapped description belongs to one result even when it starts with a Sphinx role."""
+    source = f'''from typing import Iterator
+
+class Report:
+    """The outcome."""
+
+def read() -> {"Report" if kind == "returns" else "Iterator[Report]"}:
+    """Read a report.
+
+    {heading}:
+        A :class:`Report` with details about
+        the most recent call.
+    """
+    {"return" if kind == "returns" else "yield"} Report()
+'''
+    (tmp_path / "reports.py").write_text(source, encoding="utf-8")
+    pkg = griffe.load("reports", search_paths=[tmp_path], docstring_parser=griffe.Parser.google)
+    sections = dump_api._docstring_sections(pkg["read"])
+    section = next(s for s in sections if s["kind"] == kind)
+    (result,) = section["items"]
+    assert result["name"] is None
+    assert "".join(t["text"] for t in result["annotation"]) == "Report"
+    assert " ".join(result["description"].split()) == (
+        "A [`Report`](xref:Report) with details about the most recent call."
+    )
+
+
 def test_variadic_parameters_carry_no_synthetic_default(record: dict[str, Any]) -> None:
     """The synthetic () / {} defaults on *args / **kwargs are not published."""
     combine = _member(record, "combine")
