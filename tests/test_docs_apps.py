@@ -333,6 +333,47 @@ def test_selection_and_switching(recording: None) -> None:
     assert example["result"].text == "Decoded 16000 samples"
 
 
+def test_form_uses_the_selected_schema_and_keeps_secrets_off_screen(recording: None) -> None:
+    from standard_asr import ConfigurationRequiredError
+
+    form = _run_guide("settings")
+    prompts: list[str] = []
+
+    def answer(prompt: str) -> str:
+        prompts.append(prompt)
+        return {"device": "cpu", "tags": '["talk"]'}.get(prompt.split()[0], "")
+
+    form["input"] = answer
+    engine = form["configure"]("faster-whisper/tiny")
+    assert engine.config.device == "cpu"
+    assert not any(p.startswith(("engine ", "strict ", "allow_private_urls ")) for p in prompts)
+
+    # Try the form with a plugin from another guide. The caller can build
+    # the form even though it cannot construct the engine without a key.
+    service: dict[str, Any] = {}
+    source = _examples("engine-authors/configuration.md")[0]
+    exec(compile(source, "service.py", "exec", dont_inherit=True), service)
+    config = service["ServiceConfig"]
+    schema = config.model_json_schema()
+    hidden: list[str] = []
+
+    def password(prompt: str) -> str:
+        hidden.append(prompt)
+        return "  test credential  " if len(hidden) > 1 else ""
+
+    form["getpass"] = password
+    with pytest.raises(ConfigurationRequiredError):
+        config.from_env("my-service", environ={}, **form["ask"](schema))
+    values = form["ask"](schema)
+    assert hidden == ["api_key * (hidden): "] * 2
+    assert not any("api_key" in p for p in prompts)
+    assert "region" not in values
+    settings = config.from_env("my-service", environ={}, **values)
+    assert settings.region == "east" and settings.tags == ["talk"]
+    assert settings.api_key.get_secret_value() == "  test credential  "
+    assert "test credential" not in str(settings.public_dump())
+
+
 def test_picker_discovers_new_presets_without_an_application_edit(
     recording: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

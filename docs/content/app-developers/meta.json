@@ -3,6 +3,7 @@
   "defaultOpen": true,
   "pages": [
     "discover-and-use",
+    "settings",
     "model-files",
     "audio",
     "request-options",

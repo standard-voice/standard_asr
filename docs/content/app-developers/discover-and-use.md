@@ -47,7 +47,7 @@ if schema is not None:
 
 `engine_class()` imports the plugin and resolves the class. Before interpreting the class's declarations, call `require_engine_protocol()`. It returns the checked properties or raises an error such as `ProtocolCompatibilityError`. Listing the key alone cannot detect an incompatible plugin.
 
-`config_schema()` checks compatibility itself. It returns JSON Schema or `None` when the engine declares no configuration type. Use the schema to build a settings form before creating an engine that requires credentials. Treat `writeOnly` password fields as secrets. Never log the form values.
+`config_schema()` checks compatibility itself. It returns JSON Schema or `None` when the engine declares no configuration type. You can [build a settings form](./settings.md) before creating an engine that requires credentials. Treat `writeOnly` password fields as secrets. Never log the form values.
 
 ## Create the selected engine {#2-create-an-engine}
 

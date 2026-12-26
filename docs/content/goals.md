@@ -47,7 +47,7 @@ A downloadable plugin template is planned. You can already [build a working test
 
 ### G.3.1 Generate forms from the engine's declarations {#g-3-1}
 
-An engine should describe its settings and request options with Pydantic models. Applications can read the [JSON Schema for settings](./app-developers/discover-and-use.md#inspect-declarations) before constructing the engine. The plugin must [mark secrets](./engine-authors/configuration.md#credentials) so a form can hide them. The application still has to collect credentials and decide how to store them.
+An engine should describe its settings and request options with Pydantic models. Applications can [build a form from JSON Schema](./app-developers/settings.md) before constructing the engine. The plugin must [mark secrets](./engine-authors/configuration.md#credentials) so a form can hide them. The application still has to collect credentials and decide how to store them.
 
 ### G.3.2 Find newly installed models {#g-3-2}
 

@@ -286,7 +286,7 @@
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/choose-a-plugin.md` | 手上有應用程式的使用者 | 只說要裝外掛，沒有說要裝在哪裡 | 區分應用程式、Python 環境和伺服器，評估語言與音訊去向 | 兩個安裝環境的 list、show、status，以及網頁入口 |
-| `tests/test_docs_apps.py` | 應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 18 項，含選單、首頁事件和字幕修訂 |
+| `tests/test_docs_apps.py` | 應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 19 項，含設定表單、首頁事件和字幕修訂 |
 | `docs/content/two-engines.md` | 應用開發者試用第二個引擎 | 舊例只改一個常數並假定模型可用 | 提供測試錄音與可執行的選單，先比較能力再選擇下載 | Python 3.13，2→9 個選項，第二種權重未取得 |
 | `docs/examples/pocketsphinx/pyproject.toml` | 直接安裝教學結果 | 從三篇作者文件組合檔案妨礙試用 | 獨立套件，只註冊兩個辨識預設 | 建置、安裝、pip check、CLI 合規 |
 | `docs/examples/pocketsphinx/my_engine.py` | 比較錄音與串流辨識 | 不能把固定測試回傳當作真實逐字稿 | 整理兩種預設，拿掉固定回應，使用 from_env | 獨立環境真實錄音與 CI 替身 |
@@ -296,3 +296,4 @@
 | `docs/site/app/layout.tsx` | 網站描述 | 未表明如何接入 | 標明 Python、HTTP 和 WebSocket | 建置和 HTML |
 | `docs/site/lib/layout.shared.tsx` | 導覽列辨識 | 極小圖示重複顯示專案名稱 | 顯示一次名稱與原有藍色標記 | 日夜模式 |
 | `docs/site/components/code-card.tsx` | 兩端接入範例 | 手機範例右側遭截斷 | 縮短範例與調整首頁程式碼卡片分行 | 320、375 和桌面寬度 |
+| `docs/content/app-developers/settings.md` | 應用開發者處理未知外掛 | 只取得設定結構，沒有表單或保護憑證的流程 | 終端機依欄位產生提示，區分未填、無效與缺必要設定 | 真實終端機、兩個外掛、必填憑證、JSON、無法隱藏輸入等分支 |
