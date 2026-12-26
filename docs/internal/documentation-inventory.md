@@ -147,7 +147,7 @@
 | `docs/content/specification/artifact-lifecycle.md` | 推理工件与协议版本 | 原第 914–989 行 | AR.1 移至 protocol-version.md，按宣告、狀態、取得、錯誤和安全整理 | 已核對 AR.2–10，工件測試 159 項通過 |
 | `docs/content/specification/streaming.md` | 流式接口与能力 | 原第 993–1114、1479–1587 行 | 分開輸入與輸出，字幕依閱讀順序更新並處理終止錯誤 | 已核對簽名、16 組呼叫、三段程式與七個診斷碼 |
 | `docs/content/specification/streaming-events.md` | 事件与稳定文本 | 原第 1117–1284 行 | 事件字段、稳定文本的边界、心跳及音频时间。 | 已拆頁，待核 |
-| `docs/content/specification/streaming-segments.md` | 分段与替换 | 原第 1287–1370 行 | 分段状态、替换顺序、终态及关闭后的限制。 | 已拆頁，待核 |
+| `docs/content/specification/streaming-segments.md` | 分段与替换 | 原第 1287–1370 行 | 用顯示順序和範例解釋替換，區分關閉與撤回 | 已比對實際事件序列、六種替換診斷及 121 項測試 |
 | `docs/content/specification/streaming-sessions.md` | 会话与错误处理 | 原第 1373–1476 行 | 发送与结束、超时、错误、重连、背压和同步接口。 | 已拆頁，待核 |
 
 ## 協議版本

@@ -1,91 +1,123 @@
 ---
 title: 分段与替换
-description: 分段状态、替换顺序、终态及关闭后的限制。
+description: 如何原位替换已显示的段，哪些段可以撤回，以及 final 和 closed 分别保证什么。
 lang: zh-Hans
 ---
 
 # 分段与替换 — NORMATIVE {#streaming-segments}
 
-## 5. 段生命周期 {#st-5}
+## 5. 段的生命周期 {#st-5}
 
-### 5.1 状态机 {#st-5-1}
+每个 `segment_id` 在一次会话中标识一个段。`partial` 和 `final` 更新该段。引擎要合并相邻段、拆段或重新分配说话人时，用 `supersede` 撤回旧段，再为新段发送文字。段的 ID 一旦撤回就不能复用。
 
-每个 `segment_id` 有一个生命周期，按以下规则转移：
+### 5.1 哪些状态可以转移 {#st-5-1}
 
-| 当前状态 | 合法事件 | 转移到 |
-|---|---|---|
-| `open`（刚出现的新段） | `partial`(同 id) | `open`（停留） |
-| `open` | `final`(同 id) | `final` |
-| `open` | `closed`(同 id，`finality=closed`) | `closed`（无需先经过普通 `final`——一步定稿合法） |
-| `open` | `supersede`(该 id 在 `old_ids` 中) | `superseded` |
-| `final` | `supersede`(该 id 在 `old_ids` 中) | `superseded` |
-| `final` | `closed`(同 id，`finality=closed`) | `closed` |
-| `closed` | —（终态） | `closed` |
-| `superseded` | —（终态） | `superseded` |
+第一次收到某个 ID 的 `partial` 或 `final` 时，该段就已声明。列入 `supersede.new_ids` 也算声明，即使还没有文字。下表的 `closed` 代表 `type="final"` 且 `finality="closed"` 的事件。
 
-**不合法的转移**（MUST NOT 发生，适配器 MUST 抑制）：
-- 同一 id 的 `partial` 在 `final` 之后。
-- 同一 id 的 `partial`/`final` 在 `closed` 之后。
-- `closed` 段出现在任何 `supersede` 的 `old_ids` 中。
+| 当前状态 | 能接受的事件 | 新状态 |
+| --- | --- | --- |
+| `open`，包括刚声明的段 | 同一 ID 的 `partial` | 仍为 `open` |
+| `open` | 普通 `final` | `final` |
+| `open` 或 `final` | `closed` | `closed` |
+| `open` 或 `final` | ID 出现在 `supersede.old_ids` 中 | `superseded` |
+| `closed` 或 `superseded` | 不再接受该 ID 的更新或撤回 | 不变 |
 
-### 5.2 `supersede`（段替换） {#st-5-2}
+引擎 MUST NOT 发送表中不允许的转移，适配器 MUST 抑制上游的此类更新。例如，普通 `final` 之后不能再发 `partial` 或重复普通 `final`。已关闭或撤回的段不能再接收文字。一个段可以直接以 `closed` 定稿，无须先发 `partial` 或普通 `final`。
 
-有的引擎会在事后调整已经送出的段：把两段合并、把一段拆开、重新识别一段还没有定的文字，或者把一段改派给另一位说话人（说话人分离的结果常常晚于文字）。`supersede` 就是为此设计的：
+### 5.2 用 `supersede` 替换段 {#st-5-2}
 
-```
-supersede(old_ids=["seg-3","seg-4"], new_ids=["seg-5"])
-```
+假设画面上已有 `"Tea now."`。引擎发现第一段需要重新识别，撤回 `a` 并声明 `c`。新段取得 `a` 的位置。哪怕 `c` 的文字最后到达，它也排在 `b` 前面。
 
-意思是"原来的 seg-3 和 seg-4 作废，用新的 seg-5 替代"。之后 seg-5 会像正常段一样收到 `partial` → `final`。
+| 收到的事件 | 阅读顺序 | 显示文字 |
+| --- | --- | --- |
+| `final(a, "Tea")` | `a` | `"Tea"` |
+| `final(b, " now.")` | `a, b` | `"Tea now."` |
+| `supersede([a], [c])` | `c, b` | `" now."` |
+| `partial(c, "Coff")` | `c, b` | `"Coff now."` |
+| `final(c, "Coffee")` | `c, b` | `"Coffee now."` |
 
-**核心 reduce（每个 compliant 应用 MUST 实现）**：
+#### 应用如何更新显示 {#replace-in-place}
+
+每个合规应用都 MUST 实现以下更新规则。即使当前引擎声明 `streaming.re_segments` 不受支持，应用也 MUST 保留处理替换的逻辑，以便切换引擎。
+
+1. 维护存活段的阅读顺序和每个 ID 最新的完整文本。一个独立的新段首次出现时，追加到列表末尾。已有 ID 的新文字覆盖旧文字。
+2. 收到 `supersede` 时，从列表中移除 `old_ids` 对应的连续区间，删除它们的文字，并在原位置按顺序插入 `new_ids`。新列表为空就是纯删除。
+3. 为新段预留位置，尚无文字时显示空串。收到第一个 `partial` 或 `final` 就更新该位置。按 [TR.1](./transcription-result.md#segment-join) 直接串接文字，不加分隔符。
+
+没有时间戳时，阅读顺序是确定位置的唯一依据。只用字典的插入顺序，上例就会错误地显示为 `" now.Coffee"`。
+
+Python 的 `reduce_event` 就地更新顺序和文本。下面的例子可以直接执行。
 
 ```python
-order: list[str] = []  # 存活段 id 的阅读顺序（列表顺序即阅读顺序）
-texts: dict[str, str] = {}  # segment_id -> 当前文本
+from standard_asr import TranscriptionEvent as Event
+from standard_asr.runtime.streaming import reduce_event
 
-if event.type in ("partial", "final"):
-    if event.segment_id not in order:
-        order.append(event.segment_id)  # 首次宣告认领下一个阅读位置
-    texts[event.segment_id] = event.text  # 显示 / 提交
-elif event.type == "supersede":
-    pos = order.index(event.old_ids[0])  # 旧块起点（old_ids 连续、按阅读顺序）
-    for old_id in event.old_ids:
-        order.remove(old_id)  # 退休旧段
-        texts.pop(old_id, None)
-    order[pos:pos] = event.new_ids  # 新段原位接管旧块的阅读位置
-# 显示文本 = 按 order 直接串接 texts，不加分隔符（§TR.1）；new_ids 的内容随后经 partial/final 到达
+events = [
+    Event.final("a", "Tea"),
+    Event.final("b", " now."),
+    Event.supersede(["a"], ["c"]),
+    Event.partial("c", "Coff"),
+    Event.final("c", "Coffee"),
+]
+order: list[str] = []
+texts: dict[str, str] = {}
+for event in events:
+    reduce_event(order, texts, event)
+    print("".join(texts.get(key, "") for key in order))
+
+assert order == ["c", "b"]
+assert texts == {"b": " now.", "c": "Coffee"}
 ```
 
-状态是**阅读顺序列表 + 文本映射**而非裸映射：无时间戳流（`start=null`）的阅读顺序就是列表顺序（§TR），而 mid-stream 的 `supersede` 必须把替换段**原位**接进被退休块的位置——裸 dict 只能在末尾追加，会静默改变词序（cardinal sin）。参考实现 `runtime.streaming.reduce_event` 与上述逐行一致（对违反 placement 不变量的事件 fail-loud；经 `TranscriptionSession` 驱动时守卫已先抑制它们）。
+#### 适配器如何声明替换 {#supersede-order}
 
-**`supersede` 是核心事件（非可选）**——即使 `re_segments` capability 为 `false`（引擎承诺不发 supersede），应用代码也 MUST 包含上面的 reduce 逻辑。这样无论切换到任何引擎都安全。
+`old_ids` 至少有一个 ID。`old_ids` 与 `new_ids` MUST 没有交集，两个列表各自内部也 MUST NOT 有重复 ID。这些条件在构造 `TranscriptionEvent` 时检查。
 
-**规则与不变量**：
-- `old_ids` 与 `new_ids` **MUST 无交集**——一个被替换的 id 不会被复用；id 一旦出现在 `old_ids` 中即退休。两个列表各自内部也 **MUST NOT 重复** id——lineage 是 set-to-set（见下），`old_ids`/`new_ids` 本质是集合：`old_ids` 重复 = 同一段退休两次；`new_ids` 重复会使守卫的跨说话人鸽笼计数把同一段计两次。三条皆**构造期拒绝**。
-- **顺序语义**：`old_ids` 与 `new_ids` 都 MUST 按**阅读（时间）顺序**排列——这是下面「原位替换」规则的前提。
-- **连续区间与原位替换（placement，normative）**：`old_ids` MUST 构成**当前存活阅读顺序**中的一个**连续区间**，且事件内顺序与存活顺序一致；`new_ids` MUST **原位**接管该区间的阅读位置（区间内按 `new_ids` 顺序）。每个段 id 在**首次宣告**时（收到首个 `partial`/`final`，或作为 `supersede` 的 `new_ids` 被引入）认领当前阅读顺序的下一个位置。这是无时间戳流（`start=null`，列表顺序即阅读顺序，见 §TR）在 supersede 后仍有确定阅读顺序的**唯一**依据——把替换段当作新段追加到末尾会静默改变最终词序（cardinal sin：`final(a,"hi") final(b," world") supersede([a],[a2]) final(a2,"HI")` 的正确归约是 `HI world`，追加式归约给出 ` worldHI`）。语义根据：supersede 表达对一段**连续语音区间**的重转写（合并/拆分**相邻**段）——跨越无关存活段的"替换"没有连贯语义。非连续或乱序的 `old_ids` 使整个 supersede 事件被**抑制**并发 **`supersede_noncontiguous_old_ids`** diagnostic（strict 模式下会话以 code 为 `engine_error` 的终态 `error` 事件结束；抑制语义与跨说话人合并禁令一致：旧段继续存活、新段以全新段到达、归约可能出现重复文本——只伤害不合规适配器）。
-- `new_ids` 中的段可能先以 `partial` 到达（不一定立刻是 `final`）——应用的 reduce 应在 `new_ids` 的第一个事件到达时就开始渲染新段文本。
-- **排序**：`supersede` 事件 MUST 在其 `new_ids` 的任何 `partial`/`final` 之前投递；`old_ids` 中的 id 必须在之前已被**宣告**过——「宣告」= 收到过至少一个 `partial` / `final`，**或**作为更早一次 `supersede` 的 `new_ids` 被引入（链式 supersede `A→B`、`B→C` 中，`B` 即使从未收到 partial/final 也算已宣告）。
-- **`supersede` 是整段撤回（normative）**：`supersede` 撤回 `old_ids` 中的每个段，连同它们的稳定文本（§4.2）。标准层在 `supersede` 上**不比较任何文字**。新段（`new_ids`）是全新的段：每个新段的稳定文本都从空开始，按 §4.2 的规则各自增长。新段的文字与被撤回的文字相同、部分相同或完全不同，都合法。
-  - **为什么不跨 `supersede` 保护稳定文字**：协议不携带「旧段的哪些字对应新段的哪些字」（见下方 lineage 条）。没有这个对应关系，任何「旧的稳定文字必须留在新段里」的规则都只能靠字符串比较去近似。这种近似会拒绝正确的替换（旧段之间隔着还不稳定的文字时），也会放行错误的替换（有重复的词时）。业界调查也没有显示需要它：调查中没有发现哪个引擎有文档说明，它会在把文字标为稳定之后，再靠重新切段改写其中的**用词**（火山引擎 `fixed_prefix_result` 的行为未能确认）。事后会变的是分段、说话人归属，以及由 `closed` 承载的格式化重述。
-  - **应用怎么处理**：把 `supersede` 当作明确的撤回通知：丢掉从 `old_ids` 得到的显示和已经做的工作，从 `new_ids` 重新开始。这正是上面的核心 reduce 做的事，每个应用本来就必须实现它。
-  - **引擎的义务**：`supersede` 不必对应上游引擎的某个撤回事件：适配器自己累积文字、切段，或把晚到的说话人结果对应到段上时，也可能需要撤回或重新切分已经送出的段。但把自己还会改写的文字标成稳定、再靠 `supersede` 改掉，是不诚实的适配。标准层查不出这种做法，责任在适配器。
-- **跨说话人合并禁令（normative）**：引擎 MUST NOT 把携带**不同** speaker 的段 supersede 进单一新段——合并后的段只有一个 `speaker` 字段，无论选谁，另一人说的文字都被静默错误归属；set-to-set lineage（见下）原理上无法保留 per-speaker 归属。标准层的运行时守卫做**鸽笼式**最佳努力执行：当退休旧段（`old_ids`）各自**最后已知**的非 `None` speaker 互不相同（≥2 个不同标签），且 `new_ids` 非空而数量**少于**这些不同标签的数量（跨 speaker 合并不可避免；典型即多→1）时，MUST 抑制整个 `supersede` 事件并发 `supersede_cross_speaker_merge` diagnostic。set-to-set lineage 证明不了更细的映射，其余形态（如等基数换牌）仅由本条 MUST NOT 约束——守卫检不出（合规重放共用同一鸽笼守卫，同样检不出），是防线不是完备判定。**被抑制 supersede 的副作用（明示）**：旧段在应用/归约器中继续存活，而 `new_ids` 的段随后以全新段到达——归约结果出现**重复文本**。这是既有「只伤害不合规适配器」立场的延续；合法引擎（同 speaker 合并、保 speaker 拆分）不受影响。
-- `re_segments` capability：`false` 表示引擎承诺不发 `supersede`，所以普通 `final` 之后，文字唯一还可能有的变化是一次 `closed` 重述（§4.2「各阶段还允许什么变化」）；`true` 表示可能发。
-- **lineage 是 set-to-set（当前已知限制）**：`old_ids`/`new_ids` 表达 re-segmentation 的**基数**（哪些退休、哪些出现），但**不**承载 per-old→per-new 的逐对映射——merge+split（多→多）时无法判定某个新段具体源自哪个旧段。规范不要求逐对映射；正因为没有映射，标准层不跨 `supersede` 比较文字，被撤回的段连同稳定文本一起撤回（上）。逐对 edit-ops/diff 是 §10 deferred 方向（additive-later）。
+两个列表都 MUST 按阅读顺序排列。`old_ids` MUST 是当前存活段中的一个连续区间，且顺序与列表一致。`new_ids` MUST 原位接管这个区间。要合并不相邻的两段，不能跨过它们之间仍然存活的段。
 
-### 5.3 两级终态 {#st-5-3}
+`supersede` MUST 先于任一新 ID 的 `partial` 或 `final` 到达。旧 ID 都要已经声明，新 ID 都要从未用过。可以连续用 `A → B`、`B → C` 替换，即使 `B` 从未收到文字。生成 ID 的规则见 [§3.4](./streaming.md#st-3-4)。
 
-- **`final`**：该段的文本**不再因新音频而改变**（整段稳定）——但仍可能被 `supersede` 整段撤回，或被 `closed` 事件原位修正一次（后处理标点/ITN/大小写修正）。
-- **`closed`**：该段**彻底不可变**——连后处理修正都不会再有。`closed` 段 MUST NOT 出现在任何后续 `supersede` 的 `old_ids` 中。
+#### 撤回的范围 {#withdrawal}
 
-引擎通过 `finality_level` capability 声明它能保证到哪一级。**默认保守**：若引擎无法确认 `final` 后是否还会有后处理修正，MUST 声明 `final`、MUST NOT 声明 `closed`。声明 `mode="closed"` 给引擎带来什么义务，见 §4.2「各阶段还允许什么变化」。
+撤回覆盖整个段，包括此前的稳定文本和说话人。应用丢弃这个段的显示，撤销由它触发的可撤销工作。每个新段的稳定前缀从空开始，遵循[§4.2](./streaming-events.md#st-4-2)。
 
-`closed` 事件的格式：对同一 `segment_id` 再发一次 `final`，携带 `finality="closed"` 标记（文本可能因后处理而有变化——例如补了标点）。此后该 id 进入终态。
+协议说明哪些段被撤回、哪些段接替它们，没有逐段或逐字对应关系。多段替换为多段时，不能从两个列表的下标推断来源。标准层不比较替换前后的文字。两边文本相同、部分相同或完全不同都合法。靠字符串匹配追踪重复词或夹在未稳定内容之间的词可能误判。
 
-**已知限制**：一个段在 `final` 之后只能被原位修正一次，就是 `closed`（它也可以同时修正 speaker）；`closed` 之后，这个段不能再被 `supersede`。如果引擎会对同一段多次修订说话人，它每修订一次就发一个 `supersede`，用文字不变的新段替换旧段（1→1 或 1→多）。最后一次修订之后才发 `closed`。引擎声明 `streaming.finality_level` 为 `mode="final"` 时，也可以不发；声明 `mode="closed"` 时，到达 `final` 又没有被撤回的段要在会话以 `done` 结束之前到达 `closed`（§4.2「各阶段还允许什么变化」）。
+适配器可以因自己切段或收到较晚的说话人信息而主动发起替换，即使上游没有撤回事件。它仍有责任正确标示稳定文本，不能把明知还要改写的词先标为稳定，再靠替换改掉。完整的逐项编辑记录尚未纳入协议。
 
-### 5.4 `closed` 与 `re_segments=false` 的交互 {#st-5-4}
+#### 不同说话人的段不能合成一段 {#cross-speaker-merge}
 
-当引擎声明 `re_segments=false`（不发 `supersede`；普通 `final` 之后，文字唯一还可能有的变化是一次 `closed` 重述）时，`closed` 事件仍然可能**原位修改文本**（例如加标点），这不算"重分段"——段的 id 和边界不变，只是内容被后处理修正。应用在收到 `closed` 事件时应当用新文本**替换**（非追加）已显示的内容。
+引擎 MUST NOT 把带不同说话人标签的段合成一个新段。新段只能有一个段级标签，合并会让其中一人的话被归给别人。
+
+标准层检查每个旧段最后接受的非 `None` 段级标签。若有至少两种不同标签，且不同新 ID 数量大于零、少于不同标签数，标准层 MUST 抑制整个事件并报告 `supersede_cross_speaker_merge`。例如，两个不同说话人的段合成一个就会触发。纯删除不触发。
+
+即使检查通过，适配器仍 MUST NOT 在替换中把不同说话人的话归到同一新段。新段数够多也不代表分配正确。Python 会话和合规重放都只看事件上的段级标签，不根据词标签推断。即使[归约结果](./transcription-result.md#speaker-inheritance)能从词推算出不同的段级说话人，也不能依赖这项检查发现错误。
+
+#### 违规时哪些段还在 {#supersede-diagnostics}
+
+会话按顺序检查旧 ID 是否已声明、是否仍能替换、新 ID 是否首次出现、旧区间是否连续，最后检查跨说话人合并。以下是与替换有关的诊断。
+
+| 诊断码 | 事件的问题 |
+| --- | --- |
+| `supersede_unknown_old_id` | 旧 ID 从未声明 |
+| `lifecycle_closed_superseded` | 旧段已关闭 |
+| `lifecycle_retired_resuperseded` | 旧段已撤回 |
+| `supersede_reintroduces_segment` | 新 ID 曾用过，或替换事件晚于新段的文字到达 |
+| `supersede_noncontiguous_old_ids` | 旧 ID 不连续或顺序不对 |
+| `supersede_cross_speaker_merge` | 新段数不足以保留不同的段级说话人 |
+
+默认情况下，违规的替换事件不会交给应用。旧段仍在，后面首次出现的 ID 会当作全新段处理，因此结果可能出现重复文字。启用 `strict_lifecycle=True` 时，会话改以 `engine_error` 终止。与此不同，合法替换仅违反 `re_segments` 声明时，默认仍然投递并[报告能力违规](./streaming.md#streaming-violations)。
+
+`reduce_event` 只负责显示。它能在找不到旧位置、旧区间顺序不对或新 ID 已占有位置时抛出 `ValueError`，没有保存全部历史状态。独立的 `StreamReducer` 也不能代替会话检查关闭和说话人规则。验证引擎原始事件序列请用 `check_event_sequence`。
+
+### 5.3 普通定稿和关闭 {#st-5-3}
+
+普通 `final` 表示这段文字不再随新音频改变。它仍可能整段撤回，或通过一次 `closed` 原位更新标点、大小写、数字写法等呈现形式。关闭时还可以修正说话人。`closed` 之后段已不可变，MUST NOT 再出现在 `supersede.old_ids` 中。
+
+不能确定是否还有后处理修订的引擎 MUST 声明 `streaming.finality_level.mode="final"`，MUST NOT 声明 `"closed"`。声明 `"final"` 的引擎可以发 `closed`，但不保证每段都发。声明 `"closed"` 的引擎在发 `done` 之前，要让每个已定稿且没有撤回的段都到达 `closed`。
+
+如果定稿之后还要多次修订说话人，每次用 `supersede` 换成一个或多个新段，保留原话。等最后一次修订完成再关闭段。
+
+### 5.4 不允许重分段时还能做什么 {#st-5-4}
+
+`streaming.re_segments` 不支持表示引擎承诺不发 `supersede`。它仍可对同一 ID 发出 `closed`。例如，普通 `final` 为 `"Coffee"`，随后 `closed` 为 `"Coffee."`。段的 ID 和边界不变。应用替换屏幕上的原文，不能显示成 `"CoffeeCoffee."`。
