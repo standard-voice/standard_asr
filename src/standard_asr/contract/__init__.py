@@ -1,14 +1,9 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The protocol data model: the types every party shares.
+"""Shared types for model declarations, requests, results, and errors.
 
-Capability declarations, runtime parameters, transcription results, engine
-properties, language handling, and the exception hierarchy. These modules are
-the vocabulary of the standard -- applications, engines, and the toolchain all
-speak in these types.
-
-This is an internal grouping package: import public names from
-:mod:`standard_asr` (application surface) or :mod:`standard_asr.engine`
-(engine-author surface) instead of from here.
+Applications can import common request and result types from :mod:`standard_asr`. Engine authors
+can import the declaration types and the values they return from :mod:`standard_asr.engine`. This
+package groups the modules that define those types.
 """

@@ -1,13 +1,10 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The request execution machinery.
+"""Apply the protocol to individual requests.
 
-The engine interface and template method (:mod:`~standard_asr.runtime.interface`),
-typed engine configuration, runtime-parameter gating, the streaming session
-layer, model-download policy, and credential-safe error rendering.
-
-This is an internal grouping package: import public names from
-:mod:`standard_asr` (application surface) or :mod:`standard_asr.engine`
-(engine-author surface) instead of from here.
+The modules here define the engine interface, handle settings and model downloads, check requested
+features, and run streaming sessions. They also help callers report validation failures without
+echoing input values. Applications can import :class:`StandardASR` from :mod:`standard_asr`.
+Plugin authors can import :class:`EngineBase` from :mod:`standard_asr.engine`.
 """

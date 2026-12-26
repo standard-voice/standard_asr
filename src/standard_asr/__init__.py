@@ -1,29 +1,15 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Standard ASR -- the open interface between applications and ASR engines.
+"""Use installed speech recognition engines through a common Python interface.
 
-This top-level namespace is the **application-developer surface**: discover an
-engine, inspect its inference artifacts when needed, hand it audio, read a
-constant-shape result, and optionally stream. That is the whole 80% path::
+Call :func:`discover_models` to see the model keys available in this environment. Pass one of them
+to :meth:`ModelRegistry.create` to construct an engine. The plugin supplies the recognizer and
+determines which settings, audio formats, and model files it needs.
 
-    from standard_asr import discover_models, RuntimeParams
-
-    registry = discover_models()
-    engine = registry.create("faster-whisper/large-v3")
-    result = engine.transcribe("meeting.wav", RuntimeParams(language="en"))
-    print(result.text)
-
-The deeper surfaces live in dedicated, audience-signaling submodules so the names
-you reach for are never buried under names you don't:
-
-- :mod:`standard_asr.engine` -- everything an **engine author** implements and
-  declares (``EngineBase``, the config/properties surface, the full capability
-  vocabulary).
-- :mod:`standard_asr.compliance` -- the compliance checks an engine author runs
-  against their plugin.
-- granular modules (:mod:`standard_asr.audio.wire`, :mod:`standard_asr.audio.negotiation`,
-  ``...``) expose the framework internals for advanced use.
+A batch call returns a :class:`TranscriptionResult`. A streaming call gives you a
+:class:`TranscriptionSession`. Check support for the mode and options on the configured engine
+before making a request.
 """
 
 from standard_asr.audio.format import AudioFormat

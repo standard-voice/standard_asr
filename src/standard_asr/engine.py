@@ -1,49 +1,16 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Engine-author surface: everything you need to build a compliant ASR plugin.
+"""Types and helpers for implementing a Standard ASR plugin.
 
-This module is the **single import path for engine authors**. Where the top-level
-``standard_asr`` namespace is curated for *application* developers (discover an
-engine, pass audio, read a result), ``standard_asr.engine`` aggregates the types
-an *engine* author implements and declares against:
+Most engines inherit from :class:`EngineBase`. Describe a preset with :class:`BaseProperties`,
+:class:`Capabilities`, and :class:`DeclaredEngineMetadata`. For batch recognition, implement
+:meth:`EngineBase._transcribe`. For streaming, return an unopened :class:`TranscriptionSession`
+from :meth:`EngineBase._start_transcription`.
 
-- the base class and protocol (:class:`EngineBase`, :class:`StandardASR`),
-  plus the standard session-establishment wire-format rule
-  (:func:`ensure_wire_format_supported`) for structural engines that implement
-  their own establishment guard;
-- the typed config surface (:class:`BaseConfig`, the applicability mixins,
-  :func:`secret_field`);
-- static I/O metadata (:class:`BaseProperties`, :class:`SampleRateRange`,
-  :class:`InputKind`), declared operational metadata
-  (:class:`DeclaredEngineMetadata`), and the :func:`sample_rate_accepted` /
-  :func:`nearest_accepted_sample_rate` helpers an engine reuses so its
-  ``accepted_sample_rates`` membership and resample-target choices match the
-  standard's;
-- the full capability vocabulary (:class:`Capabilities`, every
-  ``*Capability`` node, and every ``*Constraints`` submodel);
-- language resolution, artifact-lifecycle types, and the download-policy
-  helpers (:func:`effective_language`, :data:`AUTO`, :func:`allow_downloads`,
-  :func:`resolve_download_root`, :func:`resolve_cache_dir`,
-  :func:`ensure_cache_dir`);
-- the result and streaming types an engine constructs and emits, plus the
-  wire projection helper (:func:`to_json_value`) for values headed into a
-  wire-visible slot.
-
-Exceptions an engine raises live in :mod:`standard_asr.contract.exceptions` (and are also
-re-exported at the package top level). Compliance helpers for testing your plugin
-live in :mod:`standard_asr.compliance`.
-
-Example:
-    >>> from standard_asr.engine import (
-    ...     EngineBase,
-    ...     BaseConfig,
-    ...     BaseProperties,
-    ...     Capabilities,
-    ...     BatchCapabilities,
-    ...     LanguageCapabilities,
-    ...     TraitFlagCapability,
-    ... )
+You can also implement :class:`StandardASR` directly. In that case your engine owns input
+preparation, option checks, diagnostics and session setup. Use :mod:`standard_asr.compliance` to
+test both kinds of engines.
 """
 
 from __future__ import annotations

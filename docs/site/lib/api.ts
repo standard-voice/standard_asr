@@ -201,10 +201,10 @@ export function resolveSymbol(dotted: string): string | undefined {
   return `${page}/#${entry.anchor ?? `module-${entry.page}`}`;
 }
 
-interface ExportGroup {
+export interface ExportGroup {
   id: string;
   title: string;
-  links: { name: string; url: string }[];
+  links: { name: string; url: string; constant: boolean }[];
 }
 
 /** Group each import by the page that explains it. Keep every spelling in __all__. */
@@ -212,16 +212,23 @@ export function exportGroups(module: ApiModuleData): ExportGroup[] {
   const groups = new Map<string, ExportGroup>();
   for (const name of module.reexports) {
     const symbol = `${module.path}.${name}`;
-    const to = pageFor(data.symbols[symbol]);
+    const entry = data.symbols[symbol];
+    const to = pageFor(entry);
     const url = resolveSymbol(symbol);
-    if (!to || !url) throw new Error(`Missing documentation for ${symbol}`);
+    const member = getApiModule(entry.page).members.find((item) => item.name === entry.anchor);
+    if (!to || !url || !member) throw new Error(`Missing documentation for ${symbol}`);
     const group: ExportGroup = groups.get(to.url) ?? {
       id: `imports-${module.path}-${to.slugs.at(-1)}`,
       title: to.data.title,
       links: [],
     };
-    group.links.push({ name, url });
+    group.links.push({ name, url, constant: isConstant(member) });
     groups.set(to.url, group);
+  }
+  for (const group of groups.values()) {
+    group.links.sort(
+      (a, b) => Number(a.constant) - Number(b.constant) || a.name.localeCompare(b.name, 'en'),
+    );
   }
   return [...groups.values()].toSorted((a, b) => a.title.localeCompare(b.title, 'en'));
 }

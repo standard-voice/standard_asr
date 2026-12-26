@@ -43,9 +43,9 @@
 | `docs/content/reference/artifacts.md` | 推理工件 | 三種讀者混雜 | 保留報告參考，操作移至 app-developers/model-files.md，作者義務連 AR。對照必需與選用檔案 | 報告範例、未來狀態碼與自動產生的欄位通過 |
 | `docs/content/reference/capabilities.md` | 能力型別 | 缺少查詢選擇 | 對照開啟識別、支援與可請求，說明依呼叫時機選查詢 | 505 項含合規、路徑與能力測試 |
 | `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 區分註冊、錄製與實際呼叫。檢查指定名稱，解釋報告何時會通過 | 365 項相關測試、wheel 內三個模型、名稱錯誤和失敗終態 |
-| `docs/content/reference/engine.md` | 作者匯入 | 常數淹沒基底類別 | 依實作工作導向方法 | 待核 |
+| `docs/content/reference/engine.md` | 作者匯入 | 常數淹沒基底類別 | 依實作工作導向方法 | 實測檢查一份結果，104 個公開匯入的連結符合定義 |
 | `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 說明攔截順序，示範缺漏與無效值，連到各介面 | 重播三種設定輸入，核對 23 個匯出名稱和回應型別 |
-| `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
+| `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 獨立安裝的外掛成功轉錄，97 個公開匯入的連結符合定義 |
 | `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 從結果導向聲道、時間與說話人，分開檢查、補齊和改寫 | 合併詞列表與原結果分別驗證 |
 | `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 保留輸入、診斷和時限，指引到 events.md 與 sync.md | 69 頁建置。核對事件欄位和同步方法書籤、搜尋及無 JavaScript 路徑 |
 | `docs/content/reference/wire.md` | PCM 編解碼 | 只提一種編碼 | 加入 audio.format，實跑三樣本 PCM 往返與單聲道檢查 | 四個程式區塊及 166 項相關測試通過，網站已建置 |
@@ -209,7 +209,7 @@
 | `docs/site/lib/api-text.ts` | 搜尋和文字匯出 | 部分欄位看不出能否省略 | 與頁面共用欄位及方法資訊，標明參數預設值和來源常數 | 已檢查 HTML、搜尋及 Markdown |
 | `docs/site/app/docs/[[...slug]]/page.tsx` | 行動版目錄 | 從搜尋跳到欄位會出現其他類別名 | 讓按鈕固定顯示參考頁標題，保留章節選單 | 320、360、390 像素開啟選單後重新選擇 |
 | `docs/site/app/global.css` | 手機簽名與目錄 | 右側回傳型別難讀，首行重複縮排 | 移除重複的內距，類別與方法之間可換行，參數續行額外縮排 | 320、360、900 像素檢查六組簽名 |
-| `docs/site/lib/api.ts` | 每個公開名稱的定義位置 | 同一模組不能按讀者工作分頁 | 依頁面宣告選取完整成員，欄位和方法一起移動，保留原位置書籤 | 一般和無指令碼模式、不同匯入路徑 |
+| `docs/site/lib/api.ts` | 每個公開名稱的定義位置 | 同一模組不能按讀者工作分頁 | 按頁選取成員，方法和欄位跟著類別走。依名稱找定義，匯入處區分常數 | 程式碼、欄位、公開匯入與舊書籤均核對 |
 | `docs/site/lib/source.ts` | 頁面欄位 | 單一模組與參考頁一對一 | 加入選填 api_members | 網站型別與靜態匯出 |
 | `docs/site/scripts/check-export.mjs` | 檢查網站投影 | 移動可能使舊書籤失效 | 檢查新頁內容、所有移動及別名的書籤、搜尋和 Markdown | 含位置換頁和跨頁別名 |
 
@@ -274,3 +274,8 @@
 | `src/standard_asr/toolchain/cli.py` | Python 內呼叫 CLI | 誤稱不拋例外 | 說明 argv、輸出和 SystemExit | 六種實際呼叫、連接埠衝突及測試 |
 | `src/standard_asr/toolchain/doctor.py` | NumPy 相依診斷 | 高估版本範圍檢查的能力 | 說明分析未完成、核心限制與版本排除式 | 有無 packaging，模擬和暫時安裝中繼資料 |
 | `docs/content/reference/cli.md` | 從 Python 使用指令與診斷 | 遺漏 CLI 和 doctor 的介面 | 新增解析、狀態和診斷讀法 | 379 項相關檢查和兩種環境 |
+| `docs/content/reference/meta.json` | Python 目錄 | 依檔名排序不利查找 | 依轉錄、串流、模型、外掛、工具排列 | 28 頁全列入、建置和手機檢查 |
+| `src/standard_asr/__init__.py` | 應用程式入口 | 舊範例混用安裝來源 | 連到探索、建立和結果型別 | 匯入、語法樹、範例和站內連結 |
+| `src/standard_asr/engine.py` | 外掛作者入口 | 聲稱所有需要的型別在同一處 | 說明兩種實作選擇，引導到合規測試 | 同上 |
+| `src/standard_asr/contract/__init__.py` | 共用資料型別 | 用途抽象 | 分清應用與外掛匯入 | 語法樹 |
+| `src/standard_asr/runtime/__init__.py` | 執行請求 | 暗示自動隱藏所有機密 | 縮小到驗證時避免回顯輸入值 | 語法樹與機密資料測試 |

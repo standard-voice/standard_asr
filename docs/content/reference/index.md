@@ -1,16 +1,28 @@
 ---
-title: standard_asr
+title: Application imports
+description: Find the Python names for loading an engine, sending audio, reading a result, or displaying a live transcript.
 api_module: standard_asr
 ---
 
-# standard_asr
+# Application imports {#standard_asr}
 
-The top-level `standard_asr` namespace is the **application-developer surface**. Import what you need to discover engines, pass audio, read results, and stream:
+Import the common application types from `standard_asr`. The [first transcription](../quickstart.md) walks through installation and model files. If you already have a plugin, this function takes a model key and a path to a recording.
 
 ```python
-from standard_asr import discover_models, RuntimeParams, TranscriptionResult
+from standard_asr import TranscriptionResult, discover_models
+
+
+def transcribe_file(key: str, path: str) -> TranscriptionResult:
+    engine = discover_models().create(key)
+    if not engine.supports("batch"):
+        raise ValueError(f"{key} does not support batch transcription.")
+    return engine.transcribe(path)
 ```
 
-For the engine-author surface (building a plugin), see [`standard_asr.engine`](./engine.md).
+Keep the engine and call [`transcribe`](./interface.md#StandardASR.transcribe) again if you have several recordings. Pass [`RuntimeParams`](./params.md#RuntimeParams) for options that change per recording. Check [`result.diagnostics`](./results.md#TranscriptionResult.diagnostics) for any conversions or options the engine could not apply.
 
-For inference-artifact status, acquisition, progress, and errors, see [Inference artifacts](./artifacts.md).
+For live audio, check [streaming support](./capabilities.md) before opening a [session](./streaming.md#TranscriptionSession). The [caption helper](./events.md#reduce_event) has its own import path, `from standard_asr.runtime.streaming import reduce_event`.
+
+## Find an import
+
+The lists below contain every name you can import through `standard_asr` using its public exports. Follow a name for its signature, fields, and exceptions. For classes you implement in a plugin, see [engine imports](./engine.md).
