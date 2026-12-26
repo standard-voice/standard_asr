@@ -1,5 +1,7 @@
 # Properties Specification
 
+> [Archived prototype](./README.md), June 10, 2026. For new code, use the current [preset properties](../../content/reference/properties.md).
+
 Standard ASR engines must expose static metadata via `BaseProperties`. This
 metadata enables discovery, UI generation, and capability negotiation.
 

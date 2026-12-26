@@ -1,5 +1,7 @@
 # Properties for ASR Developers
 
+> [Archived prototype](./README.md), June 10, 2026. For new code, use the current [engine author guide](../../content/engine-authors/adapt-an-asr-system.md).
+
 All Standard ASR engines **must** expose static metadata via `BaseProperties`.
 This is the contract that lets applications discover capabilities without
 instantiating the engine.

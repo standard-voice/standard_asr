@@ -1,5 +1,7 @@
 # Feature Flags Specification
 
+> [Archived prototype](./README.md), June 10, 2026. For new code, use the current [capability rules](../../content/specification/capabilities.md).
+
 Optional features are declared through `FeatureFlag` and advertised in
 `BaseProperties.features`. This avoids ambiguity and lets applications detect
 capabilities at runtime.

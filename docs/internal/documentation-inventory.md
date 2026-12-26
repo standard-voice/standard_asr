@@ -90,21 +90,21 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/internal/legacy/README.md` | 原型索引 | 漏作者頁，稱網路協議待定 | 補足替代頁 | 待核 |
-| `docs/internal/legacy/api.md` | 原型伺服器 | 舊端點 | 封存並對照網路協議 | 待核 |
-| `docs/internal/legacy/features.md` | 原型旗標 | 已由能力樹取代 | 封存 | 待核 |
-| `docs/internal/legacy/for_asr_dev-properties.md` | 原型作者屬性 | 類別已變 | 封存 | 待核 |
-| `docs/internal/legacy/options.md` | 原型選項 | 已由 RuntimeParams 取代 | 封存 | 待核 |
-| `docs/internal/legacy/properties.md` | 原型屬性 | 與能力尚未分離 | 封存 | 待核 |
-| `docs/internal/legacy/protocol.md` | 原型協議 | 早期介面 | 封存 | 待核 |
-| `docs/internal/legacy/results.md` | 原型結果 | 欄位層次已變 | 封存 | 待核 |
-| `docs/internal/legacy/streaming.md` | 原型串流 | 舊事件失效 | 封存 | 待核 |
+| `docs/internal/legacy/README.md` | 原型索引 | 漏作者頁，稱網路協議待定 | 補足替代頁 | 8 份原型的對照與連結 |
+| `docs/internal/legacy/api.md` | 原型伺服器 | 舊端點 | 封存並對照網路協議 | 史料。2b4ed1c 封存，除頁首指引外逐位元組比對 |
+| `docs/internal/legacy/features.md` | 原型旗標 | 已由能力樹取代 | 封存 | 史料。2b4ed1c 封存，除頁首指引外逐位元組比對 |
+| `docs/internal/legacy/for_asr_dev-properties.md` | 原型作者屬性 | 類別已變 | 封存 | 史料。2b4ed1c 封存，除頁首指引外逐位元組比對 |
+| `docs/internal/legacy/options.md` | 原型選項 | 已由 RuntimeParams 取代 | 封存 | 史料。2b4ed1c 封存，除頁首指引外逐位元組比對 |
+| `docs/internal/legacy/properties.md` | 原型屬性 | 與能力尚未分離 | 封存 | 史料。2b4ed1c 封存，除頁首指引外逐位元組比對 |
+| `docs/internal/legacy/protocol.md` | 原型協議 | 早期介面 | 封存 | 史料。2b4ed1c 封存，除頁首指引外逐位元組比對 |
+| `docs/internal/legacy/results.md` | 原型結果 | 欄位層次已變 | 封存 | 史料。2b4ed1c 封存，除頁首指引外逐位元組比對 |
+| `docs/internal/legacy/streaming.md` | 原型串流 | 舊事件失效 | 封存 | 史料。2b4ed1c 封存，除頁首指引外逐位元組比對 |
 
 ## 研究與開放問題
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/internal/misc.md` | 待討論構想 | 部分已有答案 | 分開已解與未決 | 待核 |
+| `docs/internal/misc.md` | 待討論構想 | 部分已有答案 | 分開已解與未決 | 核對 discovery.py:825–882、CLI、下載策略和 6 個舊錨點 |
 | `docs/internal/research/1 大規模 ASR 調查 2026-05-09.md` | 2026-05-09 跨服務調查 | 觀察有時效 | 保留樣本、證據與結論 | 待核 |
 | `docs/internal/research/2 FireRedASR.md` | FireRedASR 摘記 | 單一系統研究 | 保留研究範圍 | 待核 |
 | `docs/internal/research/3 streaming 补充调查 2026-06-05.md` | 2026-06-05 串流補充調查 | 原生能力未必是規格 | 保留可信度和待查項目 | 待核 |
@@ -116,19 +116,19 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/internal/work_doc/ai.md` | 早期協作工具 | 仍提舊目錄 | 標明歷史做法 | 待核 |
-| `docs/internal/work_doc/master_prompt.md` | 提示文字 | 非專案指示 | 標明歷史素材 | 待核 |
-| `docs/internal/work_doc/notebook.md` | 功能筆記 | 想像中的命令 | 指向 CLI 規格 | 待核 |
-| `docs/internal/work_doc/plan.md` | 2025-06-29 計畫 | 原型與今日介面不同 | 保留起源與取捨 | 待核 |
-| `docs/internal/work_doc/todo.md` | 早期清單 | 非現行待辦 | 指向路線圖 | 待核 |
-| `docs/internal/work_doc/words.md` | 早期文案 | 包含 TTS 構想 | 標明範圍 | 待核 |
+| `docs/internal/work_doc/ai.md` | 早期協作工具 | 仍提舊目錄 | 標明歷史做法 | 史料。原文不變，內部索引另列用途 |
+| `docs/internal/work_doc/master_prompt.md` | 提示文字 | 非專案指示 | 標明歷史素材 | 史料。原文不變，內部索引另列用途 |
+| `docs/internal/work_doc/notebook.md` | 功能筆記 | 想像中的命令 | 指向 CLI 規格 | 史料。原文不變，內部索引另列用途 |
+| `docs/internal/work_doc/plan.md` | 2025-06-29 計畫 | 原型與今日介面不同 | 保留起源與取捨 | 史料。原文不變，內部索引另列用途 |
+| `docs/internal/work_doc/todo.md` | 早期清單 | 非現行待辦 | 指向路線圖 | 史料。原文不變，內部索引另列用途 |
+| `docs/internal/work_doc/words.md` | 早期文案 | 包含 TTS 構想 | 標明範圍 | 史料。原文不變，內部索引另列用途 |
 
 ## 網站及範例
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/site/README.md` | 建置與發佈 | 版本與驗證細節不足 | 依修改、預覽、檢查、保留書籤重寫。分清產物與來源 | 乾淨副本依序執行四段命令，含 dev、型別、build、lychee、9 次 HTTP 讀取。5 個舊錨點 |
-| `docs/internal/work_doc/sample.py` | 原型程式 | 舊匯入與 options | 標明年代，另給可執行範例 | 待核 |
+| `docs/internal/work_doc/sample.py` | 原型程式 | 舊匯入與 options | 標明年代，另給可執行範例 | 史料。原文不變，內部索引另列用途 |
 | `docs/site/app/(home)/page.tsx` | 首頁 | 範例不完整 | 兩種語言的需求、實測清單、共用呼叫與適用界線 | 實測各入口、九個鍵、兩段程式與手機排版 |
 | `docs/site/components/streaming-timeline.tsx` | 互動字幕 | 空格、終態及顯示順序 | 改為可前進、倒退、跳步的中段替換。明示空位與終態 | 六種寬度、九步與 Python 比對 |
 | `docs/content/meta.json` | 全站導覽 | 手冊與規格混讀 | 總覽、首次轉錄、安裝和選外掛優先，再按工作和規格分組 | 桌面與手機、六組導覽的建置檢查 |
@@ -300,3 +300,9 @@
 | `docs/content/tools/javascript.md` | 非 Python 整合者上傳與接收字幕 | 原客戶端仰賴 Python 的歸約器 | 兩支完整 Node.js 程式、一次失敗示範 | 新環境兩預設。真實 HTTP、WebSocket、關閉與錯誤。另重播九步字幕及中斷 |
 | `docs/site/scripts/client.test.mjs` | 維護者重跑跨語言範例 | 標準庫不執行 JavaScript | 在既有文件 CI 檢查兩支程式及替換事件 | Node 24 三項通過 |
 | `docs/content/upgrade.md` | 既有應用、WebSocket 客戶端與外掛移植 | 同為 /v1 卻用不同的穩定文字欄位 | 從兩套環境檢查，對照公開名稱與序列化範例 | 實裝 PyPI 0.1.1 與開發版，實跑 CLI 與兩版事件輸出，20 項應用測試 |
+
+## 站外索引
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/internal/README.md` | 維護者查設計與提案 | 舊規格像現行指令 | 列明來歷、現況、讀者應看哪裡 | 站外路徑和日期核對 |

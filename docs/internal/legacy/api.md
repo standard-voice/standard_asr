@@ -1,5 +1,7 @@
 # FastAPI Server Specification
 
+> [Archived prototype](./README.md), June 10, 2026. For new code, use the current [HTTP and WebSocket specification](../../content/specification/server-api.md).
+
 Standard ASR ships an optional FastAPI server to expose any compliant engine as
 an HTTP API. Install with:
 

@@ -1,5 +1,7 @@
 # Streaming Specification
 
+> [Archived prototype](./README.md), June 10, 2026. For new code, use the current [streaming protocol](../../content/specification/streaming.md).
+
 Streaming is an optional capability. Engines that support it must implement the
 `StreamingASR` protocol and declare the relevant feature flags.
 

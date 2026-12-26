@@ -1,5 +1,7 @@
 # Standard ASR Protocol Specification
 
+> [Archived prototype](./README.md), June 10, 2026. For new code, use the current [protocol](../../content/specification/protocol.md).
+
 This document defines the core protocol for Standard ASR engines. It is the
 source of truth for how application code interacts with any compliant engine.
 

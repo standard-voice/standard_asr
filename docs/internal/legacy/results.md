@@ -1,5 +1,7 @@
 # Transcription Result Specification
 
+> [Archived prototype](./README.md), June 10, 2026. For new code, use the current [transcription result](../../content/specification/transcription-result.md).
+
 Standard ASR defines a consistent, structured output for transcription results.
 Every engine must return a `TranscriptionResult` object.
 

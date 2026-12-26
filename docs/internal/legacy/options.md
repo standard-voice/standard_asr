@@ -1,5 +1,7 @@
 # Transcription Options Specification
 
+> [Archived prototype](./README.md), June 10, 2026. For new code, use the current [request parameters](../../content/specification/runtime-parameters.md).
+
 Standard ASR uses Pydantic v2 models to describe per‑request inference options.
 These options are discoverable and can be used to auto‑generate UI.
 
