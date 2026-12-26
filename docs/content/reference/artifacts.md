@@ -45,6 +45,4 @@ Each `ArtifactAction` in `required_actions` has a machine-readable `kind`, a `me
 
 ## Declarations and reports {#engine-author-contract}
 
-The engine class declares which operations any of its instances might need. Read [AR §3.2](../specification/artifact-lifecycle.md#ar-section-3-2) before setting `declared_metadata.artifacts`. A configured engine can narrow that declaration. An engine with nothing to manage still implements the lifecycle methods and declares `NO_ARTIFACT_LIFECYCLE`.
-
-In an `EngineBase` subclass, implement `_artifact_requirements` for local inspection and `_acquire_artifacts` for explicit acquisition when applicable. The public methods check the context, compute readiness, enforce declaration limits, deliver progress, and verify the final report. An engine limited to acquisition during inference must declare that limitation and leave the explicit operation unsupported.
+The class declaration describes what the preset might need across all configurations. Each report describes one request on a configured instance. To implement these methods, see [manage model files](../engine-authors/model-files.md) and [AR §3.2](../specification/artifact-lifecycle.md#ar-section-3-2).

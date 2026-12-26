@@ -5,6 +5,7 @@
     "adapt-an-asr-system",
     "batch",
     "configuration",
+    "model-files",
     "plugin-entry-points",
     "..."
   ]

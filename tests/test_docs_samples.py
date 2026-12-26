@@ -293,3 +293,44 @@ def test_guide_provider_options(minimal_engine_namespace: dict[str, Any]) -> Non
     assert options(RuntimeParams()) == {}
     with pytest.raises(InvalidProviderParamError):
         options(RuntimeParams(provider_params=OtherParams(beam_size=3)))
+
+
+def _run_script(name: str) -> dict[str, Any]:
+    guide = _GUIDE.with_name(f"{name}.md")
+    blocks = re.findall(r"```python\n(.*?)```", guide.read_text(encoding="utf-8"), re.DOTALL)
+    assert blocks
+    namespace: dict[str, Any] = {}
+    exec(compile("\n\n".join(blocks), str(guide), "exec", dont_inherit=True), namespace)
+    return namespace
+
+
+def test_guide_model_files(
+    minimal_engine_namespace: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from standard_asr import (
+        ArtifactProgress,
+        ArtifactProgressCallbackError,
+        ArtifactUnavailableError,
+    )
+
+    monkeypatch.setenv("STANDARD_ASR_ALLOW_DOWNLOAD", "0")
+    example = _run_script("model-files")
+    engine = example["FileEngine"](directory=tmp_path)
+    assert isinstance(engine, minimal_engine_namespace["MyEngine"])
+    audio = (np.zeros(16000, dtype=np.float32), 16000)
+    with pytest.raises(ArtifactUnavailableError) as unavailable:
+        engine.transcribe(audio)
+    assert unavailable.value.reason == "missing"
+    engine.target.write_bytes(b"hello!")
+    with pytest.raises(ArtifactUnavailableError) as corrupt:
+        engine.transcribe(audio)
+    assert corrupt.value.report.requirements[0].state == "corrupt"
+
+    def broken_callback(event: ArtifactProgress) -> None:
+        raise RuntimeError("Display failed.")
+
+    with pytest.raises(ArtifactProgressCallbackError) as callback:
+        engine.acquire_artifacts(progress=broken_callback)
+    assert callback.value.report.readiness == "ready"
+    assert engine.target.read_bytes() == b"hello"
+    assert engine.transcribe(audio).text == "hello"

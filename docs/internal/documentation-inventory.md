@@ -195,3 +195,4 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/engine-authors/batch.md` | 接上辨識器 | 音訊交付與辨識責任不清，少可運作實例 | 舊介接指南音訊、分段、JSON 及第二個預設 | 3.13 真實錄音、解碼錯誤與結果測試 |
 | `docs/content/engine-authors/configuration.md` | 設定與請求映射 | 遮罩還原有誤 | 舊介接指南設定、參數、能力 | 憑據及專用參數範例、環境與參數測試 |
+| `docs/content/engine-authors/model-files.md` | 實作工件檢查與取得 | 只有鉤子名稱 | 參考頁作者說明與離線測試 | 缺檔、損毀、同時取得、重試及進度失敗 |
