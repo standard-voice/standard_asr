@@ -632,3 +632,9 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 原 G.5.1 及 `reference/server.md` 未處理 FastAPI 自生的版本與請求結構。對 `create_app()` 用 `TestClient` 查 `/openapi.json`，回應列出八條 HTTP 路由，`info.version` 是預設的 `0.1.0`。沒有 WebSocket 路由，轉錄只列 200 和 422。`TranscribeJsonRequest.options` 接受一般物件，`toolchain/server.py:1670–1689` 再用 `WireRuntimeParams` 檢查可傳輸欄位。
 
 依 AR.1、HTTP §1 和路線圖 #27 第 29 項，指明版本及正式契約應查何處。版本能各自變化，現有發佈工作流未打包獨立規格。補測 `{"provider_params":{}}` 通過請求模型、實際收到 422。建議正式化網路契約時再決定如何把這兩層驗證反映在 OpenAPI。
+
+## 用 JSON 讀懂結果與事件
+
+舊 HTTP §3.3 只給外層形狀。WebSocket §4.1 僅列出引擎事件的關鍵差異。非 Python 客戶端若依 `finality` 判斷，連猜測也被當作定稿。依 `toolchain/server.py:1048,1155–1158,1599`、TR.1–5 和 ST §4.1–5.3 補 `specification/wire-values.md`，標明網路上有哪些鍵，什麼時候欄位才有意義。這些是線上傳輸的實例，中文規格仍定義引擎義務。
+
+用 `tests/test_docs_server.py` 從文字取出四個 JSON 物件，驗證每個欄位及結果合規性。另以本機回放外掛經 `create_app` 送出兩個 POST，使用 `word_timestamps="segment"` 及 `diarization={}`，回傳與頁面逐欄相同。透過同一服務的 WebSocket 逐條比對首頁九個事件。第一個訊息同時帶 `type="partial"` 與 `finality="final"`。

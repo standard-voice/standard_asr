@@ -14,8 +14,14 @@ from typing import Any
 
 import pytest
 
-from standard_asr import Diagnostic, TranscriptionEvent
+from standard_asr import ChannelResult, Diagnostic, TranscriptionEvent, Word
 from standard_asr.audio.loader import decode_base64_audio
+from standard_asr.compliance import check_transcription_result
+from standard_asr.contract.capabilities import (
+    BatchCapabilities,
+    Capabilities,
+    DiarizationCapability,
+)
 from standard_asr.contract.metadata import DeclaredEngineMetadata
 from standard_asr.contract.params import WireRuntimeParams
 from standard_asr.plugins.discovery import ModelInfo, ModelRegistry, parse_entrypoint_name
@@ -59,6 +65,25 @@ def test_http_examples_describe_valid_models_audio_and_results() -> None:
     assert server.TranscribeResponse.model_validate(response).model_dump(mode="json") == response
     assert isinstance(invalid["detail"], list)
     assert isinstance(unsupported["detail"], str)
+
+
+def test_wire_examples_show_every_field_the_server_sends() -> None:
+    body, word, channel, partial = _examples("wire-values.md")
+    response = server.TranscribeResponse.model_validate(body)
+    assert response.model_dump(mode="json") == body
+    capabilities = Capabilities(
+        batch=BatchCapabilities(diarization=DiarizationCapability(supported=True))
+    )
+    report = check_transcription_result(response.result, capabilities=capabilities)
+    assert report.passed, report.issues
+    assert Word.model_validate(word).model_dump(mode="json") == word
+    assert ChannelResult.model_validate(channel).model_dump(mode="json") == channel
+
+    # A client that checks finality before type would display this guess as settled.
+    steps = _SPEC.parents[1] / "site" / "components" / "caption-steps.json"
+    first = json.loads(steps.read_text(encoding="utf-8"))[0]["event"]
+    assert TranscriptionEvent.model_validate(first).model_dump(mode="json") == partial
+    assert partial["type"] == "partial" and partial["finality"] == "final"
 
 
 def test_http_endpoint_list_and_validation_response() -> None:

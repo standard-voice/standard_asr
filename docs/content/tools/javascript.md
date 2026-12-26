@@ -65,6 +65,8 @@ node upload.mjs my-engine/english
 
 Look for `eight of spades four of clubs seven of hearts` and an `audio_conversion` diagnostic. Both presets can transcribe a recording. Only `my-engine/live` prints `Live input: true`. For a caption display, also check `streaming_output.supported` for updates during recognition and `streaming.emits_partials.supported` for guesses. A model with no streaming declaration has `streaming: null`.
 
+To display more than the text, inspect [the result fields](../specification/wire-values.md#result). Word and segment times can be unavailable even on a successful request.
+
 The path encodes each part of the key separately. That [preserves a literal `%`](../specification/server-api.md#3-rest-endpoints) in a preset name. The form takes the original key.
 
 Try `node upload.mjs my-engine/unknown`. The capabilities request returns 404, before the program reads the file. Check the printed keys and try again. For a 422, [inspect `detail`](../specification/server-api.md#validation-responses). The example prints errors for local testing. Avoid logging data from real users.

@@ -128,6 +128,8 @@ Malformed request JSON, unknown top-level fields, and invalid options give 422. 
 
 Both POST endpoints construct the engine with `registry.create(model)` and call `transcribe`. The server supplies no configuration arguments. Each successful `TranscribeResponse` contains the submitted `model` string and the finalized `result`. Even when the registry accepts an alias, the response retains the key as submitted.
 
+For a spoken direction, an engine that reports only text might return this response.
+
 ```json
 {
   "model": "example/english",
@@ -145,7 +147,7 @@ Both POST endpoints construct the engine with `registry.create(model)` and call 
 }
 ```
 
-Read `result.diagnostics` even on success. A warning can explain why a requested setting changed. See [TR.1](./transcription-result.md#tr-1) for the result fields.
+Read `result.diagnostics` even on success. A warning can explain why a requested setting changed. See [JSON results and events](./wire-values.md#result) for a response with timing and speaker labels. [TR.1](./transcription-result.md#tr-1) defines the result fields.
 
 In each segment, `start` and `end` are seconds or `null`. Both can be unknown. A start alone is valid. An end without a start is invalid. Use these fields directly. No key in `Segment.extra` has a reserved timing meaning. See [TR.2](./transcription-result.md#tr-2).
 

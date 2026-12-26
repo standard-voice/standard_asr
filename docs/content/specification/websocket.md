@@ -74,7 +74,7 @@ A disconnect also signals end of input. A client that disconnects cannot receive
 
 ### 4.1.4 Apply events in order {#ws-4-1-4}
 
-The server serializes each `TranscriptionEvent` using `event.model_dump(mode="json")`, with the [error exception in §4.2](#event-errors). The event fields follow [ST §4.1](./streaming-events.md#event-fields). There are six event types.
+The server serializes each `TranscriptionEvent` using `event.model_dump(mode="json")`, with the [error exception in §4.2](#event-errors). See a [complete partial message](./wire-values.md#event) with its default values. The event fields follow [ST §4.1](./streaming-events.md#event-fields). There are six event types.
 
 | Type | Client action |
 | --- | --- |
