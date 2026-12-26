@@ -1,7 +1,12 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Static, typed metadata declared by an engine class."""
+"""Describe model files and other persistent resources before engine construction.
+
+Read ``declared_metadata.artifacts`` on the engine class to learn what the preset may need. Ask a
+configured engine for ``artifact_status()`` to find out whether a particular request has what it
+needs now.
+"""
 
 from __future__ import annotations
 
@@ -13,26 +18,22 @@ from standard_asr.contract._json_extra import JsonExtraModel
 
 
 class ArtifactDeclaration(BaseModel):
-    """Declare the artifact-lifecycle behavior available across a model preset.
+    """State which ways of obtaining artifacts are possible for this preset.
 
-    Each field is an upper bound over every supported configuration and request
-    context. The configured engine reports narrower effective behavior through
-    its artifact status report.
+    Each flag covers all supported configurations and requests. An engine that needs files
+    supplied by an operator can set ``applicable=True`` with both acquisition flags false. For a
+    preset that never needs separate artifacts, use :data:`NO_ARTIFACT_LIFECYCLE`.
 
     Attributes:
-        applicable: Whether any supported context uses separately supplied
-            persistent artifacts inside the engine lifecycle. It does NOT
-            promise an engine-owned acquisition path: an engine whose artifacts
-            an operator or the operating system supplies declares it true with
-            both acquisition fields false.
-        supports_explicit_acquisition: Whether any supported context permits an
-            explicit artifact acquisition before inference.
-        may_acquire_during_inference: Whether normal inference can acquire
-            artifacts in any supported context.
+        applicable: At least one supported request depends on a separate persistent resource.
+        supports_explicit_acquisition: In at least one context, the engine can obtain artifacts on
+            request before inference.
+        may_acquire_during_inference: At least one inference path can obtain missing artifacts.
+            The download policy still applies.
 
     Raises:
-        ValueError: If the lifecycle is not applicable but an acquisition
-            path is declared.
+        ValidationError: A flag is missing or invalid, a field is unknown or either acquisition
+            flag is true while ``applicable`` is false.
     """
 
     # ``revalidate_instances`` for the reason given on the artifact models
@@ -79,42 +80,33 @@ NO_ARTIFACT_LIFECYCLE: Final = ArtifactDeclaration(
 
 
 class DeclaredEngineMetadata(JsonExtraModel):
-    """Structured static metadata declared by an engine class.
+    """Operational information available on the engine class.
 
-    Known sections are typed and required according to their protocol version.
-    Unknown string keys with JSON values survive parsing and serialization so a
-    later protocol minor can add a sibling section without breaking an older
-    reader.
+    The model preserves additional sections so a reader can handle a newer declaration. Use
+    strings for keys at every level and JSON values for the contents, including finite numbers.
 
     Attributes:
-        artifacts: Static artifact-lifecycle declaration for the model preset.
+        artifacts: Required even for presets without model files. For those presets, check whether
+            any other resources make the declaration applicable.
+
+    Raises:
+        ValidationError: The artifact declaration is missing or invalid, or an additional section
+            has keys or values outside the JSON rules.
     """
 
     artifacts: ArtifactDeclaration
 
     def to_protocol_dict(self) -> dict[str, JsonValue]:
-        """Return the metadata JSON document: the declaration as a JSON-ready dict.
+        """Validate the declaration again and produce the metadata document for clients.
 
-        This is the form the protocol defines for clients in other languages,
-        and what ``GET /v1/metadata/{model}`` returns.
-
-        The value is re-validated first. An ``isinstance`` check at the call
-        sites proves the class, not the contents: ``model_copy(update=...)``
-        and ``model_construct`` both build an instance whose ``artifacts``
-        section never met a validator, and pydantic then serializes it with a
-        warning rather than an error. Projecting that unchallenged makes
-        ``show`` print a malformed declaration and ``GET /v1/metadata/...``
-        answer 200, where the server contract promises a scrubbed 500 for an
-        invalid declaration. Re-validating makes that promise the code path.
+        A copy made with ``model_copy(update=...)`` can contain unchecked values. Call this method
+        before publishing metadata, as the reference server does for ``GET /v1/metadata/{model}``.
 
         Returns:
-            A JSON-ready mapping that preserves unknown metadata sections.
+            A JSON-compatible dictionary with all sections, including unknown ones.
 
         Raises:
-            ValidationError: If the declaration does not satisfy its own
-                contract. Callers own the projection: the metadata endpoint's
-                fault boundary safe-logs it and answers a scrubbed 500, and the
-                CLI reports it as an engine fault.
+            ValidationError: The exported fields fail metadata validation.
         """
         # ``warnings=False`` on the intermediate dump only: serializing a
         # section that is not its declared type emits a pydantic serializer

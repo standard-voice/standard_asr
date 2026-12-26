@@ -1,14 +1,10 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Static engine properties (identity and I/O boundaries).
+"""Identify a preset and describe the inputs it accepts.
 
-``Properties`` carries an engine's *static identity* -- values that do not
-change with feature flags or runtime mode: its id, the audio shapes it accepts,
-its sample-rate boundaries, and the language axis it exposes. Behavioral
-support lives in :mod:`standard_asr.contract.capabilities`, not here (limits that
-only make sense when a feature is supported belong on that feature's capability
-node).
+Engine classes declare :class:`BaseProperties` before the application chooses a configuration. For
+features that depend on the mode or the configuration, check the engine instance's capabilities.
 """
 
 from __future__ import annotations
@@ -25,21 +21,18 @@ from standard_asr.contract.protocol_version import parse_protocol_version
 
 
 class SampleRateRange(BaseModel):
-    """A continuous inclusive range of accepted input sample rates.
+    """A continuous range of sample rates in Hz, including both ends.
 
-    The third ``accepted_sample_rates`` variant (besides an explicit ``list[int]``
-    and ``"any"``), for engines whose I/O boundary is a *range* rather than a
-    discrete set -- for example, AWS Transcribe accepts any rate in ``[8000, 48000]``
-    (research 4). Without it such an engine must either enumerate a few points
-    (forcing the standard to needlessly resample an in-range rate it would accept,
-    losing quality) or declare ``"any"`` (over-declaring, so an out-of-range rate
-    is passed through and fails vendor-side instead of being negotiated). Both
-    betray the standard's "negotiate before the call" promise. On the
-    wire it serializes as ``{"min": 8000, "max": 48000}``.
+    Use a range only if every integer rate between the limits works. Use a list for a device that
+    accepts only specific rates.
 
     Attributes:
-        min: Lowest accepted rate in Hz (inclusive, ``> 0``).
-        max: Highest accepted rate in Hz (inclusive, ``>= min``).
+        min: Lowest accepted rate.
+        max: Highest accepted rate. It can equal the minimum.
+
+    Raises:
+        ValidationError: A rate is zero or negative, the minimum exceeds the maximum or another
+            field check fails.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -61,38 +54,31 @@ class SampleRateRange(BaseModel):
         return self
 
     def contains(self, rate: int) -> bool:
-        """Return whether ``rate`` falls within the inclusive range.
+        """Check one rate against both endpoints.
 
         Args:
-            rate: A sample rate in Hz.
+            rate: Input rate in Hz.
 
         Returns:
-            ``True`` if ``min <= rate <= max``.
+            Whether the rate lies in the inclusive range.
         """
         return self.min <= rate <= self.max
 
 
-#: The declared ``accepted_sample_rates`` value: a discrete list, a continuous
-#: range, or ``"any"`` (every rate). Use :func:`sample_rate_accepted` and
-#: :func:`nearest_accepted_sample_rate` to query/target it uniformly so a new
-#: variant can never be silently mishandled by a stray ``isinstance(..., list)``.
+#: List individual rates, give an inclusive range or accept any positive rate.
 AcceptedSampleRates = list[int] | SampleRateRange | Literal["any"]
 
 
 def sample_rate_accepted(accepted: AcceptedSampleRates, rate: int) -> bool:
-    """Return whether ``rate`` is accepted by an ``accepted_sample_rates`` value.
-
-    The single membership predicate for all three variants, so every
-    call site (reachability checks, batch resampling decision, streaming
-    session validation) agrees on what "accepted" means.
+    """Check membership in the declared set of sample rates.
 
     Args:
-        accepted: The declared accepted sample rates.
-        rate: A candidate sample rate in Hz.
+        accepted: The list of rates, :class:`SampleRateRange` or ``"any"``.
+        rate: A positive sample rate in Hz. Validate this before calling.
 
     Returns:
-        ``True`` if ``accepted`` admits ``rate``: always for ``"any"``,
-        ``rate in accepted`` for a list, ``min <= rate <= max`` for a range.
+        Whether the list or range includes the rate. With ``"any"`` the result is always true.
+        This test ignores any separate ``required_input_sample_rate``.
     """
     if isinstance(accepted, SampleRateRange):
         return accepted.contains(rate)
@@ -102,25 +88,21 @@ def sample_rate_accepted(accepted: AcceptedSampleRates, rate: int) -> bool:
 
 
 def nearest_accepted_sample_rate(accepted: AcceptedSampleRates, source: int) -> int:
-    """Return the accepted rate closest to ``source`` (resample target choice).
+    """Find the closest rate in a list or range.
 
-    Only meaningful when ``source`` is NOT already accepted (the caller checks
-    that first). For a list, the nearest member preferring not to upsample (the
-    anti-upsampling spirit). For a range, ``source`` clamped into ``[min, max]``
-    -- the closest reachable in-range rate, which never upsamples when ``source``
-    is above the range. ``"any"`` accepts everything, so it can never reach here
-    with an unaccepted rate.
+    When resampling, the runtime chooses the required rate first and the native rate second,
+    even when another accepted rate is closer.
 
     Args:
-        accepted: The declared accepted sample rates (a list or range).
-        source: The input waveform's current sample rate in Hz.
+        accepted: A nonempty list of rates or a :class:`SampleRateRange`.
+        source: Original rate in Hz.
 
     Returns:
-        An accepted target sample rate in Hz.
+        The nearest list member, choosing the lower rate on a tie. For a range, return the source
+        rate inside the range and the nearest endpoint outside it.
 
     Raises:
-        ValueError: If ``accepted`` is ``"any"`` (no finite target to choose;
-            an ``"any"`` engine accepts ``source`` directly and never resamples).
+        ValueError: The declaration is ``"any"`` or the list is empty.
     """
     if isinstance(accepted, SampleRateRange):
         # Clamp into the range: the nearest reachable in-range point.
@@ -184,34 +166,37 @@ def _normalize_language_list(value: list[str], *, field: str, allow_auto: bool) 
 
 
 class BaseProperties(BaseModel):
-    """Base class for ASR engine static properties.
+    """Identify the preset and declare its audio requirements and language choices.
+
+    Use the same model key as discovery. Validation checks the ID's spelling but preserves
+    separators such as underscores. Supply the normalized ID yourself. The protocol version passes
+    a syntax check here. Compatibility with the installed core is a separate check.
 
     Attributes:
-        engine_id: Engine identifier (surface syntax checked here; PEP 503
-            canonicalization happens at discovery).
-        model_name: Model preset name within the engine.
-        protocol_version: Standard ASR protocol version supported by the engine.
-        accepted_input: Audio shapes the engine accepts (MUST be non-empty).
-        native_sample_rate: The model's native sample rate in Hz.
-        accepted_sample_rates: Sample rates the engine accepts, or ``"any"``.
-        required_input_sample_rate: Sample rate the wire protocol hard-requires
-            (for example, 24000 for OpenAI Realtime), if any.
-        max_file_size: Maximum file/payload size in bytes, if any.
-        max_audio_duration: Maximum audio duration in seconds, if any.
-        wire_encodings: Wire encodings supported for streaming, if any.
-        selectable_languages: Languages the application may explicitly select
-            (BCP-47 tags plus optional ``"auto"``). Empty means the engine has
-            no language axis.
-        detectable_languages: Languages detectable in ``auto`` mode; required
-            when ``"auto"`` is selectable.
-        description: Optional human-readable, display-only description. MUST NOT
-            carry machine-readable negotiation/gating data -- that belongs in
-            Capabilities (the free-form ``extra`` metadata pocket was
-            removed; it duplicated the blanket metadata the standard deliberately
-            dropped).
+        engine_id: Engine portion of the key, for example ``"my-engine"``.
+        model_name: Case-sensitive preset name within that engine.
+        protocol_version: Version the plugin implements, in ``MAJOR.MINOR.PATCH`` form.
+        accepted_input: Nonempty set of audio representations the engine accepts.
+        native_sample_rate: Model's own rate in Hz. It must be positive and accepted.
+        accepted_sample_rates: Nonempty list of distinct positive integer rates, an inclusive
+            :class:`SampleRateRange` or ``"any"``.
+        required_input_sample_rate: Rate the engine requires even if the accepted set is wider. It
+            must be a positive member of that set.
+        max_file_size: Limit on file or encoded payload size in bytes.
+        max_audio_duration: Duration limit in seconds. The engine checks this when the core passes
+            encoded data through without decoding.
+        wire_encodings: Nonempty list of streaming encodings. Names are trimmed and lowercased.
+            ``None`` skips the encoding check alone.
+        selectable_languages: Choices for the application. An empty list means the preset exposes
+            no language setting. Include ``"auto"`` to offer detection.
+        detectable_languages: Tags the engine can detect. Required when ``"auto"`` is selectable.
+            The list cannot contain ``"auto"``.
+        description: Display text. Declare support and restrictions in structured fields.
 
     Raises:
-        ValueError: If validation fails.
+        ValidationError: A value fails the checks above or a key is unknown. Limits must be
+            positive. Language tags must pass the syntax check. Each list of tags or encodings
+            needs distinct, nonempty entries after normalization.
     """
 
     model_config = ConfigDict(
@@ -556,44 +541,26 @@ class BaseProperties(BaseModel):
 
     @property
     def has_language_axis(self) -> bool:
-        """Whether the engine exposes a language axis.
-
-        Returns:
-            ``True`` if any selectable language is declared.
-        """
+        """Whether the preset declares at least one selectable language."""
         return bool(self.selectable_languages)
 
     @property
     def supports_auto(self) -> bool:
-        """Whether automatic language detection is selectable.
-
-        Returns:
-            ``True`` if ``"auto"`` is in ``selectable_languages``.
-        """
+        """Whether the application can select ``"auto"`` for language detection."""
         return AUTO in self.selectable_languages
 
     @property
     def accepts_any_sample_rate(self) -> bool:
-        """Whether the engine accepts any input sample rate.
+        """Whether ``accepted_sample_rates`` is ``"any"``.
 
-        Renamed from ``self_describes_sample_rate``: that name
-        clashed with the audio-carrier sense of "self-describing sample rate" --
-        a property of the *audio carrier* (a file/stream header that states its
-        own rate), an unrelated concept. This predicate is purely about the
-        engine's declared I/O boundary: ``accepted_sample_rates == "any"``.
-
-        Returns:
-            ``True`` if ``accepted_sample_rates`` is ``"any"``.
+        A required input rate can still apply. Check ``required_input_sample_rate`` before sending
+        audio.
         """
         return self.accepted_sample_rates == "any"
 
     @property
     def model_id(self) -> str:
-        """Return the fully qualified model identifier (engine/model).
-
-        Returns:
-            Model identifier in ``engine/model`` format.
-        """
+        """Join the stored engine ID and preset name with ``/``, preserving their spelling."""
         return f"{self.engine_id}/{self.model_name}"
 
 

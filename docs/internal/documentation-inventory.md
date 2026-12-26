@@ -241,3 +241,6 @@
 | `tests/test_config.py` | 設定類別的回歸測試 | 註解指向過期且未定義的編號 | 改說明各測試要防止的錯誤 | 剔除文件字串前後的可執行語法樹相同 |
 | `docs/content/reference/redaction.md` | 傳回欄位問題與記錄例外 | 容易誤傳 Pydantic 輸入 | 用拒絕欄位示範客戶端細節，連至維運差異 | 344 項相關測試含伺服器與範例 |
 | `src/standard_asr/runtime/redaction.py` | 憑據處理與範圍 | 承諾所有鏈節一律單行且限長 | 分開普通訊息與驗證訊息，說明連鎖上限及參數 | 具換行的驗證錯誤與包裝、循環案例 |
+| `docs/content/reference/properties.md` | 模型宣告查詢 | 缺少取樣率與檔案需求的決策範例 | 示範硬性要求和自行供應工件 | 98 項屬性與宣告相關測試 |
+| `src/standard_asr/contract/properties.py` | 輸入條件與集合查詢 | 最近取樣率與協商目標容易混淆 | 分開成員、硬性要求、模型原生值與距離 | 反向排列等距、any 負值、底線與編碼名稱 |
+| `src/standard_asr/contract/metadata.py` | 模型工件行為上限 | 靜態上限與就緒狀態混淆 | 說明適用但不能取得的組合、驗證與未知節 | 宣告與更新後重新驗證的測試 |

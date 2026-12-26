@@ -336,3 +336,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 原 `runtime/config.py:1589–1633` 把 `SerializeAsAny` 列為無法在定義時檢查的情況，與同一檔檢查欄位及內層型別的程式、`tests/test_config.py:1838–1891` 相反。改正 API 說明，保留自訂核心 schema 和外掛把憑據複製到一般欄位時的限制。更新舊檢查編號的註解與測試說明，以移除 docstring 的抽象語法樹逐檔比對，程式與斷言相同。
 
 舊 `DownloadConfigMixin` 說最後使用 `~/.cache`，不符合 `runtime/downloads.py:125–141`。改指向實際選路徑的函式，並區分查找與新建目錄。另補驗設定還原、JSON 與環境變數。`{"batch_size":"2","strict":false}` 在一般驗證轉為整數，方法傳 `strict=True` 則報 `int_type`。把 JSON 的 `"2"` 換成數值可在嚴格驗證下取得 `config.strict is False` 的設定。只有後者決定請求處理政策。
+
+## 取樣率、名稱與靜態宣告
+
+原 `contract/properties.py:82–131,558–597` 把最接近值稱作重採樣目標，沒有說清楚一般宣告先用硬性或原生值。依 AI R7.1、R7.2 與 `audio/conversion.py:185–200` 更正。實測直接呼叫 `sample_rate_accepted("any", -1)` 為真，所以補上正值前提。對 `[48000, 16000]` 和 32000 則得到 16000。另以 `engine_id="my_engine"` 確認 `model_id` 保留底線，類別應自行給出和登錄表相同的標準名稱。`protocol_version=" 0.2.0 "` 在宣告中先去空白，與直接把同一字串送到版本解析函式有別。
+
+工件的類別宣告不等於當前可取得或就緒。依 `contract/metadata.py:15–77` 和 AR §3.2 以手動安裝為例，驗證 `applicable=True` 與兩種取得方式均為假可以同時成立。
