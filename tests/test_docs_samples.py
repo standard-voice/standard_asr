@@ -240,6 +240,7 @@ def test_guide_local_decoder(
         engine.transcribe((np.zeros((8000, 2), dtype=np.float32), 16000))
     with pytest.raises(UnsupportedFeatureError):
         engine.transcribe((samples, 16000), RuntimeParams(language="auto"))
+    assert engine.transcribe((samples[:0], 16000)).text == ""
     assert not received
     result = engine.transcribe((samples, 16000))
     assert result.text == "forward"
@@ -402,8 +403,12 @@ def test_guide_live_preset(live_preset: dict[str, Any], capsys: pytest.CaptureFi
     assert lines.count("final 6400 meters") == 2
     assert any(line.startswith("audio_conversion ") for line in lines)
 
-    async def incomplete_sample() -> None:
+    async def short_inputs() -> None:
         engine = live_preset["LiveEnglish"]()
+        async with engine.start_transcription(audio_format=engine.recommended_wire_format()) as s:
+            s.feed([b""])
+            assert [e.type async for e in s] == ["done"]
+            assert s.result().text == ""
         async with engine.start_transcription(audio_format=engine.recommended_wire_format()) as s:
             s.feed(b"\x00")
             events = [e async for e in s]
@@ -411,7 +416,7 @@ def test_guide_live_preset(live_preset: dict[str, Any], capsys: pytest.CaptureFi
                 ("error", "incomplete_pcm_sample", False)
             ]
 
-    asyncio.run(incomplete_sample())
+    asyncio.run(short_inputs())
 
 
 def test_guide_replacement_events() -> None:

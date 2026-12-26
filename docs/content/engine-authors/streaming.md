@@ -64,14 +64,18 @@ class LiveSession(TranscriptionSession):
     async def _produce(self) -> AsyncIterator[TranscriptionEvent]:
         from pocketsphinx import Decoder
 
-        decoder = await asyncio.to_thread(Decoder)
-        decoder.start_utt()
+        decoder = None
         previous = ""
         sent_partial = False
         async for chunk in self.audio_chunks():
+            if not chunk:
+                continue
             if len(chunk) % 2:
                 yield TranscriptionEvent.make_error("incomplete_pcm_sample")
                 return
+            if decoder is None:
+                decoder = await asyncio.to_thread(Decoder)
+                decoder.start_utt()
             await asyncio.to_thread(decoder.process_raw, chunk)
             hypothesis = decoder.hyp()
             text = hypothesis.hypstr if hypothesis is not None else ""
@@ -80,6 +84,8 @@ class LiveSession(TranscriptionSession):
                 previous = text
                 sent_partial = True
 
+        if decoder is None:
+            return
         await asyncio.to_thread(decoder.end_utt)
         hypothesis = decoder.hyp()
         text = hypothesis.hypstr if hypothesis is not None else ""
@@ -107,6 +113,8 @@ class LiveEnglish(English):
 ```
 
 This preset has one language and one wire format. It expects every chunk to contain complete 16-bit samples. The error code `incomplete_pcm_sample` belongs to this example. A recognizer that accepts several rates or languages should pass the selected format and options to its session.
+
+A session can end without receiving audio. Wait for the first nonempty chunk before starting the decoder.
 
 The decoder can revise the entire utterance, so no partial promises a stable prefix. Each event carries the whole current text. When `_produce` finishes normally, the base supplies `done`. For a recognizer that splits or merges segments, see [how to replace text](./events.md#supersede).
 

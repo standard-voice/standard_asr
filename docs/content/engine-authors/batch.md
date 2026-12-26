@@ -47,6 +47,8 @@ class English(MyEngine):
             raise EngineContractError("Expected a 16 kHz waveform.")
         if samples.ndim != 1:
             raise AudioProcessingError("Pass a mono waveform with shape (frames,).")
+        if samples.size == 0:
+            return TranscriptionResult(text="", duration=0.0)
         pcm = pcm16_encode(samples)
         try:
             from pocketsphinx import Decoder
@@ -73,7 +75,7 @@ standard-asr compliance run my-engine/english
 standard-asr transcribe my-engine/english speech.wav
 ```
 
-Compare the transcript with the recording. This preset can return an empty string if the decoder finds no words. It supplies no segments or timestamps. If you still see `example_fixed_text`, check the selected key and the target of the new entry point.
+Compare the transcript with the recording. An empty waveform returns empty text without invoking the decoder. A nonempty recording can also yield an empty string if the decoder finds no words. It supplies no segments or timestamps. If you still see `example_fixed_text`, check the selected key and the target of the new entry point.
 
 The example creates a decoder per call. If you reuse one, decide how to isolate concurrent requests and reset state after a failure. Keep model loading out of `__init__`. [IC.9 and IC.11](../specification/init-config.md#ic-9) explain when to load and warm up.
 
