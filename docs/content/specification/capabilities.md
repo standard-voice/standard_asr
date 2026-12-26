@@ -57,7 +57,7 @@ Python 的 `EngineBase` 默认返回声明能力，插件可以覆盖 `effective
 
 以下节点的 `role` 都是 `trait`。它们没有对应的标准请求字段。
 
-- 根对象下有 `streaming_input`（接受增量音频）、`streaming_output`（对整段输入流式输出）和 `self_resamples`（内部重采样）。声明任一流式入口可用时，都要提供 `streaming` 域。`self_resamples` 不能放宽[采样率要求](./audio-input.md#ai-r7)。
+- 根对象下有 `streaming_input`（接受增量音频）、`streaming_output`（转写完成前逐步返回结果）和 `self_resamples`（内部重采样）。声明任一流式能力可用时，都要提供 `streaming` 域。两项流式能力还决定[能否用某个入口](./streaming.md#st-3-2)。`self_resamples` 不能放宽[采样率要求](./audio-input.md#ai-r7)。
 - 两种模式都有 `diarization.always_on`，表示是否始终进行说话人分离。
 - 仅 `streaming` 下有 `guidance.mutable_mid_stream`、`emits_partials`、`re_segments`、`partial_stability`、`reconnect`、`finality_level` 和 `timestamps`。它们分别说明引导能否中途改变、是否发中间结果、能否替换分段、能否给出稳定前缀、如何重连、最终结果的保证和时间戳来源。见 [ST §9](./streaming.md#st-9)。
 
@@ -193,6 +193,7 @@ caps = Capabilities.model_validate({
     "batch": {"guidance": {"phrase_hints": {"supported": True}}},
     "streaming": {"emits_partials": {"supported": True}},
     "streaming_input": {"supported": True},
+    "streaming_output": {"supported": True},
 })
 
 assert caps.can_request("batch.guidance.phrase_hints")
