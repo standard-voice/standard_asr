@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Plugin discovery: finding installed engines via entry points.
+"""Find installed engine plugins through Python entry points.
 
-This is an internal grouping package: import public names from
-:mod:`standard_asr` (application surface) instead of from here.
+Import ``discover_models`` from ``standard_asr``. The ``discovery`` module also exposes the name
+parser and the factory protocol.
 """

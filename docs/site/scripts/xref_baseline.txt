@@ -33,4 +33,3 @@ standard_asr.contract.protocol_version.require_supported_protocol
 standard_asr.runtime.gating
 standard_asr.runtime.protocol_boundary.require_sync_result
 standard_asr.runtime.streaming._LifecycleGuard
-typing.get_type_hints

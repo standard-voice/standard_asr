@@ -22,6 +22,8 @@ The second command includes registration checks. It passes a foreign `provider_p
 
 These probes rely on the engine rejecting invalid requests before inference. Use a test account for a paid service. A bug in the adapter can incur charges.
 
+If you see `properties_key_mismatch`, compare the installed key with `properties.model_id`. Check the engine ID and the preset name. The [registry](../reference/discovery.md) can construct an engine even when these keys disagree.
+
 ### Read the warnings {#warnings}
 
 A passing report can include skipped checks. A factory with required arguments gets `factory_requires_args`. A factory that raises `ConfigurationRequiredError` for missing settings gets `factory_requires_config`. Supply the settings and test the instance yourself. Fix invalid settings separately. They fail compliance.

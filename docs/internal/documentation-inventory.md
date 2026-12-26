@@ -225,3 +225,7 @@
 | `src/standard_asr/audio/__init__.py` | 音訊套件 | 匯入途徑不清 | 指向呼叫者及作者匯入 | 語法樹 |
 | `src/standard_asr/audio/resampling.py` | 長度、頻率與演算法 | 把相同頻率誤述為使用內建方法 | 補取整、同頻回傳字串、波形邊界及演算法 | 雙後端、個別長度測試與語法樹 |
 | `src/standard_asr/audio/wav.py` | 記憶體與檔案輸出 | 空輸入和混音後統計未說清楚 | 分開兩種編碼結果、錯誤和副作用 | 兩種聲道、異常樣本、空檔與語法樹 |
+| `docs/content/reference/discovery.md` | 讀取名稱、外掛和設定 | 匯入與建立的時機未分開 | 查詢對照及可執行入口點範例 | 四種衝突、兩個直譯器、144 項相關測試 |
+| `src/standard_asr/plugins/__init__.py` | 探索匯入指引 | 舊說明沒有指明匯入名稱 | 指向 discover_models | 語法樹 |
+| `src/standard_asr/plugins/discovery.py` | 模型登錄、讀取與建立 | 工廠示範和可用性承諾錯誤 | 說明協議、具體型別、呼叫順序、回傳和錯誤 | 類別與函式工廠、衝突和未對齊的 ID |
+| `src/standard_asr/contract/identifiers.py` | 名稱格式 | 未列出完整允許字元 | 分開 ID 和預設模型名稱 | 實作規則及安裝測試 |

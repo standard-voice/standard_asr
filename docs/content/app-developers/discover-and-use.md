@@ -22,7 +22,7 @@ for key in registry.names():
 
 A model key such as `faster-whisper/tiny` selects a preset. Use the whole key as the value in your picker. Display the engine ID and preset name separately if you want to group choices by engine. The default preset, when present, has an empty name and a key like `example/`.
 
-`registry.names()` returns a sorted list. `registry.keys_by_engine("faster-whisper")` limits the list to one engine. Run `discover_models()` again to refresh the registry after an installation. An empty list means there are no registered models in this environment. [Check your Python environment](../installation.md#verify) if you expected to find one.
+`registry.names()` returns a sorted list. `registry.keys_by_engine("faster-whisper")` limits the list to one engine. Run `discover_models()` again to refresh the [registry](../reference/discovery.md) after an installation. An empty list means discovery found no valid entries in this environment. [Check your Python environment](../installation.md#verify) if you expected to find one.
 
 By default, discovery warns about malformed entries and skips them. For a duplicate key, it warns and keeps the first entry. Do not rely on that order. If `registry.shadowed_engine_ids` contains the engine ID you want, resolve the conflicting installations before using it. Use `discover_models(strict=True)` to reject malformed entries and engine IDs claimed by multiple distributions. See the [naming rules](../engine-authors/plugin-entry-points.md#naming-rules).
 

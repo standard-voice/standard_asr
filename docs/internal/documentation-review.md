@@ -316,3 +316,11 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 舊 `audio/resampling.py` 將 `"fallback"` 解釋為實際執行內建方法。直接傳入相同取樣率時，`resample_with_backend` 沒有重採樣，仍會回傳這個字串。另一項行為差異是輸出長度。以 48 kHz 的雙聲道四個音框轉成 16 kHz，SciPy 得到兩個音框，內建方法得到一個。這會影響分段處理後的長度，故加上對齊提醒。是否統一取整規則與新增「未轉換」標記，留待討論。
 
 實際比較 `audio/wav.py` 的兩種寫法。`save_wav` 保留兩個聲道、可寫出零音框檔案，`encode_array_to_wav_bytes` 會混成單聲道、拒絕空輸入，且在混音後計算取代的非有限樣本數。一幀中的兩個 NaN 計作一個。兩者都受先前記錄的半精度問題影響。網址、取樣率與時長限制另以 186 種輸入及宣告組合、6 次實際轉換核對。
+
+## 模型索引、工廠與設定查詢
+
+舊 `plugins/discovery.py:67–80` 以 `StandardASR` 為工廠回傳註解，與同檔 `ModelSpec._ensure_engine_class` 拒絕協議類別的檢查矛盾。原 `ModelRegistry.create` 還把建構完成直接說成可推理。這既不能證明檔案齊備，也不代表宣告鍵正確。新參考頁和方法說明分開列出讀套件資訊、匯入、呼叫工廠和合規檢查。
+
+以 Python 3.12 和 3.13 的教學外掛實測。工廠標回協議類別時，讀類別和結構描述拋 `FactoryLoadError`，均未呼叫工廠。`create` 能呼叫並得到合法實例，但 `check_entrypoints` 報 `class_metadata_unreadable`。改成具體類別後兩次查詢仍未建構實例，合規也通過。另把 `my-engine/base` 的類別登錄為 `other/different`，建立成功，實際 `properties.model_id` 仍是 `my-engine/base`。只有建構後的合規檢查報 `properties_key_mismatch`（原 `compliance.py:1039`）。建議討論是否在建立時也拒絕，以免應用程式展示與執行的模型不同。此次未更改檢查或公開介面。
+
+也用合成入口點確認 `keys_by_engine` 直接正規化篩選字串，`spec` 先驗證宣告格式，大寫引擎 ID 的結果不同。相同提供者的重複鍵在嚴格模式仍依 `on_conflict` 處置。不同提供者認領同一引擎 ID 時，即使模型名稱不同，嚴格模式仍會拒絕。新增範例不需要真的安裝假套件。

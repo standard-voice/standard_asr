@@ -1,23 +1,11 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Plugin discovery system for Standard ASR models in the current Python environment.
+"""List installed models and load the plugin for a selected key.
 
-**Quick Start:**
-
-    >>> from standard_asr import discover_models
-    >>> registry = discover_models()
-    >>> asr = registry.create("faster-whisper/large-v3")
-
-**Key Concepts:**
-
-- **Entry Point Group:** ``standard_asr.models``
-- **Entry Point Name:** ``<engine_id>/<model_name>`` (for example, ``faster-whisper/large-v3``)
-- **ModelRegistry:** Container of all discovered ASR engine factories.
-- **ModelSpec:** Metadata for a single entry point.
-- **ModelInfo:** The JSON-ready identity of a single entry point.
-
-**For Plugin Authors:** See ``docs/content/engine-authors/plugin-entry-points.md``.
+:func:`discover_models` reads the ``standard_asr.models`` entry points in the current environment.
+Each one names an engine and a preset, for example ``faster-whisper/tiny``. Listing the keys does
+not import the plugins. Inspecting a class or creating an engine does.
 """
 
 from __future__ import annotations
@@ -65,29 +53,36 @@ ENTRYPOINT_GROUP: str = "standard_asr.models"
 
 
 class ASRFactory(Protocol):
-    """Callable that creates a ``StandardASR`` instance.
+    """Construct an engine for one registered preset.
 
-    Plugin entry points must resolve to a callable matching this protocol.
-    Typically a function or class constructor that accepts optional configuration.
-
-    Example:
-        >>> def create_asr(**kwargs) -> StandardASR:
-        ...     return MyASREngine(**kwargs)
+    An entry point can refer to an engine class or a callable that returns an instance of that
+    class. For a function, annotate the return value with the concrete class. A return annotation
+    of ``StandardASR`` alone prevents :meth:`ModelSpec.engine_class` from reading declarations
+    without construction.
     """
 
     def __call__(self, *args: Any, **kwargs: Any) -> StandardASR:
-        """Create and return a ``StandardASR`` engine instance."""
+        """Create an engine using the caller's settings.
+
+        Args:
+            *args: Positional arguments the plugin accepts.
+            **kwargs: Settings for this engine.
+
+        Returns:
+            The configured engine. Its class must match the one reported for this preset.
+        """
         ...
 
 
 def pep503_normalize(name: str) -> str:
-    """Normalize *name* according to PEP 503 rules.
+    """Return the PEP 503 spelling used to compare engine or distribution names.
 
     Args:
-        name: Original distribution name.
+        name: Name to normalize. This function does not validate a declaration.
 
     Returns:
-        Normalized name in lowercase with runs of ``[-_.]`` replaced by ``-``.
+        The lowercase name with each run of hyphens, underscores and periods replaced by a single
+        hyphen. For example, ``"Demo__ASR"`` becomes ``"demo-asr"``.
     """
     return re.sub(r"[-_.]+", "-", name.lower())
 
@@ -152,28 +147,22 @@ def _parse_entrypoint_name(name: str, *, declaration: bool = False) -> tuple[str
 
 
 def parse_entrypoint_name(name: str) -> tuple[str, str]:
-    """Parse a model lookup key into ``(engine_id, model_name)``.
+    """Parse a lookup key into the canonical engine ID and the original preset name.
 
-    The returned ``engine_id`` is the **PEP 503 canonical** routing identity,
-    not necessarily the verbatim declared segment: ``my_engine`` and
-    ``my-engine`` both yield ``my-engine`` so they resolve to a single engine.
-
-    This is the **lookup** parser (used by :meth:`ModelRegistry.spec` and
-    :meth:`~ModelRegistry.keys_by_engine`): a slash-less ``name`` is a convenience
-    alias for the engine's default model, so ``"faster-whisper"`` parses to
-    ``("faster-whisper", "")`` -- the same as ``"faster-whisper/"``. The stricter
-    declaration-side form (which requires the explicit slash) is enforced by
-    ``discover_models`` when it reads plugin keys, not here.
+    A key without a slash looks up the empty default preset. An installed entry point must include
+    the slash, even when it declares that default.
 
     Args:
-        name: Model lookup key (``<engine_id>`` or ``<engine_id>/<model_name>``).
+        name: A key such as ``"my_engine/Base"``, ``"my_engine/"`` or ``"my_engine"``. Both
+            spellings of the default log a warning for the empty preset name.
 
     Returns:
-        Tuple containing the canonical engine identifier and model name
-        (possibly empty).
+        The pair ``("my-engine", "Base")`` for the first example or ``("my-engine", "")`` for
+        either default spelling.
 
     Raises:
-        EntrypointValidationError: If the name does not meet formatting rules.
+        EntrypointValidationError: If there is more than one slash or either part fails
+            validation. The engine ID must already be lowercase.
     """
     _, canonical_id, model_name = _parse_entrypoint_name(name)
     return canonical_id, model_name
@@ -181,28 +170,19 @@ def parse_entrypoint_name(name: str) -> tuple[str, str]:
 
 @dataclass(frozen=True, slots=True)
 class ModelSpec:
-    """Metadata for a discovered ASR model entry point.
+    """Describe a registered model without importing the plugin.
+
+    Use :meth:`ModelRegistry.spec` for the entry corresponding to a key. Calling
+    :meth:`load_factory` or :meth:`engine_class` can then run the plugin's module code.
 
     Attributes:
-        model_id: Full routing key (``engine_id/model_name``), built from the
-            **canonical** engine id.
-        engine_id: PEP 503 canonical engine identifier and routing identity
-            (for example, ``faster-whisper``). This is the unique engine discriminator.
-        declared_engine_id: The verbatim engine id as declared in the entry
-            point (for example, ``faster_whisper``, which canonicalizes to the
-            ``faster-whisper`` routing ``engine_id``). Kept for diagnostics
-            only; never used for routing. Equals ``engine_id`` when already
-            canonical. Note an upper-case form such as ``Faster_Whisper`` can
-            never appear here: the declared id is validated before normalization
-            and rejects upper case outright (``plugin-entry-points.md`` naming
-            table), unlike the non-canonical-but-valid ``_``/``.`` separators
-            which are folded.
-        model_name: Model preset name (for example, ``large-v3``), or empty for default.
-        entry_point: The underlying ``importlib.metadata.EntryPoint`` object.
-
-    Note:
-        Instances are created by ``discover_models()``. Use ``load_factory()``
-        to get the callable that constructs the ASR engine.
+        model_id: Full canonical key, including the slash for a default preset.
+        engine_id: Normalized ID used for lookup, for example ``"faster-whisper"``.
+        model_name: Case-sensitive preset name, or ``""`` for the default.
+        entry_point: Python entry point with the import target and, when available, distribution
+            metadata.
+        declared_engine_id: Original spelling, for example ``"faster_whisper"``. Discovery
+            preserves it for diagnostics. The empty default supports manual construction.
     """
 
     model_id: str
@@ -212,13 +192,14 @@ class ModelSpec:
     declared_engine_id: str = ""
 
     def load_factory(self) -> ASRFactory:
-        """Load the factory callable for this entry point.
+        """Import and return this entry point's callable without invoking it.
 
         Returns:
-            Callable that creates a ``StandardASR`` instance when invoked.
+            A class or other callable. Loading alone does not verify the protocol or the result of
+            a future call.
 
         Raises:
-            FactoryLoadError: Entry point failed to load or is not callable.
+            FactoryLoadError: If loading raises an exception or the target is not callable.
         """
         try:
             target = self.entry_point.load()
@@ -240,36 +221,19 @@ class ModelSpec:
         return target  # type: ignore[return-value]
 
     def engine_class(self) -> type[StandardASR]:
-        """Resolve the engine **class** without instantiating it.
+        """Find the class that declares metadata for this preset without calling the factory.
 
-        This enables reading class-level ``ClassVar`` metadata
-        (``declared_capabilities``, ``declared_metadata``, ``properties``,
-        ``provider_params_type``)
-        without calling the factory -- which the standard requires to be
-        possible "without instantiation or authentication". Instantiating a
-        cloud engine would force credential resolution and a heavy ``__init__``,
-        turning an unauthenticated metadata read into a denial-of-service vector.
-
-        The entry-point target is *loaded* (its module is imported) but never
-        *called*. Resolution rules:
-
-        - If the target is itself a class, it is returned directly.
-        - If the target is a function (the common factory pattern), **only its
-          return annotation** is resolved and, if it names a concrete class,
-          that class is returned. The resolver deliberately does not evaluate the whole
-          annotation namespace (for example, via :func:`typing.get_type_hints`): an
-          unrelated parameter carrying an unresolvable forward reference must
-          not turn a static metadata read into a ``FactoryLoadError``
-          (metadata must stay readable without instantiation).
+        A class entry point supplies the class directly. For a function, only the return
+        annotation matters. It must identify a class with a callable ``transcribe`` method. A
+        string annotation must resolve by name or dotted attribute lookup in the factory module.
+        Protocol classes and expressions such as unions do not identify a single engine class.
 
         Returns:
-            The engine class declaring the static metadata.
+            The declared class. This lookup does not check the protocol version or the rest of the
+            interface.
 
         Raises:
-            FactoryLoadError: The target failed to load, or the class cannot be
-                determined without calling the factory (for example, a factory with no
-                concrete return annotation). Callers SHOULD fall back to
-                instantiation only when they explicitly accept that cost.
+            FactoryLoadError: If importing the target or resolving the class fails.
         """
         target = self.load_factory()
         if inspect.isclass(target):
@@ -422,22 +386,20 @@ class ModelSpec:
 
 
 class ModelInfo(BaseModel):
-    """The identity of one discovered model, as JSON-ready data.
+    """Identify one installed model in a JSON listing.
 
-    Its fields come from the entry point's name alone, so producing it
-    imports no plugin. The reference server's ``GET /v1/models`` returns a
-    list of these, and ``standard-asr list --json`` prints the same list.
-    :class:`ModelSpec` holds the same identity plus the entry point and the
-    declared engine id.
+    The CLI's ``list --json`` and the server's ``GET /v1/models`` report these fields from the
+    registry. They do not need to import the plugin or load the model. Constructing this object
+    checks field types, but it does not look up the key.
 
     Attributes:
-        key: Model key in ``engine_id/model_name`` format.
-        engine_id: Canonical engine identifier.
-        model_name: Model preset name, or ``""`` for the engine's default
-            preset.
+        key: Canonical model key, including the slash.
+        engine_id: Normalized part before the slash.
+        model_name: Preset name after the slash. The default preset has an empty name.
 
     Raises:
-        ValueError: If validation fails.
+        ValidationError: If a required field is missing or invalid, or the input contains extra
+            fields.
     """
 
     # `model_name` is a deliberate API field; opt out of pydantic's `model_`
@@ -476,34 +438,12 @@ def _missing_class_declaration_error(name: str) -> EngineContractError:
 
 @final
 class ModelRegistry:
-    """Container for discovered ASR engine factories.
+    """Look up models from one discovery run.
 
-    ModelRegistry holds the results of plugin discovery and provides methods to
-    list, query, and instantiate ASR engines. It does **not** perform discovery
-    itself—use ``discover_models()`` to create a populated registry.
-
-    **Typical Usage:**
-
-        >>> from standard_asr import discover_models
-        >>> registry = discover_models()
-        >>>
-        >>> # List all available models
-        >>> registry.names()  # ['faster-whisper/large-v3', 'whisper/base', ...]
-        >>>
-        >>> # Create an ASR instance
-        >>> asr = registry.create("faster-whisper/large-v3", device="cuda")
-        >>> result = asr.transcribe(audio)
-
-    **Key Methods:**
-
-    - ``names()``: List all discovered model keys.
-    - ``keys_by_engine(engine_id)``: List models for a specific engine.
-    - ``create(name, **kwargs)``: Instantiate an ASR engine.
-    - ``spec(name)``: Get metadata for a model.
-
-    Note:
-        Use ``discover_models()`` to create a ModelRegistry. Do not instantiate directly
-        unless you're providing custom entry points for testing.
+    Call :func:`discover_models` to get a registry. Repeat discovery after installing a plugin.
+    Iteration yields the same sorted keys as :meth:`names` and ``len(registry)`` counts keys.
+    Calling :meth:`spec` reads only metadata. Use :meth:`engine_class` or :meth:`config_schema`
+    when importing the selected plugin is acceptable.
     """
 
     def __init__(
@@ -512,68 +452,58 @@ class ModelRegistry:
         *,
         shadowed_engine_ids: set[str] | None = None,
     ) -> None:
-        """Initialize with a mapping of model specs (internal use).
+        """Copy a set of model declarations, for example in a test.
 
         Args:
-            specs: Mapping of ``engine_id/model_name`` keys to specs.
-            shadowed_engine_ids: Engine ids contributed by more than one
-                distribution (an engine-identity collision). Routing on these is
-                ambiguous; consumers may surface or reject them.
+            specs: Map from canonical model keys to :class:`ModelSpec` objects.
+            shadowed_engine_ids: Canonical IDs claimed by more than one distribution.
         """
         self._specs: dict[str, ModelSpec] = dict(specs)
         self._shadowed_engine_ids: set[str] = set(shadowed_engine_ids or set())
 
     @property
     def shadowed_engine_ids(self) -> set[str]:
-        """Engine ids provided by more than one distribution.
+        """A copy of the canonical engine IDs claimed by multiple distributions.
 
-        Returns:
-            A copy of the set of ambiguous engine ids. Empty when discovery
-            found no engine-identity collisions.
+        Check this set even if every preset has a distinct key. Two packages can still disagree on
+        what one engine ID means.
         """
         return set(self._shadowed_engine_ids)
 
     def names(self) -> list[str]:
-        """List all discovered model keys, sorted alphabetically.
+        """Return all canonical model keys in sorted order.
 
         Returns:
-            List of model keys (for example, ``['faster-whisper/large-v3', 'whisper/base']``).
+            One key per registered preset. The list is empty if discovery found no valid entries.
         """
         return sorted(self._specs.keys())
 
     def keys_by_engine(self, engine_id: str) -> list[str]:
-        """List all model keys for a specific engine.
-
-        The argument is PEP 503-normalized to the canonical routing identity
-        before matching, so a non-canonical form (for example, ``my_engine``)
-        resolves to the same engine as :meth:`spec` / :meth:`create` -- the
-        stored ``engine_id`` is already canonical.
+        """List the presets registered under an engine ID.
 
         Args:
-            engine_id: Engine identifier (for example, ``faster-whisper``). Any PEP 503
-                equivalent form (``Faster_Whisper``, ``faster.whisper``) matches.
+            engine_id: Engine name without a preset. The filter normalizes its argument directly,
+                so ``"MY_ENGINE"`` matches ``"my-engine"``. Lookup by full model key validates the
+                spelling first and rejects an uppercase engine ID.
 
         Returns:
-            List of matching model keys, sorted alphabetically.
-
-        Example:
-            >>> registry.keys_by_engine("faster-whisper")
-            ['faster-whisper/', 'faster-whisper/large-v3', 'faster-whisper/small']
+            Matching canonical keys in sorted order, or an empty list if there is no match.
         """
         canonical = pep503_normalize(engine_id)
         return sorted(key for key, spec in self._specs.items() if spec.engine_id == canonical)
 
     def spec(self, name: str) -> ModelSpec:
-        """Get metadata for a model.
+        """Look up an entry point without importing its module.
 
         Args:
-            name: Model key in ``engine_id/model_name`` format.
+            name: Model key accepted by :func:`parse_entrypoint_name`. An engine ID alone selects
+                its default preset.
 
         Returns:
-            ``ModelSpec`` containing entry point metadata.
+            The registered :class:`ModelSpec`.
 
         Raises:
-            EntrypointValidationError: Model not found or invalid name format.
+            EntrypointValidationError: If the key is invalid or no such preset is registered.
         """
         engine_id, model_name = parse_entrypoint_name(name)
         key = f"{engine_id}/{model_name}"
@@ -586,79 +516,62 @@ class ModelRegistry:
             ) from exc
 
     def get_factory(self, name: str) -> ASRFactory:
-        """Get the factory callable for a model (without instantiating).
+        """Load the callable for a registered model without constructing an engine.
 
-        This is a raw accessor: the returned callable and anything it
-        constructs have not passed the engine gate or ``create()``'s
-        contract checks. Use :meth:`create` to construct an engine with
-        those checks applied.
+        Use :meth:`create` for a checked instance. Calling the returned factory yourself bypasses
+        the registry's protocol, identity and configuration error checks.
 
         Args:
-            name: Model key in ``engine_id/model_name`` format.
+            name: Model key or engine ID for a default preset.
 
         Returns:
-            Callable that creates a ``StandardASR`` instance.
+            The plugin's class or factory function.
 
         Raises:
-            EntrypointValidationError: Model not found.
-            FactoryLoadError: Entry point failed to load.
+            EntrypointValidationError: If the key is invalid or unknown.
+            FactoryLoadError: If importing the factory fails or the target is not callable.
         """
         return self.spec(name).load_factory()
 
     def engine_class(self, name: str) -> type[StandardASR]:
-        """Resolve a model's engine class without instantiating it.
+        """Read a model's class declaration without constructing an instance.
 
-        Use this to read class-level metadata (``declared_capabilities``,
-        ``declared_metadata``, ``properties``, ``provider_params_type``) for
-        discovery, UI generation, and REST endpoints without paying the cost or
-        authentication requirements of constructing the engine. See
-        :meth:`ModelSpec.engine_class`. This is a raw accessor: resolution
-        does not run the engine gate, so the callers that need the gate
-        (:meth:`create`, the per-model server endpoints, compliance) run it
-        on the result themselves.
+        This imports the plugin. See :meth:`ModelSpec.engine_class` for the return annotation that
+        a factory must supply. Call :func:`require_engine_protocol` before interpreting the class
+        properties.
 
         Args:
-            name: Model key in ``engine_id/model_name`` format.
+            name: Model key or engine ID for a default preset.
 
         Returns:
-            The engine class.
+            The class that declares properties, metadata and capabilities for the preset.
 
         Raises:
-            EntrypointValidationError: Model not found.
-            FactoryLoadError: Entry point failed to load, or the class cannot be
-                determined without calling the factory.
+            EntrypointValidationError: If the key is invalid or unknown.
+            FactoryLoadError: If the plugin fails to load or does not identify an engine class.
         """
         return self.spec(name).engine_class()
 
     def config_schema(self, name: str) -> dict[str, Any] | None:
-        """Return the JSON Schema of a model's init config, without instantiation.
+        """Read the configuration schema without calling the factory.
 
-        Resolves the engine class and reads its ``config_type`` ClassVar. This
-        is the discovery path for settings UIs: an application can
-        render a configuration form for an engine **before** constructing it --
-        construction may require the very values (credentials, default
-        language) the form is meant to collect. Secret fields carry the
-        ``format: password`` / ``writeOnly: true`` markers in the schema, so a
-        schema-driven UI renders them safely.
+        This imports the plugin, resolves the declared class and checks its protocol version. A
+        settings form can use the schema before the user supplies credentials.
 
         Args:
-            name: Model key in ``engine_id/model_name`` format.
+            name: Model key or engine ID for a default preset.
 
         Returns:
-            The config JSON Schema, or ``None`` when the engine does not
-            declare a class-level ``config_type``.
+            The JSON Schema for ``config_type``, or ``None`` if the class has no configuration
+            model.
 
         Raises:
-            EntrypointValidationError: Model not found.
-            FactoryLoadError: Entry point failed to load, the engine class
-                cannot be determined without calling the factory,
-                ``config_type`` is not a ``BaseConfig`` subclass, or its JSON
-                Schema cannot be generated.
-            EngineContractError: The engine class does not declare typed
-                ``properties`` (AR.1 fail-closed line gate).
-            ProtocolCompatibilityError: The engine class declares a protocol
-                line this core does not support -- its config semantics are
-                not interpretable, so no schema is projected.
+            EntrypointValidationError: If the key is invalid or unknown.
+            FactoryLoadError: If the class cannot be loaded, ``config_type`` is not a
+                :class:`BaseConfig` subclass or Pydantic cannot generate a JSON Schema for a
+                field.
+            EngineContractError: If the class lacks typed properties.
+            ProtocolCompatibilityError: If the class declares an unsupported protocol version.
         """
         engine_class = self.engine_class(name)
         require_engine_protocol(engine_class)
@@ -687,73 +600,41 @@ class ModelRegistry:
             ) from exc
 
     def create(self, name: str, /, *args: Any, **kwargs: Any) -> StandardASR:
-        """Create an ASR engine instance.
+        """Construct the selected engine and check its class, properties and protocol.
 
-        This is the **primary method** for instantiating ASR engines. It loads the
-        factory and invokes it with the provided arguments.
+        The registry loads the factory. When the class can be resolved, the registry checks the
+        protocol before construction and requires the result to have exactly that class. Otherwise
+        it calls the factory and checks the resulting instance. This allows some factories that
+        fail :meth:`engine_class` to construct an engine. A compliant plugin must still support
+        class inspection.
+
+        The instance must have typed properties equal to its class declaration. The registry
+        does not compare the declared model ID with the entry point key. Run
+        :func:`~standard_asr.compliance.check_entrypoints` with construction enabled to check
+        that they match.
+
+        The factory receives your arguments unchanged. A Pydantic validation error becomes
+        a :class:`ConfigError` with sanitized details. Plugin authors should keep unrelated
+        validation failures out of that path. Other factory exceptions can propagate.
 
         Args:
-            name: Model key (for example, ``"faster-whisper/large-v3"``).
-            *args: Positional arguments passed to the factory.
-            **kwargs: Keyword arguments passed to the factory (for example, ``device="cuda"``).
+            name: Model key, passed positionally. An engine ID alone selects its default preset.
+            *args: Positional arguments for the factory.
+            **kwargs: Initialization settings, such as a device. See :meth:`config_schema`.
 
         Returns:
-            ``StandardASR`` instance ready for transcription.
+            A configured engine. A successful return does not establish that the model files are
+            ready or that inference can start.
 
         Raises:
-            EntrypointValidationError: Model not found.
-            FactoryLoadError: Entry point failed to load or is not callable.
-            ProtocolCompatibilityError: The engine declares a protocol line
-                this core does not support (AR.1). The gate runs here -- the
-                one construction path every toolchain consumer shares -- so a
-                mismatched installed plugin fails loudly at creation instead
-                of transcribing with possibly drifted semantics; when the
-                engine class is resolvable without construction, the line is
-                checked BEFORE the factory runs, so a construction-time fault
-                (a missing credential, say) cannot mask the mismatch behind a
-                configuration diagnosis.
-            EngineContractError: The engine's ``properties`` is missing or
-                not a ``BaseProperties`` instance (its protocol line cannot
-                be established, which is less knowable than a wrong line,
-                so creation fails closed), the class does not declare typed
-                ``properties`` as a ClassVar (the class declaration is the
-                authoritative copy that ``show``, compliance, and the
-                per-model endpoints read without constructing the engine;
-                when the class is resolvable without construction this is
-                refused BEFORE the factory runs, for the same masking
-                reason as the line preflight), the factory returned an
-                instance of a class other than the resolved declared class
-                (those class readers describe the declared class, so the
-                class that runs must be exactly it), or the
-                instance properties do not
-                equal the class-level declaration (a divergent instance
-                would let the class readers and the running engine
-                disagree).
-            ConfigError: The model needs configuration that was missing or
-                invalid (a required credential, a bad ``default_language``, and so on).
-                A construction-time pydantic ``ValidationError`` -- whether from
-                the bare constructor or an engine's own validator -- is wrapped
-                into ``ConfigError`` with the offending input scrubbed, so a
-                caller can ``except ConfigError`` uniformly. The wrap ASSERTS
-                the type's ownership contract: a factory's construction-time
-                ``ValidationError`` means the supplied configuration was
-                rejected (the documented bare-constructor pattern). An engine
-                whose factory lets a NON-config internal ``ValidationError``
-                escape construction mis-asserts that contract -- in-band the
-                two are indistinguishable, so the compliance suite's zero-arg
-                construction check (``engine_construction_failed``) polices
-                it, not consumer-side guessing. (The reference
-                server maps construction-time config faults by fault
-                ownership: absent required config -> 503, anything else ->
-                scrubbed 500 -- never a caller-blaming 422, since its
-                construction is zero-arg; the CLI maps them to usage exit 2,
-                since its invoker owns the config and the env.) Use
-                :meth:`config_schema` to
-                discover what configuration a model requires.
-
-        Example:
-            >>> asr = registry.create("faster-whisper/large-v3", device="cuda")
-            >>> result = asr.transcribe(audio)
+            EntrypointValidationError: If the key is invalid or unknown.
+            FactoryLoadError: If the entry point fails to load or is not callable.
+            ProtocolCompatibilityError: If the class or instance declares an unsupported protocol
+                version.
+            EngineContractError: If the factory returns the wrong class, a required properties
+                declaration is missing or invalid, or instance and class properties disagree.
+            ConfigError: If the plugin rejects the settings or construction raises a Pydantic
+                validation error.
         """
         factory = self.get_factory(name)
         engine_id = self.spec(name).engine_id
@@ -869,33 +750,33 @@ def discover_models(
     strict: bool = False,
     on_conflict: str = "warn_keep_first",
 ) -> ModelRegistry:
-    """Discover all installed ASR plugins and return a registry.
+    """Read the installed presets and return a registry without importing plugins.
 
-    This is the **main entry point** for the plugin discovery system. It scans
-    the ``standard_asr.models`` entry point group and returns a ``ModelRegistry``
-    containing all discovered ASR engine factories.
+    A duplicate key and a shared engine ID are separate problems. Two entries can have the same
+    full key after normalization. The conflict policy chooses one and logs a warning, even in
+    strict mode. Two distributions claiming one normalized engine ID also create a collision, even
+    if their preset names differ. The registry records such IDs in
+    :attr:`ModelRegistry.shadowed_engine_ids` unless strict mode rejects discovery.
 
     Args:
-        eps: Custom entry points for testing. Leave ``None`` for normal discovery.
-        strict: If ``True``, raise on invalid entry points. Default: ``False`` (warn only).
-        on_conflict: How to handle duplicate model keys:
-
-            - ``"warn_keep_first"``: Keep first, warn about duplicates (default).
-            - ``"replace"``: Use latest, warn about replacement.
+        eps: Supply entry points directly to skip the environment scan. Only the
+            ``standard_asr.models`` group counts. Entries without a distribution name use their
+            import target as the provider identity.
+        strict: Reject invalid declarations and engine ID collisions together after the scan. By
+            default, discovery logs warnings, skips invalid entries and keeps the remaining
+            models.
+        on_conflict: For duplicate keys, ``"warn_keep_first"`` keeps the first entry and
+            ``"replace"`` keeps the last. Do not rely on package enumeration order to choose a
+            provider.
 
     Returns:
-        ``ModelRegistry`` containing all discovered models.
+        A :class:`ModelRegistry` for this scan. A plugin can be discoverable but fail to import or
+        initialize later.
 
     Raises:
-        EntrypointValidationError: (strict mode) Invalid entry points detected.
-        ValueError: Unknown ``on_conflict`` value.
-
-    Example:
-        >>> from standard_asr import discover_models
-        >>> registry = discover_models()
-        >>> print(registry.names())
-        ['faster-whisper/large-v3', 'whisper/base', ...]
-        >>> asr = registry.create("faster-whisper/large-v3")
+        ValueError: If the conflict policy is unknown.
+        EntrypointValidationError: In strict mode, if any declaration is invalid or multiple
+            providers claim an engine ID.
     """
     if on_conflict not in {"warn_keep_first", "replace"}:
         raise ValueError("on_conflict must be 'warn_keep_first' or 'replace'.")

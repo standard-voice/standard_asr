@@ -1,16 +1,10 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Syntactic validation for engine and model identifiers.
+"""Check the spelling of an engine ID or model name.
 
-An entry-point name has the shape ``<engine_id>/<model_name>``. These two
-segments are protocol-level identity strings: the properties model declares
-them as fields, and plugin discovery parses them out of entry-point names.
-Both need the same surface-syntax check, so the validators live here in the
-contract layer -- the lowest layer -- and both consumers depend downward on it.
-
-The checks are purely syntactic. Canonicalization of an engine id to its
-routing identity (PEP 503 normalization) is a separate, discovery-layer step.
+These functions validate one part of a key at a time. Use :func:`parse_entrypoint_name` to parse a
+lookup key and get its canonical engine ID.
 """
 
 from __future__ import annotations
@@ -27,21 +21,16 @@ _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+%:-]*\Z")
 
 
 def validate_engine_id(engine_id: str) -> None:
-    """Validate the *declared* form of an engine identifier.
-
-    This checks the surface syntax only. Canonicalization to the PEP 503
-    routing identity is performed by :func:`parse_entrypoint_name`; a
-    non-canonical-but-valid id such as ``my_engine`` passes here and is folded
-    to its canonical ``my-engine`` form downstream.
+    """Check a declared engine ID before normalization.
 
     Args:
-        engine_id: Engine identifier string.
-
-    Returns:
-        None.
+        engine_id: Start with a lowercase ASCII letter or digit. Subsequent characters can also
+            include ``.``, ``_`` and ``-``. Both ``my_engine`` and ``my-engine`` pass. Discovery
+            routes them to the same ID.
 
     Raises:
-        EntrypointValidationError: If the engine identifier is invalid.
+        EntrypointValidationError: If the ID is empty or the spelling is invalid, including
+            uppercase letters.
     """
     if engine_id == "":
         raise EntrypointValidationError("engine_id must not be empty.")
@@ -56,16 +45,15 @@ def validate_engine_id(engine_id: str) -> None:
 
 
 def validate_model_name(model_name: str) -> None:
-    """Validate and log guidance for a model name.
+    """Check the case-sensitive preset name after the slash in a model key.
 
     Args:
-        model_name: Model name string (may be empty for defaults).
-
-    Returns:
-        None.
+        model_name: Start with an ASCII letter or digit. Subsequent characters can also include
+            ``.``, ``_``, ``+``, ``%``, ``:`` and ``-``. An empty name selects the default preset
+            and logs a warning.
 
     Raises:
-        EntrypointValidationError: If the model name is invalid.
+        EntrypointValidationError: If a nonempty name has an invalid spelling.
     """
     if model_name == "":
         logger.warning(
