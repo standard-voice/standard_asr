@@ -22,7 +22,11 @@ The second command includes registration checks. It passes a foreign `provider_p
 
 These probes rely on the engine rejecting invalid requests before inference. Use a test account for a paid service. A bug in the adapter can incur charges.
 
-If you see `properties_key_mismatch`, compare the installed key with `properties.model_id`. Check the engine ID and the preset name. The [registry](../reference/discovery.md) can construct an engine even when these keys disagree.
+### A key changed during an upgrade {#key-mismatch}
+
+Suppose you registered `my-engine/eng` in a new wheel but left `model_name="english"` on the class. Discovery now lists `my-engine/eng`. An application that saved `my-engine/english` can no longer select it. The [registry](../reference/discovery.md) can still construct an engine under the new key, which makes this easy to miss in a manual test.
+
+The entry point check reports `properties_key_mismatch`. Compare the installed key with `properties.model_id`. If the rename was accidental, restore `my-engine/english` in `pyproject.toml`. [Rebuild and install the wheel](./plugin-entry-points.md#local-testing-with-a-plugin), then check both the report and the saved selection.
 
 ### Read the warnings {#warnings}
 

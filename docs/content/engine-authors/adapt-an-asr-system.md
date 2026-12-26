@@ -5,7 +5,11 @@ description: Package a test engine in two files, discover it from a clean Python
 
 # Build your first engine plugin {#adapting-an-asr-system-to-standard-asr-engine-authors}
 
-Start by connecting a test engine to the registry. It returns `hello` for every recording and adds a warning to the result. This lets you test installation, request validation, and discovery before you bring in a model.
+If you can already turn a waveform into text, you can expose that recognizer to a [model picker](../two-engines.md#picker), the [CLI](../tools/command-line.md), and the [reference server](../tools/http.md) with one Python package.
+
+For a batch plugin, describe the audio and settings you accept, register a preset, and implement `_transcribe`. The base class checks each request, prepares the audio, and provides both the synchronous call and its [async wrapper](../reference/engine-base.md#EngineBase.transcribe_async). You load the recognizer and turn its output into a result. Live input requires a separate [streaming session](./streaming.md).
+
+Start with a test engine that returns `hello` for every recording and adds a warning to the result. You can verify installation and discovery without loading any weights.
 
 Create an empty directory with two files, `pyproject.toml` and `my_engine.py`. Use Python 3.12 or 3.13 and Git for the steps below. Choose 3.13 if you plan to try the PocketSphinx examples.
 
@@ -124,7 +128,7 @@ The constructor reads settings without loading a model. This example has no alia
 
 ## Install and check the plugin {#install-plugin}
 
-From the directory containing the two files, create and activate a [new virtual environment](../quickstart.md#install). Install the development version of the core and the current directory together.
+From the directory containing the two files, create and activate a [new virtual environment](../quickstart.md#install). Install the development version of the core and the current directory together. If pip sees only `0.1.1` on PyPI, installing `.` alone fails because this example needs the newer API.
 
 ```bash
 python -m pip install "standard-asr @ git+https://github.com/standard-voice/standard_asr.git@main" .

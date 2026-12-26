@@ -1,9 +1,9 @@
 ---
-title: Register and package presets
-description: Choose a model key, expose an engine class or factory, and verify what discovery sees after installation.
+title: Register and ship a plugin
+description: Choose model keys, register a class or factory, test the wheel in a clean environment, and prepare an upgrade.
 ---
 
-# Register and package presets {#plugin-entry-points}
+# Register and ship a plugin {#plugin-entry-points}
 
 An installed plugin tells Python which presets it supplies through the `standard_asr.models` entry point group. Register one entry per preset. Applications can then [list and choose models](../app-developers/discover-and-use.md) without importing your package by name.
 
@@ -98,3 +98,31 @@ Explain what the user needs before running that command. Include supported Pytho
 For example, the [batch tutorial](./batch.md) registers `my-engine/english`. Its American English recognizer runs on the CPU. The recognition files come with PocketSphinx, so transcription works without a separate download or account. Remove the entry point for `my-engine/base` before distributing a real plugin. That test preset always returns `hello`. The `English` class still inherits from `MyEngine`, so keep the base class if you use this design.
 
 Follow your own instructions from a clean environment. Run [the plugin checks](./compliance.md) and test a recording through each mode you advertise. Use `check_transcription_result` for batch output and `check_event_sequence` for streaming output. The CLI runs neither check because it has no recording.
+
+## Give a tester the wheel {#share}
+
+An application discovers installed packages. There is no central registration step. You can send a trusted tester a wheel before you make your plugin public.
+
+For the tutorial package, copy the wheel to an empty directory on the test machine. Create and activate a new virtual environment there. The following commands assume you have replaced the test preset with [the English recognizer](./batch.md), kept the example package name and version, and copied a [test recording](../two-engines.md#sample) to `speech.wav`.
+
+```bash
+python -m pip install "standard-asr @ git+https://github.com/standard-voice/standard_asr.git@main" ./std_my_engine-0.1.0-py3-none-any.whl
+python -m pip check
+standard-asr compliance entrypoints --strict-discovery
+standard-asr compliance run my-engine/english
+standard-asr transcribe my-engine/english speech.wav
+```
+
+Expect `my-engine/english` to pass the checks and transcribe the sample as `go forward ten meters`. If you keep the `live` preset, also [test the stream](./compliance.md#recorded-output). For a repeatable test, replace `main` in the install command with the core commit you tested.
+
+## Publish and maintain your package {#maintain}
+
+Use your own distribution name and engine ID. The [example project](https://github.com/standard-voice/standard_asr/tree/main/docs/examples/pocketsphinx) is for local use only. It has the `Private :: Do Not Upload` classifier.
+
+Before publishing to PyPI, check that pip can resolve your declared dependencies from the index. For example, the tutorial requires `standard-asr>=0.2.0.dev0,<0.3`. An index that offers only `0.1.1` cannot satisfy that requirement. Keep distributing the tested wheel with the separate core install step until there is a compatible release. PyPI [rejects direct URL dependencies](https://setuptools.pypa.io/en/latest/userguide/dependency_management.html#direct-url-dependencies) in package metadata.
+
+For a release, build the distributions from a clean checkout. Test the wheel you intend to upload. If you also provide a source distribution, build and install from that archive too. Use your own release process, such as [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/). Install the published version in a new environment and repeat the checks above.
+
+Test upgrades as well as fresh installs. An application may have saved the model key and settings. Install the previous version, record the keys, and try a recording. Upgrade with `python -m pip install --upgrade` followed by the new wheel path. Restart the application and repeat the same request. Check for [accidental key changes](./compliance.md#key-mismatch). Document changes to keys, settings, and required files so users know what to migrate.
+
+Retest when the core or recognizer changes. Check the [core version and protocol separately](../installation.md#core-package), compare the advertised capabilities with real output, and try the plugin alongside others your users install. If requirements conflict, [compare the version ranges](../installation.md#conflicts) before changing your package metadata.

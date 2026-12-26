@@ -544,3 +544,9 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 ## 外掛之間的 NumPy 衝突
 
 `goals.md` G.2.2 和安裝頁把 `doctor` 說成一般相依檢查。依 DEP.4–5、`toolchain/doctor.py:82–92,948–980`，限縮為已安裝發行包的直接 NumPy 需求，補 `installation.md#conflicts`。實測用兩個本機測試發行包的 `Requires-Dist` 和入口點，令 `std-news` 要求 `numpy>=2`，`std-studio` 要求 `numpy<2`。Python 3.12 各別分析都退出 0，合併退出 1。只留後者時，已有的 NumPy 2.5.5 仍讓 `pip check` 退出 1。Python 3.13 的核心下限是 2.1，單獨分析後者也失敗。缺少 `packaging` 的環境則無法完成分析。這些是相依宣告測試，並無這兩個辨識引擎。
+
+## 外掛能否交給另一個人
+
+`adapt-an-asr-system.md` 的相依範圍由 `0.2.0.dev0` 起算。PyPI 的 `standard-asr/json` 只列 `0.1.1`，全新環境以 `pip install --ignore-installed --dry-run` 測 wheel 確實找不到版本。安裝指引分開指定核心與外掛，保留一般版本條件。PyPA 的 `setuptools/docs/userguide/dependency_management.rst:212–218` 說明為何上架時不可把 Git URL 放進依賴。加入給測試者的完整指令與獨立發佈、維護流程。無上架或上傳。
+
+依教學組合英語與串流類別、拿掉固定回答的入口點後，在另一個目錄、全新 CPython 3.13.18 安裝 wheel 和 Git 核心。CLI、`pick.py`、`check_output.py`、`--include-bridge` 皆通過。製作兩次本機測試升級。第一次把 `english` 的入口點誤寫成 `eng`，保留類別宣告，重現 `compliance.py:1024` 的 `properties_key_mismatch`，原鍵也無法選取。第二次恢復鍵、重裝後重跑全數通過。將修復過程寫進 `engine-authors/compliance.md#key-mismatch`。
