@@ -1,7 +1,9 @@
 // Run the JavaScript samples in the docs job, where Node is available.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 
@@ -45,4 +47,39 @@ test('deletion removes a range and unfinished text stays out of the result', () 
   revise({ type: 'partial', segment_id: 'd', text: ' d' });
   assert.equal(caption(), 'c d');
   assert.equal(caption(true), 'c');
+});
+
+test('only a boolean true lets the client continue after an engine error', async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), 'asr-client-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, 'sample.raw'), '');
+  const replay = `
+    class WebSocket {
+      close() { this.closed = true; }
+      constructor() {
+        setImmediate(() => {
+          const recoverable = JSON.parse(process.env.FLAG);
+          const send = frame => this.onmessage({ data: JSON.stringify(frame) });
+          send({ type: "error", code: "content_lost", recoverable });
+          if (!this.closed) send({ type: "done" });
+          this.onclose();
+        });
+      }
+    }
+  `;
+  for (const flag of [null, 'true', 1, false, true]) {
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module'], {
+      cwd,
+      env: { ...process.env, FLAG: JSON.stringify(flag) },
+      input: replay + captions + stream,
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+    assert.equal(status, flag === true ? 0 : 1, stderr);
+    assert.equal(stdout.trim(), flag === true ? 'Incomplete:' : '');
+    assert.equal(
+      stderr.trim(),
+      typeof flag === 'boolean' ? 'content_lost' : 'Invalid recovery flag',
+    );
+  }
 });

@@ -148,6 +148,7 @@ socket.onopen = () => {
 
 socket.onmessage = ({ data }) => {
   const frame = JSON.parse(data);
+  if (failure && frame.type !== "diagnostics") return;
   switch (frame.type) {
     case "diagnostics":
       for (const item of frame.diagnostics) console.warn(item.code);
@@ -161,12 +162,15 @@ socket.onmessage = ({ data }) => {
     case "progress":
       break;
     case "error":
-      if ("message" in frame || !frame.recoverable) {
-        failure = frame.code;
+      if ("message" in frame || frame.recoverable === false) {
+        failure = frame.code || "Transcription failed";
         clearInterval(timer);
-      } else {
+      } else if (frame.recoverable === true) {
         console.warn(frame.code);
         if (frame.code === "content_lost") lost = true;
+      } else {
+        failure = "Invalid recovery flag";
+        socket.close();
       }
       break;
     case "done":
@@ -198,6 +202,6 @@ Run `node stream.mjs`. Watch the `Caption` lines change. The last line keeps onl
 
 Run `node stream.mjs my-engine/english`. The server sends `unsupported` because this preset needs a complete recording. The socket can close with code 1000 in both runs. Only the successful transcription has a `done` event.
 
-The client stops sending on a terminal event but keeps reading. Diagnostics can follow `done`. A recoverable `content_lost` means the transcript has a gap even if `done` arrives. See [both error formats](../specification/websocket.md#ws-4-2).
+The client stops sending on a terminal event but keeps reading. Diagnostics can follow `done`. A recoverable `content_lost` means the transcript has a gap even if `done` arrives. The client closes the connection if the engine sends an error without a boolean recovery flag. See [both error formats](../specification/websocket.md#ws-4-2).
 
 These programs assume a short clip and a responsive local server. For longer jobs, set timeouts, limit queued audio, and check [message and session limits](../specification/websocket.md#ws-4-4). For an actual microphone, send its samples as you capture them.

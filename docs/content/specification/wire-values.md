@@ -135,7 +135,7 @@ When the Python server falls behind, the session can [combine pending updates](.
 
 A `progress` with `"reconnect": true` can mark a possible gap with `gap_start` and `gap_end`. These are times on the original recording. If the next event is `error` with `"code": "content_lost"` and `"recoverable": true`, mark the transcript incomplete and keep listening.
 
-An engine error has a string `code` and a boolean `recoverable`. A non-null `retriable_after` is a delay in seconds. A server error has a different shape, with a `message` and no recovery flag. [Handle both errors](./websocket.md#ws-4-2).
+An engine error has a string `code` and a boolean `recoverable`. Continue only on `true`. A [missing or null flag](./websocket.md#event-errors) leaves the outcome uncertain. A non-null `retriable_after` is a delay in seconds. A server error has a different shape, with a `message` and no recovery flag. [Handle both errors](./websocket.md#ws-4-2).
 
 ## Diagnostics on either connection {#diagnostics}
 

@@ -57,7 +57,7 @@
 - **截止時間。** 原 ST §6.1 同時說耗盡後有期限、任一事件重置期限。設定 `done_timeout=0.05` 並發十次進度，約 0.124 秒仍正常結束。加 `max_idle=0.07` 得 `stream_stalled`。`_open` 用 0.08 秒而總限 0.01 秒，開始迭代才得 `session_timeout`。列明計時起點與重置條件。要決定是否另限收尾時間、是否拒絕無窮大。
 - **說話人合併。** ST §5.2 禁合併不同人。兩段各標 `x`、`y` 時會話和合規重播都報 `supersede_cross_speaker_merge`。改標在詞上，兩者都放行。`_last_speaker` 檢查早於 TR.5 的投票。提醒外掛給出已知段標籤，待議是否共用推算。另測 `a,b,c` 跨過 `b` 撤回 `a,c`，替換遭抑制，後續新段仍到，得到 `ABCAC`。規格保留此反例。
 - **穩定文字與字元。** ST §4、§5.1 允許直接 `closed`，撤回會讓已穩定工作失效。用 `runtime/_text.py` 對照 ICU 78.3，19 組中有 17 個不當切點仍被 Python 接受。保留字素邊界義務，列出例外與顯示端的保守切法。另有非文字事件可帶非空 `stable_text`，外掛仍應填 `null`。
-- **錯誤成了可繼續。** `TranscriptionEvent.model_validate(UserDict(type="error", code="bad"))` 留下 `recoverable=None`，後面還能收到 `final` 和 `done`。普通字典只收到錯誤。ST §4.1 說明變因，請外掛明傳布林值。建議在欄位校驗後檢查所有映射。
+- **錯誤成了可繼續。** `TranscriptionEvent.model_validate(UserDict(type="error", code="bad"))` 留下 `recoverable=None`。實測伺服器送出 `null` 後還能送 `final` 和 `done`。普通字典只收到錯誤。ST §4.1 要求布林值。兩份客戶端教學都在實際 Uvicorn 連線拒絕無效旗標。建議在欄位校驗後檢查所有映射。另測引擎先結束，`toolchain/server.py` 的 `_pump_audio` 可能先遇 `StreamClosedError`，改送 `stream_input_error`。WebSocket §4.2 補上排查方式。
 
 ### 設定、能力與請求
 

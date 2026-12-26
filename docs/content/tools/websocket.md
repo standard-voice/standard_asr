@@ -68,10 +68,17 @@ async def transcribe(filename):
                         for notice in frame["diagnostics"]:
                             print(notice["level"], notice["code"])
                         continue
-                    if frame["type"] == "error" and "message" in frame:
-                        failure = frame["code"]
-                        sender.cancel()
+                    if failure is not None:
                         continue
+                    if frame["type"] == "error":
+                        if "message" in frame:
+                            failure = frame["code"]
+                            sender.cancel()
+                            continue
+                        if not isinstance(frame.get("recoverable"), bool):
+                            failure = "Invalid recovery flag"
+                            sender.cancel()
+                            break
 
                     event = TranscriptionEvent.model_validate(frame)
                     reducer.add(event)
@@ -116,6 +123,6 @@ A normal socket close alone cannot tell you whether transcription succeeded. The
 
 The server can finish while your client is still sending. The script prints `Incomplete` if the sender stops early, the WAV file contains fewer frames than its header declares, or the engine reports lost audio. Finishing the send confirms only what the client sent. The server does not acknowledge individual chunks.
 
-A server error has `message` and `code`. For example, `unknown_model` means the server could not find that key. An engine error event has `recoverable`. A recoverable `content_lost` means the server can continue but some audio is missing. Keep the warning with the transcript. See both [error formats](../specification/websocket.md#ws-4-2).
+A server error has `message` and `code`. For example, `unknown_model` means the server could not find that key. An engine error event has `recoverable`. The script checks for a boolean before the Python model can convert a string like `"true"` to `True` or fill in a missing value. A recoverable `content_lost` means the server can continue but some audio is missing. Keep the warning with the transcript. See both [error formats](../specification/websocket.md#ws-4-2).
 
 For a long recording or a remote deployment, check the [server and transport limits](../specification/websocket.md#ws-4-4). Apply your own connection and job timeouts. Protect access to the [WebSocket route](../specification/server-safety.md#access) along with HTTP.

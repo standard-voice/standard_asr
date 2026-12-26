@@ -90,4 +90,6 @@ Call `self.note_reconnect(start, end, content_lost=lost)` with the gap times in 
 
 Use `self.emit_diagnostic(code=..., message=..., level="warning")` for a nonfatal change to the request or result. A client can receive every field verbatim. Keep credentials, signed URLs, and raw exceptions out of diagnostics. The bounded list summarizes overflow in `diagnostics_truncated`.
 
-If the session fails, yield `TranscriptionEvent.make_error(code)` and stop. Pass `recoverable=True` only when the current session can continue. Keep artifact exceptions intact. During `_open` they propagate to the caller. During `_produce` the base translates them to [terminal events](../specification/streaming-sessions.md#stream-artifact-errors).
+If the session fails, yield `TranscriptionEvent.make_error(code)` and stop. Pass `recoverable=True` only when the current session can continue. If you adapt upstream messages with `model_validate`, supply a boolean on every error. An omitted flag on a `UserDict` can [reach a network client as `null`](../specification/websocket.md#event-errors).
+
+Keep artifact exceptions intact. During `_open` they propagate to the caller. During `_produce` the base translates them to [terminal events](../specification/streaming-sessions.md#stream-artifact-errors).

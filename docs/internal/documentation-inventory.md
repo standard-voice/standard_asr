@@ -49,9 +49,9 @@
 | 位置 | 用途 | 原有問題或來源 | 處理與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/tools/command-line.md` | ＋用終端機與程序腳本讀取轉寫 | 須從外掛範例和規格拼湊 | 設定、請求與退出狀態一起示範 | CLI、腳本和測試引擎均已執行 |
-| `docs/content/tools/javascript.md` | ＋非 Python 整合者上傳與接收字幕 | 原客戶端仰賴 Python 的歸約器 | 兩支完整 Node.js 程式、一次失敗示範 | 新環境兩預設。真實 HTTP、WebSocket、關閉與錯誤。另重播九步字幕及中斷 |
+| `docs/content/tools/javascript.md` | ＋非 Python 整合者上傳與接收字幕 | 原客戶端仰賴 Python 的歸約器 | 兩支完整 Node.js 程式、一次失敗示範 | 新環境兩預設。實測 HTTP、WebSocket、關閉和無效旗標，重播九步與中斷 |
 | `docs/content/tools/http.md` | ＋在本機啟動服務和上傳檔案 | 欠缺可以直接使用的用戶端 | 分兩個終端機示範 curl 和 Python | 兩種上傳實際辨識、型別與錯誤測試 |
-| `docs/content/tools/websocket.md` | ＋邊上傳邊收回覆 | 容易等候不存在的確認或漏讀尾端診斷 | 完整可執行程式，分處理樣本、事件和終態 | 兩版套件、完整與截短錄音、伺服器過早結束、遺失音訊和尾端診斷 |
+| `docs/content/tools/websocket.md` | ＋邊上傳邊收回覆 | 容易等候不存在的確認或漏讀尾端診斷 | 完整可執行程式，分處理樣本、事件和終態 | 兩版套件。完整與截短錄音、提早結束、遺失音訊、無效旗標與尾端診斷 |
 
 ## 引擎作者製作和交付外掛
 
@@ -112,7 +112,7 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/cli.md` | 命令與退出狀態 | 長段落中藏有例外 | 按命令整理，另給操作流程 | 表格與解析器一致，212 項測試和 44 次 CLI 呼叫，另驗證實際伺服器 |
 | `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 保留 §1–3，§4 到 websocket.md，欄位見 wire-values.md。§1、§3.7 的維運要求到 server-safety.md | 36 次 HTTP 請求，另交叉測試十種上傳，OpenAPI 對照、建站和 6 個錨點通過 |
-| `docs/content/specification/websocket.md` | ＋串流協議 §4（原伺服器第 146–235 行） | 握手、事件、錯誤和關閉混讀 | 按連線階段重寫，保留 §4.1–4.4 | 16 次連線，ASGI 與 Uvicorn 上限測試，JSON 範例及 178 項測試通過 |
+| `docs/content/specification/websocket.md` | ＋串流協議 §4（原伺服器第 146–235 行） | 握手、事件、錯誤和關閉混讀 | 按連線階段重寫，保留 §4.1–4.4 | 16 次連線，ASGI 與 Uvicorn 上限、提早結束與錯誤時序、JSON 範例 |
 | `docs/content/specification/wire-values.md` | ＋跨語言開發者解析結果和事件 | OpenAPI 未涵蓋 WebSocket，空值與預設易誤讀 | 完整訊息、詞與聲道、重連、診斷。引用 TR 和 ST，不新增協議條件 | 逐欄來回驗證、兩個 POST 與 WebSocket 九個事件 |
 | `docs/content/specification/server-safety.md` | ＋原伺服器 §1、§3.7 的存取、上限與日誌 | 混淆客戶端與維運輸出 | 保存原義務，列出已驗證的實作差異 | 八組 8 MiB 邊界實測、HTTP 與 WebSocket、日誌與例外規則 |
 | `docs/content/specification/download-policy.md` | 下載與路徑 | 網路與預熱混淆 | 區分檢查、預熱和本機操作 | 核對 14 組環境值，Windows 分支模擬，94 個測試及實際外掛的離線結果 |
@@ -247,7 +247,7 @@
 | `docs/site/lib/api.ts` | 每個公開名稱的定義位置 | 同一模組不能按讀者工作分頁 | 按頁選取成員，方法和欄位跟著類別走。依名稱找定義，匯入處區分常數 | 程式碼、欄位、公開匯入與舊書籤均核對 |
 | `docs/site/scripts/check-content.mjs` | 檢查目錄 | 錯字或遺漏會讓導覽不完整 | 逐層比對 meta.json 和內容 | 匯出前檢查 |
 | `docs/site/scripts/check-export.mjs` | 檢查網站投影 | 移動可能使舊書籤失效 | 直接核對 HTML、正式搜尋索引及 Markdown。移除暫用的 `/api/lookup` | 在副本製造錯誤，五種都能攔截。重建與書籤回歸通過 |
-| `docs/site/scripts/client.test.mjs` | ＋維護者重跑跨語言範例 | 標準庫不執行 JavaScript | 在既有文件 CI 檢查兩支程式及替換事件 | Node 24 三項通過 |
+| `docs/site/scripts/client.test.mjs` | ＋維護者重跑跨語言範例 | 標準庫不執行 JavaScript | 在既有文件 CI 檢查兩支程式及替換事件 | Node 24 四項通過，含五種恢復旗標 |
 | `docs/site/scripts/dump_api.py` | Python 簽名和欄位 | 漏繼承欄位、外掛方法和部分預設值 | 讀取繼承欄位、實作方法與常數註解。展開可靜態判定的預設值，保留完整回傳說明、別名與書籤 | 27 項測試、207 個模型欄位及全體呼叫簽名。97 和 104 個匯入與定義物件相同 |
 | `docs/site/scripts/legacy_fragments.json` | 舊 MkDocs 段落 | 標題轉換後的片段碼不對 | 改正四條對照 | 逐條比對實際 HTML |
 | `docs/site/scripts/postbuild.mjs` | 產生舊站入口 | 編碼過的段名和查詢字串會遺失 | 解碼、查對照及保留查詢 | 21 個入口與舊協議書籤 |
@@ -308,7 +308,7 @@
 | 位置 | 用途 | 原有問題或來源 | 處理與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `tests/test_config.py` | 設定類別的回歸測試 | 註解指向過期且未定義的編號 | 改說明各測試要防止的錯誤 | 剔除文件字串前後的可執行語法樹相同 |
-| `tests/test_docs_apps.py` | ＋應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 27 項，含設定、語言、首頁事件、缺音訊、截短 WAV 與過早完成 |
+| `tests/test_docs_apps.py` | ＋應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 30 項，含設定、語言、首頁事件、缺音訊、截短 WAV、無效旗標與過早完成 |
 | `tests/test_docs_cli.py` | ＋CLI 參考與命令列旗標 | 漏寫或過時選項 | 由解析器反查表格 | 逐命令比對 |
 | `tests/test_docs_protocol.py` | ＋協議資料表與範例 | 改寫可能漏掉欄位 | 核對輸入、能力、請求、結果、事件與期限 | 七項測試 |
 | `tests/test_docs_reference.py` | ＋參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊，對照探測使用的上限 | 27 頁 Python 範例及提示詞上限 |

@@ -119,6 +119,8 @@ The server sends one error frame and closes. It can do this during setup, while 
 | `payload_too_large` | The application detects a [byte limit violation](#ws-4-4). |
 | `stream_input_error` | The server fails while passing incoming audio to the session or ending input. |
 
+One cause of `stream_input_error` is a session that finishes before the client stops sending audio. A chunk already in transit can reach the closed session. The Python server can then report the input failure in place of a pending engine event. Stop sending on a terminal event. If the error recurs, ask the operator to check the server log for `StreamClosedError` and find out why the engine finished early.
+
 The first frame is the error for a setup failure before diagnostics. In particular, validation errors name the affected fields with the [request redaction rules](./server-safety.md#validation-errors). A configuration can be valid on the wire and still fail because the installed engine cannot load. That gives `internal_error`. After validation, a bare `ValueError`, a Pydantic error inside the engine, `ConfigError` other than missing configuration, `EngineContractError`, and `InvalidProviderParamError` are all internal faults.
 
 An error during `_open()` can follow initial diagnostics. As with [HTTP 503](./server-api.md#37-error--http-status-mapping), `service_unavailable` never includes a missing field name, artifact report, local path, action, source URL, or native error. Internal faults use a stable generic message. The server records details in the operator log.
@@ -153,6 +155,8 @@ An engine error during event production uses the full event record. It has no `m
 ```
 
 If `recoverable` is true, report the problem and continue reading. For example, `content_lost` indicates a gap. A false value ends this transcription. A retry requires a new session. Treat any transcript so far as incomplete.
+
+Only the JSON boolean `true` permits recovery. The Python server can forward `"recoverable": null` if a plugin [builds the error from a mapping other than a dictionary](./streaming-events.md#event-fields). The session can then send more text and even `done`. If the flag is missing or has the wrong type, close the connection and report a malformed event. You cannot rely on later messages to establish success.
 
 During production, `artifact_unavailable` and `artifact_acquisition_failed` are distinct terminal codes. The first has no retry delay. The second can include a nonnegative `retriable_after` in seconds. The stage determines the shape, even if the first event is already a failure. See [ST §6.2](./streaming-sessions.md#st-6-2).
 

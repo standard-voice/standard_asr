@@ -854,3 +854,29 @@ def test_socket_client_checks_that_the_sender_finished(recording: None, case: st
     result, incomplete = asyncio.run(asyncio.wait_for(namespace["transcribe"]("speech.wav"), 5))
     assert result.text == "Tea"
     assert incomplete is (case != "complete")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="The client uses asyncio.TaskGroup.")
+@pytest.mark.parametrize("flag", [None, "true", 1])
+def test_socket_client_rejects_a_non_boolean_recovery_flag(recording: None, flag: object) -> None:
+    from contextlib import asynccontextmanager
+
+    pytest.importorskip("websockets")
+    namespace: dict[str, Any] = {"__name__": "stream_client"}
+    exec("\n".join(_examples("tools/websocket.md")), namespace)
+
+    class Replies:
+        async def send(self, message: bytes | str) -> None:
+            pass
+
+        async def __aiter__(self) -> AsyncIterator[str]:
+            yield json.dumps({"type": "error", "code": "failed", "recoverable": flag})
+            pytest.fail("The client kept reading after an invalid recovery flag.")
+
+    @asynccontextmanager
+    async def connect(url: str) -> AsyncGenerator[Replies, None]:
+        yield Replies()
+
+    namespace["connect"] = connect
+    with pytest.raises(RuntimeError, match="Invalid recovery flag"):
+        asyncio.run(namespace["transcribe"]("speech.wav"))
