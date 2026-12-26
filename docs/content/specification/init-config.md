@@ -14,7 +14,7 @@ Python 配置继承基于 Pydantic v2 的 `BaseConfig`（由 `standard_asr.engin
 
 ## IC.2 入口点与引擎身份 {#ic-2}
 
-配置中的 `engine` MUST 等于模型入口点决定的 `engine_id`。取 `<engine_id>/<model_name>` 的左段，按 PEP 503 转为小写，把连续的 `-`、`_` 和 `.` 换成一个 `-`。例如，`My_ASR/tiny` 对应 `my-asr`。注册表按这个标识查找引擎，插件不能另起一个路由名。插件可以独立安装，应用无需把所有配置类列进同一个 `Union`。
+配置中的 `engine` MUST 等于模型入口点决定的 `engine_id`。先校验 `<engine_id>/<model_name>` 的左段。首字符为小写 ASCII 字母或数字，之后还可以用 `-`、`_` 和 `.`。再按 PEP 503 把连续的这些分隔符换成一个 `-`。例如，`my_asr/tiny` 对应 `my-asr`。大写字母在校验时就会被拒绝。注册表按这个标识查找引擎，插件不能另起一个路由名。插件可以独立安装，应用无需把所有配置类列进同一个 `Union`。
 
 Python 作者在配置类中把 `engine` 限定为这个值，例如 `engine: Literal["my-asr"] = "my-asr"`。`ModelRegistry.create()` 将参数传给入口点工厂，不会自动注入 `engine`。应用只需选择预设。
 
