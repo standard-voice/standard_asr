@@ -57,12 +57,19 @@ In a test environment with the [development core](../installation.md#install-fro
 ```bash
 python -m pip wheel --no-deps --wheel-dir dist .
 python -m pip install dist/std_my_engine-0.1.0-py3-none-any.whl
+python -m pip check
 standard-asr list
 standard-asr show my-engine/base
 standard-asr compliance entrypoints --strict-discovery
 ```
 
-Install the wheel in a fresh environment for each release test. Rebuild after changing the entry points. Run the [application smoke test](./adapt-an-asr-system.md#smoke-test) in isolated mode to catch missing modules.
+Build a new wheel after changing the entry points. Install it in a fresh environment, even if an editable install worked on your machine. If you see an old key, run `python -m pip show std-my-engine` to check which version you installed and where.
+
+### The key appears but the engine fails to load
+
+Suppose the wheel registers `my-engine/base` but omits `my_engine.py`. `pip check` finds no missing dependencies. `standard-asr list` finds the registered key. Neither tries to import the module. Now `show` fails with `FactoryLoadError`, and compliance reports `entrypoint_factory_unloadable`.
+
+Run the [application smoke test](./adapt-an-asr-system.md#smoke-test) with `python -I check_plugin.py`. If it works only without `-I`, Python may be importing a file next to the script. Check `py-modules` in `pyproject.toml`, rebuild the wheel, and verify the installed copy again.
 
 ### Inspect the installed entry {#discovering-models-programmatically}
 
@@ -82,6 +89,12 @@ If your key is missing, check the active interpreter and the installed distribut
 
 For a duplicate model key, discovery warns and keeps the first by default. `on_conflict="replace"` keeps the last. Neither choice resolves an engine ID collision between distributions. The registry records the ID in `shadowed_engine_ids`, strict discovery fails, and compliance reports `engine_id_collision`. In tests, injected entry points without distribution metadata use the import target as the provider identity.
 
-## Before publishing {#checklist-for-plugin-authors}
+## What to ship with a plugin {#checklist-for-plugin-authors}
 
-Check the installed keys and settings against the ones you document. Include required credentials, license terms, model downloads, where the audio goes, and any charges. Run [the plugin checks](./compliance.md), including `check_transcription_result` for batch output and `check_event_sequence` for streaming output. The CLI runs neither check because it has no recording.
+Give someone who has never seen your recognizer a short path from installation to one real transcript. For each preset, document the model key, supported languages, and whether it accepts recordings, live audio, or both. Give one command you tested with the wheel.
+
+Explain what the user needs before running that command. Include supported Python and core versions, hardware and memory requirements, credentials, model files, and license terms. State where audio goes, when the engine uses the network, and which actions can incur charges. For a local engine, explain how to prepare the files and [test it offline](../app-developers/model-files.md#offline).
+
+For example, the [batch tutorial](./batch.md) registers `my-engine/english`. Its American English recognizer runs on the CPU. The recognition files come with PocketSphinx, so transcription works without a separate download or account. Remove the entry point for `my-engine/base` before distributing a real plugin. That test preset always returns `hello`. The `English` class still inherits from `MyEngine`, so keep the base class if you use this design.
+
+Follow your own instructions from a clean environment. Run [the plugin checks](./compliance.md) and test a recording through each mode you advertise. Use `check_transcription_result` for batch output and `check_event_sequence` for streaming output. The CLI runs neither check because it has no recording.

@@ -474,3 +474,9 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 套件 `@fumadocs/base-ui` 17 的 README 指出 `fumadocs-ui` 已採用 Base UI。改為直接安裝 `fumadocs-ui`，移除 `.github/workflows/dependency-review.yml:36–44` 只為舊別名設定的授權檢查豁免。用套件提供的靜態搜尋、頁面載入和 Markdown 字串匯出。沒有修補上游套件。12 月 26 日最新版發佈還不到 24 小時，移除 pnpm 自動加上的等待期例外。先用符合等待期的 17.0.6 和 MDX 16.1.6 校稿，Shiki 依新版要求更新。
 
 在 375、1,280 像素的 Chromium 中搜尋 AI R7.1、LANG R3、ST §4.2、AR.1、IC.6。點選條款標題，十次都到達對應段落。直接按 Enter 可能選到整頁。全文搜尋也不保證同名 Python 欄位一定排第一。原生搜尋會出現兩個 CSS 最佳化警告，指向搜尋結果的 `::highlight`。建置、型別、格式、程式碼檢查和離線連結檢查通過。
+
+## 從外掛作者的發行環境回看教學
+
+舊外掛頁和第一輪改寫都沒把「列出模型」與「wheel 裡真的有程式碼」的差別說透。依 `specification/init-config.md` IC.2、`plugins/discovery.py` 的 `load_factory` 及合規檢查，補上失敗案例、使用者需要的安裝資訊，以及該移除的測試入口。試驗只在本機安裝，沒有對外發佈。
+
+在新的 Python 3.13.5 虛擬環境照抄第一頁兩份檔案。刻意把 `py-modules` 改成空陣列，再執行封裝頁的建置與安裝指令。`pip check` 通過，`standard-asr list` 有模型，在原始碼旁執行 `check_plugin.py` 還能得到 `hello`。`show` 和 `python -I check_plugin.py` 卻找不到模組，合規報 `entrypoint_factory_unloadable`。重裝完整的 wheel，六項檢查都通過。另在乾淨環境移除 `my-engine/base` 登錄，保留 `English` 繼承的 `MyEngine`，只提供兩個真實的語音預設。關閉下載後，批次回傳 `go forward ten meters`，串流回傳 `go forward ten years`，結構檢查都通過。這是作者還要用已知音檔檢查辨識品質的直接理由。

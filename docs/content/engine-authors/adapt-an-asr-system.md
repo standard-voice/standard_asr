@@ -114,7 +114,7 @@ class MyEngine(EngineBase):
 
 Applications can inspect these four class attributes before they create an engine. `properties` names the preset and describes its inputs. `config_type` supplies the settings schema. `declared_capabilities` says the engine accepts recordings and lets the caller choose the language. `declared_metadata` says there are no separate model files to acquire.
 
-The registry checks `protocol_version` against the core. This is the protocol the plugin implements. Keep it separate from your package version and the range of core versions in `dependencies`. Don't read the installed core's version into this field.
+The registry checks `protocol_version` against the core. Set it to the protocol your plugin implements, independently of your package version and the range of core versions in `dependencies`. Copying the installed core's version can claim support for a protocol you have never tested.
 
 The constructor reads settings without loading a model. This example has no aliases or credentials. Explicit settings take precedence over environment variables. For a production plugin, use [`from_env` and secret fields](./configuration.md#settings).
 
@@ -161,4 +161,4 @@ Keep this package in a test environment. Before distributing your own plugin, re
 - [Configure an engine](./configuration.md) and map request options to its native arguments.
 - [Manage model files](./model-files.md) if the engine needs separately installed files.
 - [Implement a streaming session](./streaming.md) and [send corrections](./events.md) if your recognizer streams.
-- [Test the plugin](./compliance.md) with real recordings before you [publish its entry points](./plugin-entry-points.md).
+- [Build and install a wheel](./plugin-entry-points.md#local-testing-with-a-plugin). [Test the installed plugin](./compliance.md) with real recordings before you [distribute it](./plugin-entry-points.md#checklist-for-plugin-authors).
