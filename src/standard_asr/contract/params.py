@@ -94,13 +94,15 @@ class RuntimeParams(BaseModel):
     Attributes:
         language: Override the configured language with a BCP 47 tag or ``"auto"`` for detection.
             Leave unset to use the engine's default.
-        candidate_languages: Limit automatic detection to these languages. ``None`` inherits the
-            configured list. An empty list clears it for this request.
-        word_timestamps: Ask for timings in the specified unit.
+        candidate_languages: Limit automatic detection to these languages, in preference order.
+            ``None`` inherits the configured list. An empty list clears it for this request.
+            A fixed language makes the list irrelevant, but each entry must still be valid.
+        word_timestamps: Ask for timings in one of the mode's ``word_timestamps.granularities``.
+            Use :attr:`WordTimestampGranularity.SEGMENT` for segment times without word alignment.
         diarization: Pass :data:`DIARIZE` to request speaker labels.
         prompt: Context that may help recognition. Even an empty string requests prompt support.
-        phrase_hints: Terms the engine should listen for. An empty list makes no request. Neither
-            form of guidance guarantees that a term appears in the transcript.
+        phrase_hints: Terms the engine should listen for. Pass ``[]`` to clear the list, even on
+            an engine without hint support. A term can still be absent from the transcript.
         on_unsupported: Set ``"degrade_to_prompt"`` to let the runtime append unsupported phrase
             hints to a supported prompt. The default ``"fail"`` leaves the choice to the call's
             strict or best-effort policy.
@@ -388,14 +390,19 @@ class WireRuntimeParams(BaseModel):
     ``provider_params`` instance.
 
     Attributes:
-        language: Language tag or ``"auto"``, as in :class:`RuntimeParams`.
-        candidate_languages: Language tags for detection. Use ``[]`` to clear the configured list.
-        word_timestamps: Value of a :class:`WordTimestampGranularity` member.
+        language: A BCP 47 tag such as ``"en"``, or ``"auto"`` for detection. Omit the field or
+            send ``null`` to use the engine's default.
+        candidate_languages: Ordered language tags for detection. Omission and ``null`` keep the
+            configured list. Send ``[]`` to clear it. No entry may be ``"auto"``.
+        word_timestamps: Request a unit the model lists under ``word_timestamps.granularities``.
+            See :class:`WordTimestampGranularity` for the JSON values.
         diarization: Send ``{}`` to request speaker labels. Omission and ``null`` mean no request.
-        prompt: Context for the engine.
-        phrase_hints: Terms to favor during recognition.
-        on_unsupported: Whether to convert unsupported hints to a prompt, as in
-            :class:`RuntimeParams`.
+        prompt: Context for the engine. Even ``""`` requests prompt support.
+        phrase_hints: Terms to favor during recognition. Send ``[]`` to clear them. A term must
+            contain at least one character other than whitespace.
+        on_unsupported: Send ``"degrade_to_prompt"`` to allow conversion of unsupported hints
+            into a prompt. The default ``"fail"`` disables conversion. The engine can still drop
+            the hints with a diagnostic in best-effort mode. This field rejects ``null``.
 
     Raises:
         ValidationError: A field fails validation or the request contains an unknown key,

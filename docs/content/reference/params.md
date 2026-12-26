@@ -8,7 +8,9 @@ api_module:
 
 # Request parameters
 
-Pass [`RuntimeParams`](#RuntimeParams) to `transcribe` or `start_transcription`. The server accepts the portable subset in [`WireRuntimeParams`](#WireRuntimeParams). For help choosing options in an application, see [request options](../app-developers/request-options.md).
+Pass [`RuntimeParams`](#RuntimeParams) to `transcribe` or `start_transcription`. For the server, [check the JSON options](./server.md#check-a-json-request-before-sending-it) with [`WireRuntimeParams`](#WireRuntimeParams). Both types validate the values before the engine decides whether it can honor them.
+
+For help choosing settings, see [options for a recording](../app-developers/request-options.md) or [portable options over HTTP and WebSocket](../specification/server-api.md#portable-options).
 
 ## Check an option against a mode
 

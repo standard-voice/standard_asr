@@ -76,7 +76,7 @@
 | `docs/content/reference/discovery.md` | ＋讀取名稱、外掛和設定 | 匯入與建立的時機未分開 | 查詢對照及可執行入口點範例 | 四種衝突、兩個直譯器、144 項相關測試 |
 | `docs/content/reference/interface.md` | ＋應用程式呼叫引擎 | 先前靠套件重匯出，看不到完整的協議與檢查 | 以接受現有引擎的兩個函式說明批量和增量輸入 | 範例外掛讀 WAV，兩個模型建議相同的 16 kHz 格式，但僅其一能接收即時輸入 |
 | `docs/content/reference/audio.md` | ＋選擇輸入包裝和解碼工具 | 無原生取樣率與指定取樣率對照 | 合併 audio.input 和 audio.loader，補型別和縮放範例 | 兩段 Python、網站與連結通過 |
-| `docs/content/reference/params.md` | ＋按模式檢查請求 | 缺少可獨立重現的降級與失敗對照 | 同頁比較空提示與換引擎 | 234 項相關測試含參考頁 |
+| `docs/content/reference/params.md` | ＋按模式檢查請求 | 缺少可獨立重現的降級與失敗對照 | 比較空提示與換引擎。由 Python 連到 JSON 驗證和跨語言欄位 | 範例、欄位對照、型別和 88 組請求 |
 | `docs/content/reference/language.md` | ＋選擇語言與候選清單 | 未說清楚兩種比對方式 | 示範繼承、清空、去重與忽略 | 嚴格模式範例 |
 | `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 從結果導向聲道、時間與說話人，分開檢查、補齊和改寫 | 合併詞列表與原結果分別驗證 |
 | `docs/content/reference/subtitles.md` | ＋查詢字幕策略 | 缺乏可比較的實際輸出 | 同一結果比較三種策略，連到 TR.6 | 逐字比對兩種檔案，檢查錯誤物件 |
@@ -265,7 +265,7 @@
 | `src/standard_asr/contract/identifiers.py` | 名稱格式 | 未列出完整允許字元 | 分開 ID 和預設模型名稱 | 實作規則及安裝測試 |
 | `src/standard_asr/contract/language.py` | 語言判定與輔助函式 | 宣稱有效值一定經過完整校驗 | 區別語法、正規化、選擇和子標籤查找 | 十種標籤、無可選語言與覆寫衝突 |
 | `src/standard_asr/contract/metadata.py` | 模型工件行為上限 | 靜態上限與就緒狀態混淆 | 說明適用但不能取得的組合、驗證與未知節 | 宣告與更新後重新驗證的測試 |
-| `src/standard_asr/contract/params.py` | Python 與傳輸欄位 | 建構和引擎拒絕混寫 | 標明驗證階段及差異 | Pydantic 實例與測試 |
+| `src/standard_asr/contract/params.py` | Python 與傳輸欄位 | 建構和引擎拒絕混寫 | 區分建構與引擎檢查，列出 JSON 的空值、標籤和詞條限制 | 362 項參數、語言與伺服器測試，欄位實例與 Griffe |
 | `src/standard_asr/contract/properties.py` | 輸入條件與集合查詢 | 最近取樣率與協商目標容易混淆 | 分開成員、硬性要求、模型原生值與距離 | 反向排列等距、any 負值、底線與編碼名稱 |
 | `src/standard_asr/contract/protocol_version.py` | 版本解析與最低版本 | 套件、協議和功能版本混淆 | 說明何時先檢查特性，如何判斷相容 | AR.1、版本解析與功能測試 |
 | `src/standard_asr/contract/results.py` | 結果模型與檢查 | 驗證、引擎義務與交付補齊混雜 | 按來源拆開時間、空值、說話人和 JSON 規則 | 362 項含結果、介面、應用和參考測試及 JSON 反例 |

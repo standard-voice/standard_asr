@@ -55,7 +55,7 @@ Read the model's [capabilities](#35-get-v1capabilitiesmodel) for the relevant mo
 | `phrase_hints` | An array of terms to favor | `guidance.phrase_hints` |
 | `on_unsupported` | `"fail"` (default) or `"degrade_to_prompt"` | No capability |
 
-For `word_timestamps`, check both `supported` and `granularities`. An engine that lists only `"segment"` cannot give a time for each word.
+For `word_timestamps`, check both `supported` and `granularities`. An engine that lists only `"segment"` cannot give a time for each word. [TR.3](./transcription-result.md#tr-3) reserves `"char"` for character timings. There is no separate character result format.
 
 For `diarization`, omitting the field or setting it to `null` makes no request. An engine may label speakers anyway. Any key inside the marker object is invalid.
 
