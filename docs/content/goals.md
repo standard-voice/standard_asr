@@ -37,7 +37,7 @@ Run `standard-asr compliance run` to check declarations and exercise parts of th
 
 ### G.2.2 Use a plugin outside your application {#g-2-2}
 
-The [CLI](./tools/command-line.md) lists models and transcribes files. The FastAPI reference server accepts [HTTP](./tools/http.md) and [WebSocket](./tools/websocket.md) requests. If two plugins need incompatible packages, [`standard-asr doctor`](./specification/cli.md#standard-asr-doctor) can help identify the conflict.
+The [CLI](./tools/command-line.md) lists models and transcribes files. The FastAPI reference server accepts [HTTP](./tools/http.md) and [WebSocket](./tools/websocket.md) requests. To check whether two installed plugins can share a NumPy version, [read a `standard-asr doctor` report](./installation.md#conflicts).
 
 ### G.2.3 Provide a starter project {#g-2-3}
 

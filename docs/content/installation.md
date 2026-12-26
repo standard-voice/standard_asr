@@ -44,7 +44,7 @@ uv add "std-faster-whisper @ git+https://github.com/standard-voice/std-faster-wh
 uv run standard-asr list
 ```
 
-A branch can change on the next install. Record the resolved revisions in a lock file such as `uv.lock` when you need to reproduce an environment. If two plugins require incompatible versions of a dependency, install them in separate environments and run them in separate processes. The [reference server](./specification/server-api.md) is one way to call an engine in another process.
+A branch can change on the next install. Record the resolved revisions in a lock file such as `uv.lock` when you need to reproduce an environment. If adding a plugin fails, [compare its dependencies with the other plugins and the core](#conflicts).
 
 ## Add optional features {#optional-extras}
 
@@ -76,9 +76,7 @@ standard-asr compliance entrypoints
 standard-asr doctor
 ```
 
-`list` shows registered model keys. `compliance entrypoints` checks whether the declarations load. `doctor` looks for dependency conflicts. None of these commands proves that the model files are present. For that, use [`status`](./specification/cli.md#standard-asr-status-enginemodel).
-
-If `doctor` says it cannot finish the analysis, read the note below the report. For example, a fresh environment can lack the optional `packaging` library. Run `python -m pip install "packaging>=26.1"` in that environment and try again. Both an incomplete analysis and a reported conflict [give exit code 1](./specification/cli.md#standard-asr-doctor).
+`list` shows registered model keys. `compliance entrypoints` checks whether the declarations load and can call the factories. `doctor` compares NumPy requirements. To check model files, use [`status`](./specification/cli.md#standard-asr-status-enginemodel).
 
 If `python -m venv .venv` fails because `ensurepip` is missing, install your system's virtual environment package for that Python version (for example, `python3-venv` on Debian), then create the environment again.
 
@@ -90,3 +88,32 @@ python -m pip show standard-asr std-faster-whisper
 ```
 
 Both paths should point into the same virtual environment. Replace `std-faster-whisper` with your plugin's distribution name. If you installed it elsewhere, activate that environment or install the plugin alongside your application. Restart a running application or server so it can discover the new model keys.
+
+## Two plugins need different versions {#conflicts}
+
+If installation failed, start with the package names and version ranges in the installer's error. `standard-asr doctor` can only see installed plugins. For those, run both checks.
+
+```bash
+python -m pip check
+standard-asr doctor
+```
+
+`pip check` asks whether the installed packages meet their declared requirements. `doctor` asks whether the core and plugins could share a version of NumPy on this interpreter. It reads the direct requirements. If it prints `numpy None` for a plugin, it found no applicable NumPy declaration for that package.
+
+### Can a different NumPy version help? {#compare-requirements}
+
+Consider two example plugins on Python 3.12. Here are the relevant lines from a `doctor` report.
+
+```text
+  - news/small [std-news] numpy >=2
+  - studio/small [std-studio] numpy <2
+  core: [standard-asr] numpy >=1.26
+```
+
+Each plugin shares a range with the core. No NumPy version satisfies both plugins. Look for compatible plugin releases or run them in separate environments and processes. One option is to [start a server](./tools/http.md#start) for each environment on a different port. Your application chooses the server for each model.
+
+With just `std-studio` on Python 3.12, `doctor` can report no conflict while `pip check` rejects an installed NumPy 2.x. A version such as 1.26.4 satisfies both declarations. Let your installer resolve the full set of packages together in a clean environment.
+
+On Python 3.13 the core needs NumPy 2.1 or later. Even alone, `std-studio` conflicts with the core. Use a plugin version that supports NumPy 2 or an older interpreter that both packages support.
+
+If `doctor` exits 1, read the notes. An [incomplete analysis](./specification/cli.md#standard-asr-doctor) also gives 1. If `packaging` is missing, run `python -m pip install "packaging>=26.1"` in the active environment and try again. For other limits, including indirect dependencies and binary compatibility, see [DEP.5](./specification/dependencies.md#dep-5).

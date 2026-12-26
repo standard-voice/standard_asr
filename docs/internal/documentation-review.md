@@ -540,3 +540,7 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 ## 手機上的長識別碼
 
 逐頁開啟 76 頁時，320px 有 24 頁的 50 處內文或標題超寬，含不宜改名的 `effective_candidate_languages`。只對本站正文加換行樣式，表格保留整個指令的寬度。沒有修改 Fumadocs。Chromium 再跑 320、375、1280px，這些欄位都不再超寬。選取 LANG R3 的欄位名，並在 320 與 1280px 分別按 17 個複製按鈕，對照 JavaScript、最小外掛與雙引擎三頁的 Markdown（忽略末尾換行）。
+
+## 外掛之間的 NumPy 衝突
+
+`goals.md` G.2.2 和安裝頁把 `doctor` 說成一般相依檢查。依 DEP.4–5、`toolchain/doctor.py:82–92,948–980`，限縮為已安裝發行包的直接 NumPy 需求，補 `installation.md#conflicts`。實測用兩個本機測試發行包的 `Requires-Dist` 和入口點，令 `std-news` 要求 `numpy>=2`，`std-studio` 要求 `numpy<2`。Python 3.12 各別分析都退出 0，合併退出 1。只留後者時，已有的 NumPy 2.5.5 仍讓 `pip check` 退出 1。Python 3.13 的核心下限是 2.1，單獨分析後者也失敗。缺少 `packaging` 的環境則無法完成分析。這些是相依宣告測試，並無這兩個辨識引擎。

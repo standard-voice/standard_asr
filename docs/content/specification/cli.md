@@ -119,7 +119,7 @@ The server uses lenient discovery and accepts no discovery flags. It has no buil
 
 ### `standard-asr doctor` {#standard-asr-doctor}
 
-Check whether the installed plugins and core can share a NumPy version. The command reads distribution metadata. It does not install packages, resolve a complete environment, or test binary compatibility. See [DEP.5](./dependencies.md#dep-5).
+Check whether the installed plugins and core can share a NumPy version. The command reads distribution metadata. It does not install packages, resolve a complete environment, or test binary compatibility. See [DEP.5](./dependencies.md#dep-5) and an [example report](../installation.md#compare-requirements).
 
 The exact check uses `SpecifierSet.is_unsatisfiable()` in `packaging` 26.1 or later. With an older version the command can find a version that satisfies the constraints. Failing to find one leaves the question open.
 

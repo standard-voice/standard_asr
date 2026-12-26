@@ -32,7 +32,7 @@
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 解釋名稱、註冊與封裝差異，指出舊版和漏裝怎麼查，補上交付須知。行為測試見 compliance.md | 重建完整與缺檔的 wheel。交叉測試 pip、CLI、隔離執行和兩種轉錄 |
 | `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 15 項依序校對。核對 #27 路線圖、AR.1、DEP.4、CLI 及 HTTP 規格 |
 | `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按評估、首次轉錄、使用既有應用、開發外掛分流，給整合與查詢入口 | 360 與 1280px 各點六個入口，無頁面溢出 |
-| `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版、相依衝突與 Apple 外掛鎖定核心的實例 | pip、uv、兩種 extra、PyPI 與 Git。重現舊匯入失敗。未測原生 Windows |
+| `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 版本、doctor 與 pip check、在不同環境部署的前提 | 三種相依結果、pip、uv、兩種 extra、PyPI 與 Git。重現舊匯入失敗。未測原生 Windows |
 | `docs/content/mission.md` | 取捨原則 | 目標寫成保證 | 以實例說明各角色責任 | 核對字幕實例、三類讀者與決策原則 |
 | `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 只裝一個外掛，權重獨立檢查，另引導至選用模型及串流專頁 | 新環境安裝、實測下載失敗和替代引擎推理，從 Markdown 執行測試 |
 
