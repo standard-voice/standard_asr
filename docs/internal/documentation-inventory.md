@@ -47,7 +47,7 @@
 | `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 說明攔截順序，示範缺漏與無效值，連到各介面 | 重播三種設定輸入，核對 23 個匯出名稱和回應型別 |
 | `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
 | `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 從結果導向聲道、時間與說話人，分開檢查、補齊和改寫 | 合併詞列表與原結果分別驗證 |
-| `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 改按字幕、結果與診斷引導。保留舊模組標題錨點 | 核對診斷容額與替換行為，待整頁複讀 |
+| `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 會話生命週期和診斷留在原頁，五個事件和歸約相關成員移至 events.md，保留所有錨點 | 確認容額、終態、替換、手機跳轉，待會話原始說明複讀 |
 | `docs/content/reference/wire.md` | PCM 編解碼 | 只提一種編碼 | 加入 audio.format，實跑三樣本 PCM 往返與單聲道檢查 | 四個程式區塊及 166 項相關測試通過，網站已建置 |
 
 ## 正式規格
@@ -209,6 +209,9 @@
 | `docs/site/lib/api-text.ts` | 搜尋和文字匯出 | 部分欄位看不出能否省略 | 與頁面共用欄位及方法資訊 | 已檢查 HTML、搜尋與 Markdown |
 | `docs/site/app/docs/[[...slug]]/page.tsx` | 行動版目錄 | 從搜尋跳到欄位會出現其他類別名 | 讓按鈕固定顯示參考頁標題，保留章節選單 | 320、360、390 像素開啟選單後重新選擇 |
 | `docs/site/app/global.css` | 手機簽名與目錄 | 右側回傳型別難讀，首行重複縮排 | 移除重複的內距，類別名稱和方法之間可以換行 | 讀取方法與欄位的瀏覽器截圖 |
+| `docs/site/lib/api.ts` | 每個公開名稱的定義位置 | 同一模組不能按讀者工作分頁 | 依頁面宣告選取完整成員，欄位和方法一起移動，保留原位置書籤 | 一般和無指令碼模式、不同匯入路徑 |
+| `docs/site/lib/source.ts` | 頁面欄位 | 單一模組與參考頁一對一 | 加入選填 api_members | 網站型別與靜態匯出 |
+| `docs/site/scripts/check-export.mjs` | 檢查網站投影 | 移動可能使舊書籤失效 | 檢查新頁內容、所有移動及別名的書籤、搜尋和 Markdown | 含位置換頁和跨頁別名 |
 
 ## Python 原始說明和範例
 
@@ -255,3 +258,4 @@
 | `src/standard_asr/renderers.py` | 字幕輸出 | 聲稱引擎專屬字幕必須使用固定鍵，省略空白邊界 | 重寫 SRT 與 WebVTT 的格式、選項及例外 | 極短時長、無法表示的毫秒與標記 |
 | `docs/content/reference/subtitles.md` | 查詢字幕策略 | 缺乏可比較的實際輸出 | 同一結果比較三種策略，連到 TR.6 | 逐字比對兩種檔案，檢查錯誤物件 |
 | `src/standard_asr/contract/exceptions.py` | 例外類別、原因及欄位 | 把部分錯誤限於嚴格模式、批量或仍存活的會話 | 重寫各錯誤、實例欄位、處理範圍及字幕統計 | 1,226 項含錯誤、會話、設定和伺服器測試 |
+| `docs/content/reference/events.md` | 事件與字幕的即時或事後解讀 | 與長篇生命週期混在一頁 | 將五個公開成員自 streaming.md 移入，示範畫面與結果的差異 | 21 頁範例與 1,200 個舊錨點，待事件原始說明複讀 |

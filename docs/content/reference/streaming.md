@@ -1,18 +1,18 @@
 ---
-title: Sessions and events
-description: Find the session methods, event fields, caption helpers, and diagnostic codes for streaming.
+title: Streaming sessions
+description: Send audio, manage deadlines, and find diagnostic codes for streaming sessions.
 api_module: standard_asr.runtime.streaming
 ---
 
-# Sessions and events {#standard_asrruntimestreaming}
+# Streaming sessions {#standard_asrruntimestreaming}
 
 Call `engine.start_transcription()` to get a [`TranscriptionSession`](#TranscriptionSession). Enter it with `async with`, read events from one task and keep reading until the stream ends. For a complete example, see [display live captions](../app-developers/streaming.md). For blocking code, use [`SyncSession`](#SyncSession) in a `with` block.
 
 ## Choose the state you need
 
-For the current display, pass each [event](#TranscriptionEvent) to [`reduce_event`](#reduce_event). A [replacement](../app-developers/caption-updates.md#the-core-reduce) can change the order and remove text even after a final.
+For the current display, pass each [event](./events.md#TranscriptionEvent) to [`reduce_event`](./events.md#reduce_event). A [replacement](../app-developers/caption-updates.md#the-core-reduce) can change the order and remove text even after a final.
 
-For the transcript, use [`session.result()`](#TranscriptionSession.result). If you have a recorded sequence of events instead of a session, feed them to a [`StreamReducer`](#StreamReducer).
+For the transcript, use [`session.result()`](#TranscriptionSession.result). If you have a recorded sequence of events instead of a session, feed them to a [`StreamReducer`](./events.md#StreamReducer).
 
 ## Interpret a diagnostic
 

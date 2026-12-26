@@ -13,6 +13,8 @@ const docs = defineDocs({
     schema: pageSchema.extend({
       // Related modules can share a page. The array sets their reading order.
       api_module: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
+      // A page can take selected members from a single large module.
+      api_members: z.array(z.string().min(1)).min(1).optional(),
       // BCP-47 tag for a page not in the site's default English, stamped
       // on the article container so assistive tech and translators see
       // the real language (WCAG 3.1.2). The site chrome stays lang="en".

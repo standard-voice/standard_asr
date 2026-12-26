@@ -107,18 +107,31 @@ interface ApiData {
 
 const data = apiData as unknown as ApiData;
 
-// Module -> page URL, derived from the one declaration that already has
-// to exist: each reference page's api_module frontmatter. Drift in either
-// direction fails the build instead of silently unlinking.
-export function apiModulesFor(page: Page): ApiModuleData[] {
-  const names = page.data.api_module;
-  if (!names) return [];
-  return (Array.isArray(names) ? names : [names]).map(getApiModule);
-}
-
+// Each module has one main page. A focused page can claim whole members,
+// including all their fields and methods. Unknown and duplicate claims
+// fail the build. New members always appear on the main page.
 const pages = new Map<string, Page>();
+const memberPages = new Map<string, Map<string, Page>>();
 for (const page of source.getPages()) {
-  for (const module of apiModulesFor(page)) {
+  const { api_module: paths, api_members: selection } = page.data;
+  if (selection && typeof paths !== 'string') {
+    throw new Error(`${page.path}: api_members requires a single api_module`);
+  }
+  if (!paths) continue;
+  for (const path of Array.isArray(paths) ? paths : [paths]) {
+    const module = getApiModule(path);
+    if (selection) {
+      const owners = memberPages.get(path) ?? new Map<string, Page>();
+      for (const name of selection) {
+        if (!module.members.some((member) => member.name === name)) {
+          throw new Error(`${page.path}: ${path} does not define ${name}`);
+        }
+        if (owners.has(name)) throw new Error(`Duplicate API member: ${path}.${name}`);
+        owners.set(name, page);
+      }
+      memberPages.set(path, owners);
+      continue;
+    }
     if (pages.has(module.path)) {
       throw new Error(`api_module ${module.path} is declared more than once`);
     }
@@ -132,6 +145,32 @@ for (const module of data.modules) {
         `api_module: ${module.path}`,
     );
   }
+}
+
+export function apiModulesFor(page: Page): ApiModuleData[] {
+  const { api_module: paths, api_members: selection } = page.data;
+  if (!paths) return [];
+  return (Array.isArray(paths) ? paths : [paths]).map((path) => {
+    const module = getApiModule(path);
+    const owners = memberPages.get(path);
+    if (!owners) return module;
+    if (selection) {
+      const members = selection.map((name) => module.members.find((m) => m.name === name)!);
+      return { path, members, docstring: [], reexports: [] };
+    }
+    // Keep the import names on the main page as links. This also preserves
+    // bookmarks made before the member had a page of its own.
+    return {
+      ...module,
+      members: module.members.filter((member) => !owners.has(member.name)),
+      reexports: [...module.reexports, ...owners.keys()],
+    };
+  });
+}
+
+function pageFor(entry: ApiData['symbols'][string]) {
+  const name = entry.anchor?.split('.')[0];
+  return (name && memberPages.get(entry.page)?.get(name)) || pages.get(entry.page);
 }
 
 function getApiModule(path: string): ApiModuleData {
@@ -153,7 +192,7 @@ export function packageVersion(): string {
 export function resolveSymbol(dotted: string): string | undefined {
   const entry = data.symbols[dotted];
   if (!entry) return undefined;
-  const page = pages.get(entry.page)?.url;
+  const page = pageFor(entry)?.url;
   if (!page) return undefined;
   // Trailing slash first: the site exports with `trailingSlash`, and the
   // slashless form costs a redirect on GitHub Pages before the fragment
@@ -172,7 +211,7 @@ export function exportGroups(module: ApiModuleData): ExportGroup[] {
   const groups = new Map<string, ExportGroup>();
   for (const name of module.reexports) {
     const symbol = `${module.path}.${name}`;
-    const to = pages.get(data.symbols[symbol].page);
+    const to = pageFor(data.symbols[symbol]);
     const url = resolveSymbol(symbol);
     if (!to || !url) throw new Error(`Missing documentation for ${symbol}`);
     const group: ExportGroup = groups.get(to.url) ?? {
@@ -209,7 +248,7 @@ export function apiLookups() {
   const short = new Map<string, Hit | null>();
   for (const [key, entry] of Object.entries(data.symbols)) {
     const url = resolveSymbol(key);
-    const page = pages.get(entry.page);
+    const page = pageFor(entry);
     if (!url || !page) throw new Error(`Missing search target for ${key}`);
     const hit = { title: page.data.title, content: entry.anchor ?? entry.page, url };
     entries.set(key.toLowerCase(), hit);

@@ -383,3 +383,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 - `contract/exceptions.py:484`（基準）的 `UnsupportedFeatureError` 只提嚴格模式。`runtime/interface.py:2404` 在處理標準選項前就檢查串流模式，兩種策略都能拋。`TranscriptionError`（原第 191 行）也涵蓋 `_start_transcription` 內未包裝的驗證錯誤（`interface.py:2489`）。其他原生錯誤要由外掛包裝，不能承諾核心攔截全部。對照 RT R7、AR.8 和啟動會話測試。
 - `StreamClosedError`（原第 596 行）還包括未進入同步橋就讀取、橋已關閉等情況。`InvalidSessionUseError`（原第 612 行）也可能在讀完後再次取迭代器時發生，不能從類型推斷會話仍在執行。依 `runtime/streaming.py:3271,3693,3916` 說明先後順序。字幕例外 `total`（原第 580 行附近）依 TR.6 和 `renderers._cues` 改為有可見文字的段數。
 - 以 `BaseConfig.from_env` 檢查省略的可用環境變數供應欄位、無效字串和整數。前兩者都沒有單一 `param`，用 `details` 看欄位。補上巢狀欄位缺值仍是設定無效，依據 `runtime/config.py:1456`。確認所有 23 個例外都可從主套件匯入。
+
+## 一個 Python 模組如何分成幾頁
+
+`runtime.streaming` 的 40 個公開名稱原本擠在同一篇。使用者查 `supersede` 和驅動會話是兩個不同的問題。`docs/site/lib/api.ts` 原本要求模組和頁面一一對應，改讓一個主頁收錄未指定的成員，其他頁可依 `api_members` 取走完整的函式或類別，重複或找不到的名稱會使建置失敗。這項選擇保留單一 Python 定義，新增成員也不會因為沒列在選取清單而消失。
+
+在 `reference/events.md` 重播最後一個片段只有 `partial` 的例子。重新匯出，比對基準的 1,200 個內容錨點，全數留有可達目標。Chromium 360 像素分別測試 JavaScript 開關、舊模組的欄位、函式與方法書籤。開啟時自動換頁保留查詢字串，關閉時有可點選的連結。以三種匯入路徑搜尋，確認到達同一個定義。全站 Markdown 只有一份 `TranscriptionEvent.supersede` 標題。`check-export.mjs` 新增移動成員與原書籤檢查。

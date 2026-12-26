@@ -99,5 +99,4 @@ lychee --offline --include-fragments --index-files index.html \
   silently; `<br>` is converted.
 - Explicit heading anchors use the mkdocs form `{#id}` in the source and
   are preserved by `remarkMkdocsAnchors`.
-- API reference pages declare `api_module` in their frontmatter; the
-  generated reference renders after the page's own prose.
+- API reference pages declare `api_module` in their frontmatter; the generated reference follows the page's prose. Give each module one main page. To share a page, list its modules in reading order. To move whole classes or functions to a separate page, name the same single module there and list the selected names in `api_members`. For an example, see [streaming events](../content/reference/events.md). The build rejects missing or duplicate names. Old member bookmarks on the module's main page follow the move.

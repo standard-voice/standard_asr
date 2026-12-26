@@ -25,11 +25,19 @@ async function expect(file, needles) {
 const FIELD = 'StreamDeadlines.done_timeout';
 const INHERITED = 'DiarizationCapability.supported';
 const HOOK = 'TranscriptionSession._produce';
+const EVENT = 'TranscriptionEvent.supersede';
 const MODULE_DOC = 'Full-duplex streaming transcription protocol';
 await expect('docs/reference/streaming/index.html', [`id="${FIELD}"`, `id="${HOOK}"`, MODULE_DOC]);
+await expect('docs/reference/events/index.html', [`id="${EVENT}"`]);
 await expect('docs/reference/capabilities/index.html', [`id="${INHERITED}"`]);
-await expect('api/search', [FIELD, HOOK, INHERITED, MODULE_DOC]);
-await expect('llms-full.txt', [`#### ${FIELD}`, `#### ${HOOK}`, `#### ${INHERITED}`, MODULE_DOC]);
+await expect('api/search', [FIELD, HOOK, EVENT, INHERITED, MODULE_DOC]);
+await expect('llms-full.txt', [
+  `#### ${FIELD}`,
+  `#### ${HOOK}`,
+  `#### ${EVENT}`,
+  `#### ${INHERITED}`,
+  MODULE_DOC,
+]);
 
 // A legacy fragment translates end to end: the old spec URL's stub maps
 // the old mkdocs heading id to an id the new page actually renders.
@@ -76,13 +84,22 @@ for (const module of modules) {
     const id = tag.match(/\sid="([^"]+)"/)?.[1];
     if (id) anchors.set(id, tag.match(/\shref="([^"]+)"/)?.[1]);
   }
-  for (const name of module.reexports) {
+  // A class moved to a focused page also keeps every former method and
+  // field anchor on the module's page.
+  const relocated = module.members
+    .map(({ name }) => name)
+    .filter((name) => lookup[`${module.path}.${name}`.toLowerCase()]?.url.split('/#')[0] !== from);
+  for (const name of [...module.reexports, ...relocated]) {
     const dotted = `${module.path}.${name}`;
     for (const key of Object.keys(symbols)) {
       if (key !== dotted && !key.startsWith(dotted + '.')) continue;
       const id = key.slice(module.path.length + 1);
       const url = lookup[key.toLowerCase()]?.url;
-      if (!url || anchors.get(id) !== (process.env.NEXT_PUBLIC_BASE_PATH ?? '') + url) {
+      if (
+        !url ||
+        url.startsWith(from + '/#') ||
+        anchors.get(id) !== (process.env.NEXT_PUBLIC_BASE_PATH ?? '') + url
+      ) {
         failures.push(`broken API bookmark: ${from}#${id} -> ${url}`);
       }
     }
