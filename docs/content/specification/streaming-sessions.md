@@ -105,6 +105,8 @@ Python 把托管输入源的失败标记放入音频队列。适配器从 `audio
 
 对于能重放的来源，适配器可在重连后重放尚未处理的音频。Python 的 `feed` 将单个 `bytes` 或 `bytearray`、列表和元组视为可重放，保留完整来源。`session.replayable` 为真，`replay_buffer()` 可以返回全部块。大文件分块后装进列表仍会占用整份音频的内存。
 
+Python 实现会立即为重放保存一份列表内容，后台却从原列表读取音频。调用 `feed` 之后不要再修改原列表。例如，追加的音频可能会送给引擎，却无法通过 `replay_buffer()` 重放。
+
 手动输入、生成器和异步来源只保留有界的滚动历史。`replay_buffer()` 返回最近经 `audio_chunks()` 取出的块，默认最多 256 块。实时麦克风无法重新录制。仅仅有旧块离开缓冲区不代表内容丢失，引擎可能已经处理完了那些音频。
 
 适配器判断重放是否覆盖了缺口。调用 `note_reconnect(gap_start, gap_end, content_lost=True)` 表明确有音频未能恢复。此时标准层 MUST 在重连 `progress` 后紧接着发 `error(code="content_lost", recoverable=True)`。两条事件共用缺口的时间范围。会话继续，应用应标明这次转写有缺口。能恢复全部音频时不要报告丢失。

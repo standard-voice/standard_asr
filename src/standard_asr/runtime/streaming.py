@@ -181,22 +181,29 @@ CAPABILITY_DIAGNOSTIC_CODES: frozenset[str] = frozenset(
 
 
 class StreamDeadlines(BaseModel):
-    """Application-side overrides for a session's termination deadlines.
+    """Choose which session time limits to override.
 
-    Pass to ``StandardASR.start_transcription(deadlines=...)``. Only fields you
-    explicitly set are applied; unset fields keep whatever the engine (or the
-    standard default) chose. Precedence: application explicit > engine
-    construction choice > standard default.
+    Pass this object as ``deadlines`` to :meth:`StandardASR.start_transcription`. Set a field to a
+    positive, finite number of seconds or to ``None`` to disable that timer. Omit a field to keep
+    the engine's setting, which can differ from the standard default shown here. For example,
+    ``StreamDeadlines(max_idle=None)`` turns off the content limit and leaves the other two timers
+    alone.
 
-    The fields mirror the :class:`TranscriptionSession` deadline parameters --
-    see there for full semantics. Each accepts ``None`` to explicitly disable
-    that deadline.
+    The event reader checks all three limits. It delivers buffered events before reporting a
+    timeout. A terminal event already in the buffer wins. A timer cannot interrupt a blocked event
+    loop or an engine still opening its connection.
 
     Attributes:
-        done_timeout: The pipeline-inactivity hang backstop, reset by events
-            AND by audio consumption.
-        max_idle: The opt-in content-stall detector.
-        max_session_seconds: The opt-in absolute wall-clock cap.
+        done_timeout: Time without an event or the engine taking audio from the queue. Progress
+            still counts after input ends. Expiration produces ``done_timeout``.
+        max_idle: Time without a partial, final or replacement. A long silence can trigger
+            ``stream_stalled`` even if the engine is processing audio.
+        max_session_seconds: Time since entry into the session, including opening resources.
+            Expiration produces ``session_timeout``.
+
+    Raises:
+        ValidationError: An unknown field, a zero or negative duration or ``NaN``. Positive
+            infinity passes validation. Use ``None`` to disable a timer.
     """
 
     # extra="forbid" like every other application-input model (RuntimeParams,
@@ -2279,37 +2286,22 @@ _RESERVED_SESSION_ATTRS: frozenset[str] = frozenset(
 
 
 class TranscriptionSession(ABC):
-    """Async-first, full-duplex streaming session base.
+    """Read events while an engine processes one recording or a stream of audio.
 
-    Authors implement :meth:`_produce` (and optionally :meth:`_open` /
-    :meth:`_close`), reading fed audio via :meth:`audio_chunks` and yielding
-    :class:`TranscriptionEvent` objects. The base manages input ownership,
-    bounded backpressure, lifecycle enforcement, a bounded rolling audio buffer
-    + reconnect scaffolding, termination deadlines, and result reduction.
+    Applications get a fresh session from :meth:`StandardASR.start_transcription`. Enter it once
+    with ``async with`` and use one ``async for`` loop to read through ``done`` or a terminal
+    error. An error can be recoverable. Check :attr:`TranscriptionEvent.is_terminal` before
+    stopping.
 
-    Reconnect contract -- base vs engine:
+    For incremental input, call :meth:`feed` once, or send audio manually with :meth:`send_audio`
+    and :meth:`end_audio` while another task reads events. For a complete recording supplied to
+    the engine, just read events. Call :meth:`TranscriptionSession.result` for the surviving
+    finals and :meth:`TranscriptionSession.diagnostics` for session warnings.
 
-    * The **base** owns a bounded rolling audio buffer (the most recent fed
-      chunks) and exposes :meth:`replay_buffer`, the source ``replayable``
-      classification, and :meth:`note_reconnect`. It cannot detect a
-      reconnect itself (it owns no network connection).
-    * The **engine** detects the disconnect, re-establishes the connection,
-      replays :meth:`replay_buffer` audio, keeps ``segment_id`` / timestamps /
-      detected language / speaker-label mapping continuous, then calls
-      :meth:`note_reconnect`. For speaker labels the safe default is
-      mint-fresh: the engine MUST NOT reuse a pre-reconnect label for a
-      post-reconnect cluster without identity evidence (blind clustering
-      restarts from zero after a reconnect) -- it MUST mint fresh labels
-      (``speaker_2``, ``speaker_3``, and so on) and emit a ``speaker_labels_reset``
-      diagnostic via :meth:`emit_diagnostic` -- the fidelity-warning counterpart
-      of ``content_lost``, which is an error event -- because over-counting
-      speakers is the safe direction
-      while silently merging two people under one label is not.
-      The base then emits the
-      ``progress(reconnect=True, gap_start, gap_end)`` event and,
-      iff the engine passed ``content_lost=True`` (its own determination that
-      the reconnect + replay could not cover the gap), a trailing
-      ``error(code="content_lost", recoverable=True)`` fidelity warning.
+    Engine authors implement :meth:`_produce`. Override :meth:`_open` and :meth:`_close` for
+    resources tied to the event loop. Call ``super().__init__()`` and give your own attributes
+    distinct names. Rebinding a reserved base attribute can raise ``TypeError`` during setup or on
+    first use.
     """
 
     def __init__(
@@ -2324,64 +2316,45 @@ class TranscriptionSession(ABC):
         strict_lifecycle: bool = False,
         max_guard_diagnostics: int = DEFAULT_MAX_GUARD_DIAGNOSTICS,
     ) -> None:
-        """Initialize the session.
+        """Set the engine's limits for one session.
+
+        The application can override individual timers with :class:`StreamDeadlines`. Use finite
+        positive seconds or ``None`` to disable a timer. The first two timers start with the first
+        read. For a total time limit including setup, use ``max_session_seconds``.
 
         Args:
-            done_timeout: Seconds of total pipeline inactivity -- no event
-                arriving AND no fed audio consumed via :meth:`audio_chunks` --
-                before synthesizing a ``done_timeout`` error. A hang backstop,
-                not engine-liveness detection: a silently listening engine
-                stays alive while it keeps consuming audio. After
-                ``end_audio()`` it bounds the engine's flush-and-``done``
-                window. ``None`` disables (explicit opt-out of the backstop).
-            max_idle: Seconds without a *content* event (``partial`` / ``final``
-                / ``supersede``) before force-terminating with a
-                ``stream_stalled`` error. NOT reset by ``progress`` heartbeats
-                or audio consumption, so it detects an engine that consumes (or
-                chats) without ever producing content. ``None`` (the default)
-                disables: silence is a normal state for a live session.
-            max_session_seconds: Absolute wall-clock cap; ``None`` disables.
-            event_buffer_capacity: Pending-event budget shared by every
-                event kind -- drop-proof ``final`` / ``supersede`` /
-                ``error`` / ``done`` slots consume it too, and a
-                not-yet-delivered segment can hold two slots at once (its
-                declaration partial plus its final). A new-segment partial
-                or ``progress`` heartbeat arriving once the budget is spent
-                overflows, which the session reports as a terminal
-                ``backpressure`` error.
-            audio_queue_maxsize: Max pending audio chunks; bounds ``feed`` /
-                ``send_audio`` so a slow engine exerts real backpressure.
-            audio_history_maxlen: Capacity of the bounded rolling audio buffer
-                used to replay recent audio after a reconnect.
-            strict_lifecycle: If ``True``, the first violation the lifecycle
-                guard finds ends the session: an illegal transition, a
-                stable-text or speaker rule violation, a decreasing audio
-                cursor, stable text abandoned at ``done``, or a stream that
-                goes beyond the engine's effective streaming capabilities.
-                The session then delivers a terminal ``error`` event with
-                code ``engine_error`` in place of the offending event, and
-                iterating the session does not raise. If ``False``, the
-                guard suppresses or repairs the offending event and records
-                a diagnostic. For stable text abandoned at ``done``, it
-                records the diagnostic and delivers ``done``. For a stream
-                beyond the effective capabilities, it delivers the event
-                unchanged and records one diagnostic per kind. Only a
-                session given the engine's capabilities checks events
-                against them; :func:`~standard_asr.bind_session_capabilities`
-                says which sessions get them.
-            max_guard_diagnostics: Cap on the bounded lifecycle-suppression
-                diagnostics channel; further diagnostics are
-                aggregated into a single overflow summary rather than growing
-                without bound. Exposed alongside the other bounds so a session
-                can size it; defaults to ``DEFAULT_MAX_GUARD_DIAGNOSTICS``.
+            done_timeout: Seconds without reading an event or consuming input through
+                :meth:`audio_chunks`. Putting audio into the queue alone does not reset the timer.
+                Progress can extend the wait even after the last chunk.
+            max_idle: Seconds without reading a partial, final or replacement. Audio consumption
+                and heartbeats leave this timer running.
+            max_session_seconds: Elapsed seconds from entry into the context. No activity extends
+                this deadline.
+            event_buffer_capacity: Pending events before the session refuses an ordinary progress
+                event or a partial that needs a new position. Refusal ends the session with
+                ``backpressure``. Finals, replacements, errors, completion and
+                :meth:`note_reconnect` notifications count toward the limit but can exceed it. A
+                segment can occupy two positions if the reader needs its first partial before its
+                final.
+            audio_queue_maxsize: Number of chunks that can wait for the engine. The sender waits
+                when the queue is full.
+            audio_history_maxlen: Number of recently consumed chunks to retain for a live source.
+                Zero disables this history. The session keeps a replayable source in full
+                regardless of this value.
+            strict_lifecycle: End the stream with ``engine_error`` on the first detected event
+                violation. By default the session reports a diagnostic and drops or repairs an
+                invalid update. It still delivers ``done`` when a segment with stable text never
+                received a final. With :func:`bind_session_capabilities` it also reports each kind
+                of capability violation once and passes the event along in the default mode.
+                Request validation is independent.
+            max_guard_diagnostics: Maximum entries shared by event checks and
+                :meth:`emit_diagnostic`. The last entry holds counts by code, so a limit of one
+                gives only a summary. Diagnostics recorded during request setup do not count
+                toward this limit.
 
         Raises:
-            ValueError: If a deadline is not positive (or ``None`` where
-                allowed) or a buffer/queue bound is not positive. In particular
-                ``audio_queue_maxsize=0`` would mean an UNBOUNDED
-                ``asyncio.Queue`` -- silently disabling the documented feed
-                backpressure -- so it is rejected rather than passed through.
-                Also if ``max_guard_diagnostics`` is not positive.
+            ValueError: A timer, event capacity, audio queue size or diagnostic limit is zero or
+                negative, or the audio history length is negative.
         """
         if done_timeout is not None and done_timeout <= 0:
             raise ValueError("done_timeout must be > 0 seconds, or None to disable.")
@@ -2563,36 +2536,52 @@ class TranscriptionSession(ABC):
 
     # ----- author hooks ---------------------------------------------------- #
     async def _open(self) -> None:
-        """Open engine resources bound to the event loop (override as needed)."""
+        """Acquire resources on the session's event loop before the producer starts.
+
+        Override this to open a connection or initialize a decoder. Clean up any resources already
+        acquired if setup fails. The exception reaches the caller entering the context and
+        :meth:`_close` does not run in that case.
+        """
 
     async def _close(self) -> None:
-        """Tear down engine resources (override as needed)."""
+        """Release engine resources when the caller leaves the context.
+
+        The session has already canceled and awaited its producer and managed input tasks. An
+        exception here propagates out of the context, even if the stream ended successfully.
+        """
 
     @abstractmethod
     def _produce(self) -> AsyncIterator[TranscriptionEvent]:
-        """Yield raw transcription events for the session.
+        """Yield events from the engine in delivery order.
 
-        Implementations consume fed audio via :meth:`audio_chunks` and yield
-        events. Returning normally ends the stream (the base appends ``done``).
+        Implement this as an asynchronous generator, or return an asynchronous iterator. For
+        incremental input, read :meth:`audio_chunks`. After input ends, finish any outstanding
+        segments. Return normally to let the base supply ``done`` or yield a terminal event
+        yourself. The session stops at the first terminal event.
 
-        Returns:
-            An async iterator of events.
+        Let cancellation propagate and release resources in :meth:`_close`. Report a recoverable
+        failure as an error event if the same session can continue. An unhandled exception
+        normally becomes a terminal ``engine_error``. Input and inference artifact failures have
+        their own codes.
+
+        Yields:
+            Updates for one session. The base checks each event before it reaches the application.
         """
         raise NotImplementedError
 
     async def audio_chunks(self) -> AsyncIterator[bytes]:
-        """Async-iterate fed audio chunks until the input ends.
+        """Read incremental input in order from inside :meth:`_produce`.
 
-        Each yielded chunk is also retained in the bounded rolling audio buffer
-        for possible replay after a reconnect.
+        Use ``async for``. Taking a chunk frees room for the sender, counts as activity for
+        ``done_timeout`` and adds the chunk to the recent history. The loop ends on normal
+        exhaustion or after manual end of input.
 
-        Consuming from this iterator is the session's liveness anchor: every
-        dequeue resets the ``done_timeout`` backstop, so an
-        engine that legitimately emits no events during user silence stays
-        alive for as long as it keeps reading audio here.
+        If the source fails, earlier chunks arrive first. Let the input exception escape the
+        producer so the session can deliver ``input_source_error``. The marker for a failed source
+        has no effect if the engine stops reading before it arrives.
 
         Yields:
-            Raw audio chunks in the session's declared format.
+            The bytes supplied by the application, without decoding or conversion.
         """
         while True:
             chunk = await self._audio_queue.get()
@@ -2623,57 +2612,30 @@ class TranscriptionSession(ABC):
         provided: JsonValue | BaseModel = None,
         effective: JsonValue | BaseModel = None,
     ) -> None:
-        """Surface a structured diagnostic from ``_produce`` (the streaming channel).
+        """Tell the application about a nonfatal decision while producing events.
 
-        The streaming counterpart of the batch path's ``result.diagnostics``: call
-        this from your :meth:`_produce` to report a non-fatal note -- a best-effort
-        degradation, an assumed parameter, a lossy fallback -- through the session's
-        own :meth:`diagnostics` channel, so a WS client (mid-stream ``diagnostics``
-        frame) or a sync caller (``diagnostics()``) sees WHY. For
-        a *fatal* condition, emit an ``error`` event instead -- this is for
-        non-fatal notes that must not end the stream.
+        Call this on the session loop when, for example, the engine substitutes a setting. The
+        diagnostic shares the entry limit in :meth:`TranscriptionSession.diagnostics`. Use an
+        error event to report a failure, especially one that ends the session.
 
-        Recorded through the same **bounded** channel as the guard's
-        own diagnostics: past the cap entries aggregate into the overflow summary
-        rather than growing without bound, so a chatty producer cannot exhaust
-        memory.
-
-        Security -- this is **engine-authored, client-facing output**, like the
-        transcript text itself. Every field (``message`` / ``param`` / ``provided``
-        / ``effective``) is forwarded to clients VERBATIM -- to a (possibly
-        unauthenticated) WebSocket client as a ``diagnostics`` frame, and, for the
-        batch counterpart ``result.diagnostics``, in the REST response -- and is
-        **NOT** redacted. The standard layer scrubs only the detail IT auto-captures
-        (an ``error`` event's ``extra``, which holds a scrubbed exception
-        summary -- never a raw ``str(exc)``); content you
-        pass here is your contract to keep. NEVER pass a credential, API key, a URL
-        with embedded auth, or raw exception text -- route sensitive operator detail
-        to ``logging`` instead. (That asymmetry is deliberate: an ``error`` event's
-        ``extra`` is auto-captured so the server drops it; this note you chose, so
-        you own its safety.)
+        The reference server can forward every field to a WebSocket client without redaction. Keep
+        credentials, private URLs and exception text out of these fields. Give operators any
+        necessary additional detail in a safe log message.
 
         Args:
-            code: Stable, machine-readable diagnostic code (for example, ``"vad_fallback"``).
-            message: Human-readable explanation (client-facing; no secrets).
-            level: ``"info"`` or ``"warning"`` (default ``"info"``).
-            param: The parameter the diagnostic concerns, if any.
-            provided: The value the application provided, if relevant
-                (client-facing). A pydantic model is projected into its JSON
-                form via :func:`~standard_asr.contract.results.to_json_value`
-                -- the same projection the standard's own diagnostics apply
-                -- so passing a request submodel just works instead of
-                raising out of a live ``_produce``.
-            effective: The value that took effect, if relevant
-                (client-facing; projected like ``provided``).
+            code: A stable identifier for this kind of decision. Reuse it for each occurrence. The
+                summary keeps a count for every distinct code.
+            message: What changed, how it affects the transcript and what the caller can do.
+            level: Use ``"warning"`` when a decision can affect correctness.
+            param: The name of the affected parameter, if any.
+            provided: The requested value, if safe to disclose. A Pydantic model is converted with
+                :func:`to_json_value`.
+            effective: The value actually used, under the same rules.
 
         Raises:
-            pydantic.ValidationError: If ``provided`` / ``effective`` has no
-                JSON form even after projection (for example, an arbitrary in-process
-                object) -- an engine bug surfaced loudly at the call site,
-                naming the field, instead of failing later in the transport.
-                Raising from ``_produce`` terminates the session, so keep
-                such objects in your own state (see the docs' wire-visible
-                values section).
+            ValidationError: A diagnostic field is invalid or a value fails JSON validation. An
+                error serializing a model can also propagate before validation. An uncaught
+                exception here can end the stream.
         """
         self._guard.record_diagnostic(
             Diagnostic(
@@ -2689,26 +2651,26 @@ class TranscriptionSession(ABC):
     # ----- reconnect scaffolding ------------------------------------------- #
     @property
     def replayable(self) -> bool:
-        """Whether the audio source can be re-read after a reconnect.
+        """Whether :meth:`feed` retained the entire source for replay.
 
-        Returns:
-            ``True`` if the fed source is replayable (a finite, re-iterable
-            collection), ``False`` for live / one-shot sources.
+        A single block, list or tuple qualifies. Manual input, generators and asynchronous sources
+        rely on the recent history. This flag describes the source. It cannot tell you whether the
+        upstream service recovered every word.
         """
         return self._replayable
 
     def replay_buffer(self) -> list[bytes]:
-        """Return audio for re-feeding to a freshly re-established connection.
+        """Get the audio available to the engine after a disconnect.
 
-        Engines call this on reconnect to re-send audio. For a **replayable**
-        (list / tuple) source the COMPLETE source is returned -- replayability
-        promises loss-free replay, so it must not be silently truncated to the
-        rolling ring. For a **non-replayable** / live source only the bounded
-        rolling window of recent chunks is available (older audio was evicted).
+        The engine reconnects and chooses what to send again. Compare the returned audio with the
+        service's last acknowledged position. Replaying the whole list can duplicate earlier words
+        or send chunks that the engine has not taken from its queue yet.
 
         Returns:
-            The audio chunks to replay, oldest first: the full source if
-            replayable, otherwise the bounded rolling window.
+            A new list in input order. For a replayable source it contains the entire source as
+            captured by :meth:`feed`. Otherwise it contains at most ``audio_history_maxlen``
+            chunks taken through :meth:`audio_chunks`, including the most recent one when history
+            is enabled.
         """
         if self._replay_source is not None:
             return list(self._replay_source)
@@ -2721,47 +2683,25 @@ class TranscriptionSession(ABC):
         *,
         content_lost: bool = False,
     ) -> None:
-        """Record that an internal reconnect bridged a gap (engine-driven).
+        """Tell the reader about a reconnect and any audio the engine could not recover.
 
-        The base ALWAYS emits a ``progress(reconnect=True, gap_start, gap_end)``
-        event in order with produced events, followed -- IMMEDIATELY -- by a
-        trailing ``error(code="content_lost", recoverable=True,
-        gap_start, gap_end)`` IFF the engine passes ``content_lost=True``.
+        Call this from :meth:`_produce` on the session loop. It immediately queues a progress
+        event with ``reconnect=True``, even if the producer takes time to yield again. A
+        recoverable ``content_lost`` error follows only when you report a loss. Both events carry
+        the same gap times and can exceed the event buffer limit.
 
-        The events are flushed **promptly**, the moment this is called, through
-        the drop-proof path (:meth:`_CoalescingBuffer.put_forced`, the same sync
-        primitive the base uses for synthesized terminals). This matters because
-        an engine typically calls :meth:`note_reconnect` and then BLOCKS while
-        it re-establishes the connection without yielding another event; deferring
-        the flush to the next produced event would leave the consumer staring at a
-        timeout/silence during a slow reconnect -- the opposite of "transparent
-        but honest". :meth:`note_reconnect` runs in the
-        producer-task coroutine on the session loop, so a synchronous flush is
-        correct and ordered (the events land after already-emitted events and
-        before any subsequent one). The :meth:`_run_producer` / ``finally`` drains
-        remain as a harmless safety net -- they simply find nothing pending.
-
-        Content loss is an **explicit engine determination**, not something the
-        base infers from rolling-buffer eviction: a live ring is always evicting,
-        so eviction is the wrong signal (it would falsely claim permanent loss on
-        every long live session). The engine -- which alone knows whether its
-        reconnect + :meth:`replay_buffer` replay actually covered the gap -- sets
-        ``content_lost=True`` only when audio the engine had not yet processed
-        could not be replayed and is therefore truly lost. This mirrors the
-        existing contract where ``segment_id`` / timestamps / detected language /
-        speaker-label mapping continuity across the reconnect is likewise the
-        engine's responsibility (the base never rewrites them). For speaker
-        labels the engine MUST NOT reuse a pre-reconnect label without identity
-        evidence; the safe default is to mint fresh labels and emit a
-        ``speaker_labels_reset`` diagnostic via :meth:`emit_diagnostic` (the
-        fidelity-warning counterpart of the ``content_lost`` error event).
+        The engine must reconnect, handle replay and preserve segment IDs, timestamps and language
+        across the gap. Reuse a speaker label only with evidence of identity. Otherwise assign
+        fresh labels and call :meth:`emit_diagnostic` with ``speaker_labels_reset``.
 
         Args:
-            gap_start: Start time (seconds) of the lossy gap, if known.
-            gap_end: End time (seconds) of the lossy gap, if known.
-            content_lost: ``True`` if the reconnect could not cover the gap and
-                unreplayable audio was permanently lost; queues a non-terminal
-                ``content_lost`` fidelity warning after the progress.
+            gap_start: Start of the gap in seconds from the first session sample, if known.
+            gap_end: End of the gap in the same time frame, if known.
+            content_lost: Set this when unprocessed audio could not be recovered. Old chunks
+                leaving the history alone do not establish a loss.
+
+        Raises:
+            ValidationError: A gap time is negative, infinite or ``NaN``.
         """
         self._pending_reconnects.append(
             TranscriptionEvent.progress(reconnect=True, gap_start=gap_start, gap_end=gap_end)
@@ -2801,33 +2741,23 @@ class TranscriptionSession(ABC):
             raise InvalidSessionUseError(f"{other} input already in use; cannot mix with {mode}.")
 
     def feed(self, source: Iterable[bytes] | AsyncIterable[bytes] | bytes | bytearray) -> None:
-        """Feed audio from a managed source (mutually exclusive with manual).
+        """Schedule one source for background reading and end input when it runs out.
 
-        A bare ``bytes`` / ``bytearray`` is treated as a **single** audio chunk
-        (not an iterable of chunks -- iterating it would yield ``int`` byte
-        values). A non-async, re-iterable collection (``list`` / ``tuple``, or a
-        wrapped bytes-like) is classified as **replayable** for reconnect
-        purposes; an async source or a one-shot generator/iterator is
-        **non-replayable**. Any ``AsyncIterable`` (the Pythonic ``__aiter__``
-        protocol, not only the stricter ``AsyncIterator``) is accepted and
-        normalized via :func:`aiter`.
+        Call once on the session loop, without ``await``. Read events while the source runs. A
+        slow synchronous iterator can block the loop. If reading fails, the engine can still
+        consume earlier chunks before the session reports ``input_source_error``.
 
         Args:
-            source: A sync or async **iterable of byte chunks** (``Iterable`` /
-                ``AsyncIterable`` of ``bytes``), or a single ``bytes`` /
-                ``bytearray`` chunk.
+            source: Raw chunks in the agreed audio format, as an iterable, an asynchronous
+                iterable or one block of bytes. The session copies a single ``bytearray`` into
+                bytes. It saves a list or tuple for replay but reads the original iterable. Do not
+                mutate the list after this call or the two recordings can differ. Pass file paths
+                to ``start_transcription(audio=...)``.
 
         Raises:
-            TypeError: If ``source`` is a ``str``. A ``str`` satisfies
-                ``Iterable[str]`` and would be silently consumed one character
-                at a time (or fail deep inside an engine as a confusing
-                ``engine_error``); passing a **file path** here is a common
-                slip. A whole audio file goes to ``start_transcription(audio=...)``
-                and incremental input is raw PCM byte chunks.
-            InvalidSessionUseError: If manual input was already used (mixing) or
-                ``feed`` was already called once -- a usage error against a
-                still-live session, NOT a lifecycle close.
-            TypeError: If a subclass rebound a reserved base attribute.
+            InvalidSessionUseError: The session already has a managed or manual source.
+            TypeError: The source is a string or the subclass overwrote a reserved attribute. An
+                asynchronous source can also fail while creating its iterator.
         """
         self._ensure_reserved_attrs_checked()
         # Reject str up front: it is Iterable[str] and would otherwise fall into
@@ -2916,21 +2846,20 @@ class TranscriptionSession(ABC):
             self._release_audio_input()
 
     async def send_audio(self, chunk: bytes) -> None:
-        """Manually send one audio chunk (mutually exclusive with ``feed``).
+        """Queue one chunk of manual input, waiting for space if necessary.
 
-        Manual sources are always treated as **non-replayable** (live input).
+        Keep a separate task reading events. Serialize sends and end input only after the last
+        send returns. If a terminal event releases a blocked sender, that send can return without
+        the engine processing its chunk. A subsequent send fails.
 
         Args:
-            chunk: The audio chunk.
+            chunk: Raw bytes in the format agreed with the engine. The session passes them through
+                unchanged.
 
         Raises:
-            InvalidSessionUseError: If ``feed`` was already used (mixing input
-                modes is a usage error against a still-live session).
-            StreamClosedError: If the input was ended (``end_audio()``) or the
-                session already delivered a terminal event -- a genuine
-                lifecycle close: the audio queue has no consumer anymore, so
-                raising beats blocking forever on a dead queue.
-            TypeError: If a subclass rebound a reserved base attribute.
+            InvalidSessionUseError: The application already chose :meth:`feed`.
+            StreamClosedError: Manual input has ended or the session has terminated.
+            TypeError: A subclass overwrote a reserved attribute.
         """
         self._ensure_reserved_attrs_checked()
         # Claim manual ownership FIRST so mixing with an active feed always
@@ -2948,15 +2877,15 @@ class TranscriptionSession(ABC):
         await self._put_audio(chunk)
 
     async def end_audio(self) -> None:
-        """Mark the end of manual audio input (idempotent in manual mode).
+        """Signal that manual input has ended and keep reading events.
 
-        Claims manual ownership if this is the first input call, so a later
-        ``feed`` is correctly rejected as mixing.
+        This can wait for room in the queue. It is safe to repeat in manual mode, including after
+        a terminal event. It does not wait for recognition to finish.
 
         Raises:
-            InvalidSessionUseError: If ``feed`` was used (mixing input modes is
-                a usage error against a still-live session).
-            TypeError: If a subclass rebound a reserved base attribute.
+            InvalidSessionUseError: The application chose :meth:`feed`, even if the source ran
+                out.
+            TypeError: A subclass overwrote a reserved attribute.
         """
         self._ensure_reserved_attrs_checked()
         self._claim_mode("manual")
@@ -2970,18 +2899,14 @@ class TranscriptionSession(ABC):
 
     # ----- iteration ------------------------------------------------------- #
     async def __aenter__(self) -> TranscriptionSession:
-        """Open resources and start the producer.
-
-        Anchors the ``max_session_seconds`` wall-clock origin here, at session
-        establishment, so the absolute cap measures from when the session
-        opened -- not from the first :meth:`__anext__` -- and a re-entered
-        iterator cannot reset it.
+        """Start the session clock, open resources and schedule the producer.
 
         Returns:
-            The session.
+            This session, ready for input and iteration. An exception from :meth:`_open` reaches
+            the caller before iteration starts.
 
         Raises:
-            TypeError: If a subclass rebound a reserved base attribute.
+            TypeError: A subclass overwrote a reserved attribute.
         """
         self._ensure_reserved_attrs_checked()
         self._session_started_at = self._monotonic()
@@ -2990,10 +2915,15 @@ class TranscriptionSession(ABC):
         return self
 
     async def __aexit__(self, *exc: object) -> None:
-        """Tear down the producer, feed task, and engine resources.
+        """Cancel and await the producer and managed input, then close engine resources.
 
-        Cancels the producer and feed tasks and AWAITS them (so no coroutine is
-        still touching engine state when :meth:`_close` runs), then closes.
+        The caller owns any manual sending task. Cancel and await it when leaving early. Without a
+        terminal event a sender can still be waiting for queue space. Exceptions from the context
+        body are not suppressed.
+
+        Args:
+            *exc: The exception type, value and traceback from ``async with``, or three ``None``
+                values on a normal exit.
         """
         tasks = [t for t in (self._producer_task, self._feed_task) if t is not None]
         for task in tasks:
@@ -3148,25 +3078,21 @@ class TranscriptionSession(ABC):
         )
 
     def __aiter__(self) -> AsyncIterator[TranscriptionEvent]:
-        """Return the event async iterator (single-consumer).
+        """Claim the only reader for this session.
 
-        A session has exactly ONE event stream and exactly ONE consumer: the
-        events live in a shared bounded buffer, and a second concurrent
-        iterator would race the first for :meth:`_CoalescingBuffer.get`,
-        silently splitting the stream between them (each iterator would see an
-        arbitrary subset, so neither's ``result`` would match the stream --
-        breaking the stream == result invariant). Re-iterating would also reset
-        the per-iteration deadline anchors. Both are programming errors, so the
-        second call fails loudly instead of returning a competing iterator.
+        Distribute events from this reader if several consumers need them. Keep reading until the
+        terminal event. When the consumer falls behind, updates for the same partial can collapse
+        into one, keeping its original position. Even a cursor that increased at the engine can
+        then arrive out of order or go missing.
 
         Returns:
-            The session's event async iterator.
+            An asynchronous iterator of events, including recoverable errors. On timeout it
+            delivers buffered events first and supplies a terminal error if no terminal event was
+            waiting.
 
         Raises:
-            InvalidSessionUseError: If the session is already being iterated --
-                a usage error against a still-live session, not a lifecycle
-                close.
-            TypeError: If a subclass rebound a reserved base attribute.
+            InvalidSessionUseError: A reader already claimed the stream, even if it finished.
+            TypeError: A subclass overwrote a reserved attribute.
         """
         self._ensure_reserved_attrs_checked()
         if self._iterating:
@@ -3416,65 +3342,53 @@ start_transcription` template with the parameter-gating and language-axis
         self._initial_diagnostics = list(diagnostics)
 
     def diagnostics(self) -> list[Diagnostic]:
-        """Return the diagnostics accumulated for this session so far.
-
-        The lifecycle-suppression channel is **bounded**: a
-        misbehaving engine that trips a clamp on (nearly) every event cannot
-        grow this list without limit over a long session. Once
-        :data:`DEFAULT_MAX_GUARD_DIAGNOSTICS` entries accumulate, further
-        suppressions are aggregated into a single trailing
-        ``diagnostics_truncated`` summary (per-code counts) instead of being
-        retained individually -- so the overflow is reported honestly, never
-        silently dropped.
+        """Read the session's diagnostics so far.
 
         Returns:
-            The standard-layer parameter-gating / language diagnostics attached
-            at session establishment, followed by the lifecycle guard's
-            diagnostics: suppressed illegal transitions, clamped
-            ``stable_text`` values, stable text abandoned at ``done``, and
-            events that go beyond the engine's effective streaming
-            capabilities (one per kind; such an event is delivered
-            unchanged; see :func:`~standard_asr.bind_session_capabilities`).
-            The list is capped as described above.
+            A new list starting with any diagnostics from request setup. Event checks and
+            :meth:`emit_diagnostic` share a separate entry limit. Once it fills, the last entry,
+            ``diagnostics_truncated``, is replaced as counts change. Refresh that entry even if
+            the list length stays the same.
+
+            Check error events separately. The transcript has its own diagnostics, such as a
+            warning about missing segment times.
         """
         return [*self._initial_diagnostics, *self._guard.diagnostics]
 
     @property
     def done_timeout(self) -> float | None:
-        """The configured pipeline-inactivity backstop in seconds.
+        """Effective inactivity limit in seconds, or ``None`` if disabled.
 
-        Returns:
-            Max seconds without any pipeline activity (an event arriving or an
-            audio chunk consumed via :meth:`audio_chunks`) before a
-            ``done_timeout`` error is synthesized; ``None`` if disabled.
+        Reading an event or consuming audio resets this timer. Expiration produces
+        ``done_timeout``.
         """
         return self._done_timeout
 
     @property
     def max_idle(self) -> float | None:
-        """The configured content-stall deadline in seconds.
+        """Effective limit in seconds without a content event, or ``None`` if disabled.
 
-        Returns:
-            Max seconds without a content event before a ``stream_stalled``
-            error is synthesized; ``None`` (the default) if disabled.
+        Only a partial, final or replacement resets this timer. Expiration produces
+        ``stream_stalled``.
         """
         return self._max_idle
 
     @property
     def max_session_seconds(self) -> float | None:
-        """The configured absolute wall-clock cap in seconds.
+        """Effective limit in seconds from context entry, or ``None`` if disabled.
 
-        Returns:
-            Max session wall-clock seconds before a ``session_timeout`` error
-            is synthesized; ``None`` (the default) if disabled.
+        Even time spent opening the session counts. Expiration produces ``session_timeout`` when
+        the reader next checks the timer.
         """
         return self._max_session_seconds
 
     def result(self) -> TranscriptionResult:
-        """Reduce the session so far into a transcription result.
+        """Read the transcript assembled so far, even if the session failed.
 
         Returns:
-            The reduced result.
+            The current :meth:`StreamReducer.result`. The producer can be ahead of the event
+            reader. Wait for ``done`` before treating the result as complete. A terminal error
+            leaves any surviving finals available as a partial transcript.
         """
         return self._reducer.result()
 

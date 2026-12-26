@@ -179,7 +179,7 @@
 | `docs/content/app-developers/request-options.md` | 每次請求（原選用指南 §4、§5） | 原選定引擎無法執行整組參數 | 依功能查能力與限制，明列例外 | 七種請求各試兩種策略，測試引擎跑全文 |
 | `docs/content/app-developers/results.md` | 讀取結果、輸出字幕（原選用指南 §6） | 型別複本、字幕失敗前就覆寫檔案 | 以雙人對話示範欄位和輸出 | SRT 測試及 Chromium 實際讀取兩條 WebVTT |
 | `docs/content/app-developers/caption-updates.md` | 更新顯示（原串流第 68–187 行） | 分段次序、撤銷與穩定文字混讀 | 可單獨重播的句子修訂和取消工作示範 | 逐行顯示、合規、歸約、空字串改寫 |
-| `docs/content/app-developers/session-control.md` | 控制會話（原串流開頭和第 204–249 行） | 沒有處理傳送中提前結束、輸入與事件佇列 | 完整輸入、手動、同步、連線與逾時分流 | 三條本機語音路徑、兩種終態、三種計時器及來源失敗 |
+| `docs/content/app-developers/session-control.md` | 控制會話（原串流開頭和第 204–249 行） | 沒有處理傳送中提前結束、輸入與事件佇列 | 完整輸入、手動、同步、連線與逾時分流 | 真實整檔與即時辨識、來源失敗、TaskGroup、清單更動、提早退出及函式庫測試 |
 
 ## 新增的工具操作指南
 
@@ -263,4 +263,4 @@
 | `docs/content/reference/engine-base.md` | 實作外掛 | 公開方法和要覆寫的方法混在一起 | 整個 EngineBase 從 interface.md 單獨列出，內含格式檢查 | 比較 8 kHz 與 16 kHz，兩種書籤模式均通過 |
 | `src/standard_asr/runtime/interface.py` | 協議、基底類別與輔助函式 | 把結構型別說成合規，缺實例檢查和取消限制 | 重寫 30 個說明，區分誰驗版本、何時補輸出與處理錯誤 | 987 項含教材與介面，錯誤型別、嚴格策略、執行緒實測 |
 | `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 新增欄位、外掛方法、常數、換行和真實簽名檢查 | 在完整開發環境執行 |
-| `src/standard_asr/runtime/streaming.py` | 事件、非同步會話、同步橋接 | 將顯示和重播說成完整校驗，未區分會話與引擎限制 | 先寫事件、穩定文字與兩種歸約方法 | 18 個 docstring、共享案例、違規事件與語法樹。會話待核 |
+| `src/standard_asr/runtime/streaming.py` | 事件、非同步會話、同步橋接 | 將顯示和重播說成完整校驗，未區分會話與引擎限制 | 事件、穩定文字、兩種歸約、輸入和資源生命週期，區分計時與診斷 | 40 個 docstring、共享案例、兩種會話模式與 462 項相關測試。同步包裝待核 |

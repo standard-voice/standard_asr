@@ -93,7 +93,9 @@ async def run_manual(session, source, on_event):
         return session.result(), session.diagnostics()
 ```
 
-If input ends first, the reader keeps listening for the last words. If the session ends first, the group cancels the sender even when it is waiting for another chunk. The source must allow cancellation. A source or callback failure propagates from the group as an exception group.
+If input ends first, the reader keeps listening for the last words. If the session ends first, the reader cancels the sender even when it is waiting for another chunk. The source must allow cancellation. A source or callback failure propagates from the group as an exception group.
+
+If you stop reading early, cancel and await your sender before leaving the session. The session cleans up its own tasks. A separate task you started can stay blocked on a full queue.
 
 Never mix manual sending with `feed`. Even after a managed source runs out, calling `end_audio()` would raise `InvalidSessionUseError`. In manual mode you can repeat `end_audio()` safely, but a later `send_audio()` raises `StreamClosedError`.
 
@@ -123,7 +125,9 @@ Opening the session or entering its context can raise an exception. For example,
 
 Keep reading after a recoverable error. For a reconnect, a `progress` event can indicate the affected interval with `gap_start` and `gap_end`. If `content_lost` follows, some audio could not be recovered. Mark the gap even if the session later delivers `done`. A `speaker_labels_reset` diagnostic means the engine had to assign new labels. Avoid counting everyone after the reconnect as a new person.
 
-Recovery depends on the plugin and the source. Passing a list, tuple, or single block to `feed` lets the session retain all input for replay. A generator, a live asynchronous source, or manual input has only a limited history. See [replay rules](../specification/streaming-sessions.md#replay-buffer).
+Recovery depends on the plugin and the source. Passing a list, tuple, or single block to `feed` lets the session retain all input for replay. Leave the list unchanged after the call. The session saves a copy for replay immediately but reads from the original list in the background. Appending a chunk can make the engine hear audio that the saved copy lacks.
+
+With a generator, an asynchronous source, or manual input, the engine can only replay a limited number of recent chunks. See [replay rules](../specification/streaming-sessions.md#replay-buffer).
 
 ## Read the diagnostics {#diagnostics-mid-stream}
 
