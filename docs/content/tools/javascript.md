@@ -20,7 +20,9 @@ python -m pip install "./standard_asr[audio,server]"
 standard-asr serve
 ```
 
-Use a second terminal in the directory containing `speech.wav`. If you use an existing server, ask its operator for the address, model keys, and accepted audio formats. [Protect the service](../specification/server-safety.md#access) before allowing access beyond your machine.
+Use a second terminal in the directory containing `speech.wav`. [Protect the service](../specification/server-safety.md#access) before allowing access beyond your machine.
+
+If someone else runs the server, ask for its address, version, model keys, and accepted audio formats. Both 0.1.1 and the development version use `/v1`. Only the development version sends [`stable_text` in caption updates](../upgrade.md#events).
 
 ## Upload the WAV file {#upload}
 
@@ -198,10 +200,14 @@ socket.onclose = () => {
 
 Run `node stream.mjs`. Watch the `Caption` lines change. The last line keeps only surviving finals. The streamed result may differ from the upload. In one run PocketSphinx got all three cards right in the upload but missed “four of clubs” in the stream.
 
+The client prints `Incomplete` if it still had samples to send when recognition ended or if the engine reported `content_lost`. Even `Result` cannot tell you that the engine processed every sample. The server sends no receipt for individual chunks.
+
 ## Try a failed stream {#failure}
 
 Run `node stream.mjs my-engine/english`. The server sends `unsupported` because this preset needs a complete recording. The socket can close with code 1000 in both runs. Only the successful transcription has a `done` event.
 
-The client stops sending on a terminal event but keeps reading. Diagnostics can follow `done`. A recoverable `content_lost` means the transcript has a gap even if `done` arrives. The client closes the connection if the engine sends an error without a boolean recovery flag. See [both error formats](../specification/websocket.md#ws-4-2).
+The client stops sending on a terminal event but keeps reading. [Diagnostics](../specification/websocket.md#ws-4-1-2) can follow `done`. The script prints their codes as they arrive. If you store the diagnostics, replace any previous `diagnostics_truncated` summary with the latest one. Adding their counts together would count the same problems twice.
+
+The client closes the connection if the engine sends an error without a boolean recovery flag. See [both error formats](../specification/websocket.md#ws-4-2).
 
 These programs assume a short clip and a responsive local server. For longer jobs, set timeouts, limit queued audio, and check [message and session limits](../specification/websocket.md#ws-4-4). For an actual microphone, send its samples as you capture them.
