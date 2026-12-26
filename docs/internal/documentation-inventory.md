@@ -48,7 +48,7 @@
 | `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
 | `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 連結輸出指南 | 待核 |
 | `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 送入、讀取、結束 | 待核 |
-| `docs/content/reference/wire.md` | PCM 編解碼 | 只提一種編碼 | 核對格式及單位 | 待核 |
+| `docs/content/reference/wire.md` | PCM 編解碼 | 只提一種編碼 | 加入 audio.format，實跑三樣本 PCM 往返與單聲道檢查 | 四個程式區塊及 166 項相關測試通過，網站已建置 |
 
 ## 正式規格
 
@@ -207,3 +207,11 @@
 | `docs/site/scripts/dump_api.py` | Python 簽名和欄位 | 漏繼承欄位、外掛方法和部分預設值 | 補齊實作方法與欄位。以模型執行結果比對 | 18 項測試通過，另比對 207 個欄位 |
 | `docs/site/components/api.tsx` | 參考頁 | 手機表格超寬、名稱截斷、方法簽名無效 | 改用可折行的定義清單，深層連結帶出類名 | 360 與 1280 像素各測四個連結，無超寬 |
 | `docs/site/lib/api-text.ts` | 搜尋和文字匯出 | 部分欄位看不出能否省略 | 與頁面共用欄位及方法資訊 | 已檢查 HTML、搜尋與 Markdown |
+
+## Python 原始說明和範例
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `src/standard_asr/audio/format.py` | 串流欄位宣告 | 把宣告檢驗和會話接受條件混為一談 | 分開正整數限制、規格與引擎檢查 | 三個 docstring、測試與語法樹 |
+| `src/standard_asr/audio/wire.py` | PCM 轉換 | 量化、反向轉換和精度說明不完整 | 補上半精度問題、取整、位元序和空陣列 | 五個 docstring、PCM 實測與測試 |
+| `tests/test_docs_reference.py` | 參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊 | 初版四頁通過 |

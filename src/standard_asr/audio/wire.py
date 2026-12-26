@@ -1,31 +1,14 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Canonical streaming wire encoding and PCM codec.
+"""Convert floating-point samples to and from raw ``pcm_s16le`` frames.
 
-This module is the **single source of truth** for the ``float32`` <-> 16-bit PCM
-conversion the streaming wire protocol is pinned to. The conversion is byte-pinned
-so that every language's wire implementation produces identical PCM and a
-cross-language conformance test sees no ``+-1`` LSB noise; defining it once here
-(rather than letting each engine re-derive it) is what keeps the Python and wire
-layers isomorphic across languages.
+The codec handles signed 16-bit little-endian PCM. It adds no header and makes no changes to the
+number or order of samples. Use :class:`AudioFormat` to describe the frames. An engine can list
+other encodings in ``wire_encodings``, but each needs its own codec.
 
-Public surface:
-
-* :data:`CANONICAL_WIRE_ENCODING` -- the canonical encoding identifier
-  (``"pcm_s16le"``), so applications and plugins stop hardcoding the string and
-  risking a silent mismatch against an engine's ``wire_encodings``.
-* :func:`pcm16_encode` -- float waveform -> canonical ``pcm_s16le`` bytes.
-* :func:`pcm16_decode` -- canonical ``pcm_s16le`` bytes -> float32 waveform.
-* :func:`require_float_waveform` / :func:`to_int16_pcm` -- the lower-level
-  canonical-quantization primitives (a dtype guard + the round-half float->int16
-  conversion with a non-finite count), shared by :func:`pcm16_encode` and the WAV
-  encoders so the spec-pinned quantization is defined exactly once.
-
-The encode/decode pair deliberately uses the spec's asymmetric scale factors
-(``x 32767`` on encode, ``/ 32768`` on decode); the ~-0.00027 dB round-trip
-attenuation is intentional and identical across the WAV encoder, the WAV reader,
-and this codec because all three call the helpers defined here.
+Use ``float32`` samples. Encoding scales by 32767 and decoding divides by 32768, so decoding a
+frame does not recover the exact input amplitudes.
 """
 
 from __future__ import annotations
@@ -50,26 +33,20 @@ CANONICAL_WIRE_ENCODING: Final = "pcm_s16le"
 
 
 def require_float_waveform(audio: NDArray[np.floating]) -> NDArray[np.floating]:
-    """Reject a non-floating array before it is treated as a ``[-1, 1]`` waveform.
+    """Check that the sample array has a floating-point dtype.
 
-    The public encoders are typed ``NDArray[np.floating]``, but ``np.asarray``
-    does not enforce dtype at runtime, so a dynamic / un-type-checked caller can
-    pass an **integer** PCM array. ``np.clip(int_codes, -1, 1)`` would crush every
-    sample to a square wave (for example, ``1000 -> 1.0``), encoding completely corrupted
-    PCM that still 'succeeds' -- a silent wrong result. The engine input boundary
-    (``AudioArray.__post_init__``) already rejects non-floating dtypes; this gives
-    the standalone codec/encoder helpers the same guard. The conversion is
-    ``audio.astype(np.float32) / 32768.0`` for int16 codes (mirrors the decode
-    scaling).
+    This check leaves the shape, range and finite values to the caller. An integer PCM code such
+    as 1000 would clip to full volume if treated as an amplitude. For signed 16-bit codes, first
+    use ``audio.astype(np.float32) / 32768.0``.
 
     Args:
-        audio: The array to validate.
+        audio: Waveform to check.
 
     Returns:
-        The array unchanged, narrowed to a floating dtype.
+        The array from ``np.asarray(audio)`` with its original floating-point dtype.
 
     Raises:
-        AudioProcessingError: If ``audio`` is not a floating-point dtype.
+        AudioProcessingError: If the dtype is not floating point.
     """
     array = np.asarray(audio)
     if not np.issubdtype(array.dtype, np.floating):
@@ -82,26 +59,22 @@ def require_float_waveform(audio: NDArray[np.floating]) -> NDArray[np.floating]:
 
 
 def to_int16_pcm(audio: NDArray[np.floating]) -> tuple[NDArray[np.int16], int]:
-    """Convert a float waveform in ``[-1, 1]`` to signed 16-bit PCM.
+    """Quantize a floating-point waveform and count non-finite samples.
 
-    Non-finite samples are sanitized *first* (NaN->0, +Inf->+1, -Inf->-1),
-    because ``np.clip`` does NOT replace NaN (``np.clip(nan, -1, 1) == nan``) and
-    casting NaN to ``int16`` is undefined behavior that emits garbage PCM -- a
-    silent-wrong-result. This mirrors the decode paths, which already sanitize.
-    The count of replaced samples is returned so the caller can emit a
-    ``non_finite_audio`` diagnostic (the sanitize is correct and necessary, but
-    the *fact* that it happened MUST be visible to the caller -- explicit over
-    implicit). Clipping then happens *before* the cast (NumPy 1.x/2.x
-    defensive), and quantization uses
-    round-half (``np.rint``) rather than truncation so the canonical encoder's
-    quantization error stays bounded by 0.5 LSB instead of 1 LSB.
+    The conversion replaces NaN with zero and positive and negative infinity with 1 and -1. It
+    clips amplitudes to ``[-1, 1]``, multiplies by 32767 and rounds to the nearest integer, with
+    ties to even.
 
     Args:
-        audio: Float waveform array.
+        audio: Amplitudes, preferably ``float32``. Convert ``float16`` to ``float32`` first. At
+            half precision, positive full scale can wrap to -32768. Call
+            :func:`require_float_waveform` first if the dtype is unknown. This function assumes
+            floating-point input.
 
     Returns:
-        A ``(pcm, sanitized_non_finite)`` pair: the signed 16-bit PCM array and
-        the number of non-finite samples that were replaced.
+        The signed 16-bit samples in native byte order, with the same shape as the input, and the
+        number of non-finite samples replaced. The count excludes finite samples outside the
+        amplitude range.
     """
     array = np.asarray(audio)
     sanitized_non_finite = int(np.count_nonzero(~np.isfinite(array)))
@@ -112,24 +85,22 @@ def to_int16_pcm(audio: NDArray[np.floating]) -> tuple[NDArray[np.int16], int]:
 
 
 def pcm16_encode(samples: NDArray[np.floating]) -> bytes:
-    """Encode a float waveform in ``[-1, 1]`` to canonical ``pcm_s16le`` bytes.
+    """Encode floating-point amplitudes as signed 16-bit little-endian PCM.
 
-    The canonical streaming wire encoding: clip to ``[-1, 1]``,
-    quantize with round-half (``x 32767``), serialize **little-endian**. Non-finite
-    samples are sanitized (NaN->0, +-Inf->+-full-scale) so the cast never emits
-    garbage. An empty array encodes to ``b""``. Use this in a streaming engine
-    instead of re-implementing the quantization (``astype(np.int16)`` truncation
-    silently doubles the quantization error and diverges from the wire contract).
+    This applies :func:`to_int16_pcm` and returns only the bytes. If you need to report how many
+    non-finite samples the conversion replaced, call that function directly and serialize its
+    array with ``pcm.astype("<i2").tobytes()``.
 
     Args:
-        samples: Float waveform (an amplitude in roughly ``[-1, 1]``), 1D for
-            mono. Multi-channel interleaving is the caller's responsibility.
+        samples: Use a one-dimensional ``float32`` array for mono. Convert ``float16`` to
+            ``float32`` first to avoid overflow at full scale. The codec writes samples in
+            row-major order without mixing channels.
 
     Returns:
-        The little-endian signed 16-bit PCM byte payload.
+        Two bytes per sample, or ``b""`` for empty input.
 
     Raises:
-        AudioProcessingError: If ``samples`` is not a floating-point dtype.
+        AudioProcessingError: If the dtype is not floating point.
     """
     array = require_float_waveform(samples)
     pcm, _sanitized = to_int16_pcm(array)
@@ -140,23 +111,18 @@ def pcm16_encode(samples: NDArray[np.floating]) -> bytes:
 
 
 def pcm16_decode(data: bytes) -> NDArray[np.float32]:
-    """Decode canonical ``pcm_s16le`` bytes to a float32 waveform in ``[-1, 1]``.
-
-    The inverse of :func:`pcm16_encode`: read the bytes as little-endian signed
-    16-bit codes and scale by ``/ 32768`` (the deliberate ``32767``/``32768``
-    round-trip asymmetry the spec pins, shared with the WAV reader). An empty
-    ``data`` decodes to an empty array. Frames whose length is not a whole number
-    of 16-bit samples are rejected loudly rather than silently dropping a byte.
+    """Decode signed 16-bit little-endian PCM into a flat ``float32`` array.
 
     Args:
-        data: Little-endian signed 16-bit PCM bytes (interleaved if
-            multi-channel; de-interleaving is the caller's responsibility).
+        data: Raw PCM bytes without a container header. If the input has several channels, their
+            samples stay interleaved.
 
     Returns:
-        The decoded ``float32`` waveform.
+        One amplitude per pair of bytes. Each integer code maps to its value divided by 32768,
+        from -1 through 32767/32768. Empty input gives an empty array.
 
     Raises:
-        AudioProcessingError: If ``len(data)`` is not a multiple of 2 bytes.
+        AudioProcessingError: If the byte count is odd.
     """
     if len(data) % 2 != 0:
         raise AudioProcessingError(

@@ -1,14 +1,10 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Wire audio format for incremental streaming input.
+"""Describe the bytes that an application feeds to a streaming session.
 
-When an application opens a streaming session that feeds raw PCM frames
-incrementally (``start_transcription(audio_format=...)``), it declares the wire
-format once via :class:`AudioFormat`. The format is locked for the lifetime of
-the session. This is distinct from the batch :data:`~standard_asr.audio.input.AudioInput`
-union: streaming feeds bare PCM frames whose encoding/sample-rate/channels are
-not self-describing, so they MUST be declared up front.
+Each frame uses the same encoding, sample rate and channel count. A raw frame carries no header,
+so the application supplies :class:`AudioFormat` once when it opens the session.
 """
 
 from __future__ import annotations
@@ -18,16 +14,22 @@ from pydantic_core import PydanticCustomError
 
 
 class AudioFormat(BaseModel):
-    """Declared wire format for raw PCM frames fed to a streaming session.
+    """Declare the format of every audio frame in one streaming session.
+
+    A format can be valid on its own and still fail when you open a session. The engine must
+    accept the sample rate and, if it lists ``wire_encodings``, the encoding. The standard
+    streaming interface accepts mono frames only. Convert the audio before sending it.
 
     Attributes:
-        encoding: Wire encoding of the PCM frames (for example, ``"pcm_s16le"``,
-            ``"mulaw"``). MUST be one of the engine's ``wire_encodings``.
-        sample_rate: Sample rate of the frames in Hz.
-        channels: Number of interleaved channels. Defaults to ``1`` (mono).
+        encoding: Encoding name. The model strips surrounding whitespace and converts it to
+            lowercase. Use ``"pcm_s16le"`` for signed 16-bit little-endian PCM.
+        sample_rate: Samples per second, in Hz. Must be positive.
+        channels: Number of interleaved channels. The model accepts any positive value. Supply one
+            channel for streaming.
 
     Raises:
-        ValueError: If validation fails.
+        ValidationError: If the encoding is blank, the rate or channel count is below one, a
+            required field is missing, or a field fails validation.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -42,25 +44,16 @@ class AudioFormat(BaseModel):
     @field_validator("encoding")
     @classmethod
     def _normalize_encoding(cls, value: str) -> str:
-        """Strip and lowercase the wire encoding (case-insensitive identifier).
-
-        ``BaseProperties.wire_encodings`` stores its allowlist stripped and
-        lowercased, and
-        :meth:`~standard_asr.runtime.interface.EngineBase.ensure_stream_format_supported`
-        checks the request encoding against that normalized list. Normalizing the
-        request encoding the same way here keeps the match case-insensitive: an
-        engine declaring ``"pcm_s16le"`` MUST accept a session opened with
-        ``AudioFormat(encoding="PCM_S16LE")`` -- a pure case difference is the
-        same encoding, never a fail-closed mismatch that bricks a valid session.
+        """Use the same spelling for the request and the engine's encoding list.
 
         Args:
-            value: The declared wire encoding.
+            value: Encoding name from the application.
 
         Returns:
-            The stripped, lowercased encoding.
+            The name in lowercase without surrounding whitespace.
 
         Raises:
-            ValueError: If the encoding is blank after stripping.
+            ValueError: If the name is blank.
         """
         cleaned = value.strip().lower()
         if not cleaned:

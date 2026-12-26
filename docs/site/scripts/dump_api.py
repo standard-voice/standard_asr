@@ -32,12 +32,13 @@ import griffe
 # come before the facades and a reference resolves to the symbol's home.
 # (The site renders pages by path; this order never reaches navigation.)
 MODULE_PAGES = [
-    "standard_asr.contract.results",
-    "standard_asr.contract.capabilities",
-    "standard_asr.contract.exceptions",
-    "standard_asr.runtime.streaming",
+    "standard_asr.audio.format",
     "standard_asr.audio.wire",
     "standard_asr.compliance",
+    "standard_asr.contract.capabilities",
+    "standard_asr.contract.exceptions",
+    "standard_asr.contract.results",
+    "standard_asr.runtime.streaming",
     "standard_asr.engine",
     "standard_asr",
 ]
