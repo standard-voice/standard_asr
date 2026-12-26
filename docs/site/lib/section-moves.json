@@ -154,6 +154,8 @@
   "/docs/engine-authors/adapt-an-asr-system": {
     "audio-you-receive": "/docs/engine-authors/batch/#audio-you-receive",
     "segment-text-and-whitespace": "/docs/engine-authors/batch/#segment-text-and-whitespace",
-    "wire-visible-values-extra-diagnostics": "/docs/engine-authors/batch/#wire-visible-values-extra-diagnostics"
+    "wire-visible-values-extra-diagnostics": "/docs/engine-authors/batch/#wire-visible-values-extra-diagnostics",
+    "map-parameters": "/docs/engine-authors/configuration/#request-params",
+    "credentials--environment-fallback-ic4": "/docs/engine-authors/configuration/#credentials"
   }
 }

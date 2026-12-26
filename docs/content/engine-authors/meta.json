@@ -4,6 +4,7 @@
   "pages": [
     "adapt-an-asr-system",
     "batch",
+    "configuration",
     "plugin-entry-points",
     "..."
   ]

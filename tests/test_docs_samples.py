@@ -255,3 +255,41 @@ def test_guide_result_metadata() -> None:
     assert namespace["result"].model_dump(mode="json")["extra"] == {
         "alternatives": ["turn left", "turn right"]
     }
+
+
+def test_guide_service_config(minimal_engine_namespace: dict[str, Any]) -> None:
+    from standard_asr import ConfigError, ConfigurationRequiredError
+
+    _append_example(minimal_engine_namespace, "configuration", "## Read settings once")
+    config = minimal_engine_namespace["config"]
+    cls = minimal_engine_namespace["ServiceConfig"]
+    public = config.public_dump()
+    assert "example only" not in str(public)
+    assert config.reveal_dump()["api_key"] == "example only"
+    assert cls.model_validate(public).reveal_dump()["api_key"] != "example only"
+    assert cls.model_json_schema()["properties"]["api_key"]["writeOnly"]
+    public.pop("api_key")
+    with pytest.raises(ConfigurationRequiredError):
+        cls.from_env("my-service", environ={}, **public)
+    assert (
+        cls.from_env(
+            "my-service", environ={"STANDARD_ASR_MY_SERVICE__API_KEY": "new key"}, **public
+        ).reveal_dump()["api_key"]
+        == "new key"
+    )
+    with pytest.raises(ConfigError):
+        cls.from_env("my-service", environ=minimal_engine_namespace["environment"], region=None)
+
+
+def test_guide_provider_options(minimal_engine_namespace: dict[str, Any]) -> None:
+    from standard_asr import InvalidProviderParamError, RuntimeParams
+    from standard_asr.engine import ProviderParams
+
+    class OtherParams(ProviderParams):
+        beam_size: int
+
+    _append_example(minimal_engine_namespace, "configuration", "## Publish an engine-specific")
+    options = minimal_engine_namespace["decoder_options"]
+    assert options(RuntimeParams()) == {}
+    with pytest.raises(InvalidProviderParamError):
+        options(RuntimeParams(provider_params=OtherParams(beam_size=3)))

@@ -116,7 +116,7 @@ Applications can inspect these four class attributes before they create an engin
 
 The registry checks `protocol_version` against the core. This is the protocol the plugin implements. Keep it separate from your package version and the range of core versions in `dependencies`. Don't read the installed core's version into this field.
 
-The constructor reads settings without loading a model. This example has no aliases or credentials. Explicit settings take precedence over environment variables. For a production plugin, use [`from_env` and secret fields](#credentials--environment-fallback-ic4).
+The constructor reads settings without loading a model. This example has no aliases or credentials. Explicit settings take precedence over environment variables. For a production plugin, use [`from_env` and secret fields](./configuration.md#settings).
 
 `EngineBase.transcribe()` checks the request and prepares the waveform. Your `_transcribe` method receives the effective language. Even in a test, `"auto"` is an instruction to detect a language. Report a real language code or leave `detected_language` unset.
 
@@ -155,13 +155,6 @@ Run `python -I check_plugin.py`. Isolated mode keeps the script directory off th
 
 [Connect a batch recognizer](./batch.md) to try a second preset with a real recording.
 
-## Map parameters
-
-- The standard layer gates the portable standard set against your `effective_capabilities` (which default to `declared_capabilities`) before it calls `_transcribe`: `language`, `candidate_languages`, `word_timestamps`, `diarization`, `prompt`, `phrase_hints`. Map them onto your model's native arguments. For `diarization`, presence means enable: map `params.diarization is not None` onto your native enable switch (the current `DiarizationRequest` marker carries no fields). An engine that declares `diarization.supported=True` MUST actually diarize when the request passes the gate. The standard layer cannot verify this. Silently ignoring a gated-and-passed request is the cardinal sin: a silent wrong result.
-- Engine-specific parameters → a `ProviderParams` subclass set as `provider_params_type`. Wrong-engine params raise `InvalidProviderParamError`.
-- The base resolves the language axis for you on both paths: the `params.language` your `_transcribe` receives is already the effective value. Only a structural engine that bypasses `EngineBase` calls `standard_asr.contract.language.effective_language(...)` itself.
-- **`word_timestamps.granularities` declares what you can honestly *deliver*, not which native API switch exists.** Declare every granularity your engine can serve — including ones that come for free. If your model emits per-segment start/end on every run (most do), declare `"segment"` even when there is no separate "segment mode" switch. Otherwise the standard layer rejects the cheapest, always-satisfiable request as a false incompatibility. Then map each granularity precisely (for example, only `"word"` enables your forced-alignment pass; a `"segment"` request MUST NOT back-fill word-level data — `words=None` means "not requested").
-
 ## Streaming
 
 **Declare the transport axis first.** Set `streaming_input=TraitFlagCapability(supported=True)` if you accept incremental PCM frames, `streaming_output=TraitFlagCapability(supported=True)` if you return results incrementally, or both. These are engine-global traits: `TraitFlagCapability` fixes `role` to `trait`, because no request parameter asks for them. Either one may be supported only when you also declare a `streaming` domain. A `streaming` domain with neither axis is a streaming engine nobody can call: every `start_transcription()` raises `UnsupportedFeatureError`, and compliance reports the error `streaming_domain_without_axis`.
@@ -186,27 +179,6 @@ def _start_transcription(self, *, gated_params, audio_format, prepared_audio):
     # gated_params is frozen (R5); prepared_audio is None for the incremental
     # audio_format path and a PreparedAudio for the whole-input audio path.
     return MySession(gated_params, ...)
-```
-
-## Credentials & environment fallback (IC.4)
-
-Build your config with `Config.from_env(engine_id, **explicit)` instead of the bare constructor. Unset fields fall back to `STANDARD_ASR_<ENGINE>__<FIELD>` environment variables. Note the **double underscore** that separates the engine and field segments; explicit args win. Credentials are wrapped in their masking carrier by construction, never passed around as plaintext. Put secrets (`api_key`, tokens) in `SecretStr` fields — or `SecretBytes` for byte credentials — via `secret_field()`. Declare exactly one carrier per field, optionally with `None`. Keep non-secret routing (`base_url`, `region`) plain.
-
-A structured field (a list, a mapping, a submodel, a `TypedDict`, a dataclass) takes its env value as JSON (`'["en","ja"]'`). A scalar field — including `SecretStr` and `Path` — takes the raw string, byte for byte. The field's own schema decides which of the two applies, so any shape the config guards accept is reachable through the env convention. One shape is refused at class definition: a field accepting BOTH (`str | list[str]`) has no defined reading. `"123"` is either that string or that JSON number, and either choice would disagree with the explicit constructor, which always takes the string. Declare one shape, or model the alternatives as a named submodel.
-
-The config's serialization surface is **closed**: `public_dump()` emits your declared input fields, serialized by pydantic's own machinery, and nothing else. Definition-time guards hold that closure by **enumeration, not proof** (the accident model — see the trust model in `AGENTS.md`): they walk your declared annotations and your serialization decorators, at every nesting depth, and reject the hazards an honest author actually writes. Anything that would make `model_dump` run author code — or emit something other than your declared inputs — is rejected at class definition: `@computed_field`, `@model_serializer`, `@field_serializer`, `PlainSerializer`/`WrapSerializer` metadata, a `SerializeAsAny[...]` field (its dump follows the *runtime* object, so the declared type no longer bounds the output), an **undeclared value shape** (`Any`, `object`, an unparametrized container, `dict[str, Any]` — same duck-typing, reached from the type instead of a marker; spell a heterogeneous mapping as `dict[str, str | int | bool | None]` or a named submodel), a **nested submodel** carrying any of those, and `Field(exclude=True)`. An enumeration has a boundary: a serializer installed through a custom `__get_pydantic_core_schema__` slips past it, and the guards do not chase it — installing one means actively smuggling code past the enumeration, which is an adversary, out of scope for a trusted plugin. Keep `extra="forbid"` too (BaseConfig's default). `extra="allow"` stores undeclared caller data and dumps it verbatim past the secret mask. `extra="ignore"` silently swallows a mistyped credential key, so it reads as an absent credential rather than a loud error. The reason: `public_dump()` is documented safe for `/v1/models`, persistence, and telemetry. That holds only while nothing author-defined can rematerialize a credential inside it. Its output must also stay the declared input surface, so persisting and reloading a config round-trips.
-
-The input surface stays closed **at every depth**, not only on the config itself. Every nested input container your schema reaches — an options submodel, a `TypedDict`, a dataclass — must forbid undeclared keys, and one that does not is rejected at class definition. pydantic's default for all three silently *drops* an unknown key. So a user's typo'd nested option (`{"decode": {"baem": 8}}`) would read as applied while your engine runs on the field's default — a silent wrong result. The rule reads the *effective* policy from the core schema, so pydantic's config propagation is honored. A bare `TypedDict` or stdlib dataclass inherits the config's `extra="forbid"` and is closed for free. A nested `BaseModel` needs `model_config = ConfigDict(extra="forbid")`. A *pydantic* dataclass (which owns its config) needs `@pydantic.dataclasses.dataclass(config=ConfigDict(extra="forbid"))`.
-
-Use a plain `@property` for derived in-process values (an `authorization` header belongs in your engine code, not in the config dump), and keep config fields to plain typed inputs.
-
-One boundary is yours to keep, because no schema-level guard can hold it for you: **never copy a secret out of its carrier**. The guards bound what the *schema* installs in the dump, not the contents of values your own code builds. A validator that writes `get_secret_value()` into a plain field or onto an object's display state (say, a `Path` subclass whose `__str__` embeds the token) emits that plaintext through `public_dump()` — and would through any dump mechanism. Read the credential with `reveal_dump()` at the point of use in your engine code, and let it live nowhere else.
-
-Provider-native wire names map onto standard fields with **plain string aliases** (`Field(alias="xi-api-key")`, or an all-string `AliasChoices`). `AliasPath` — and any `AliasChoices` carrying one — is rejected at class definition. The flat env convention and the absent-vs-invalid config classifier (what makes a missing credential a compliance *skip* instead of a fail) both resolve fields by single string tokens, which a nested path alias cannot provide. If a value is genuinely nested, declare it as a submodel field (its env value arrives as JSON).
-
-```python
-def __init__(self, **kwargs):
-    self.config = MyConfig.from_env("my-engine", **kwargs)  # IC.4
 ```
 
 ## Streaming responsibilities (what the base does vs you)
