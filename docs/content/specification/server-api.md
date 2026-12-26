@@ -23,6 +23,12 @@ Every wire revision must say which engine protocol generations it can represent.
 
 At the [protocol freeze](./protocol-version.md#version-freeze), the same release must update this declaration. If the wire representation stays the same, add `1.0.x` to the versions supported by `/v1`. If it changes, open a new wire version.
 
+### Generating an HTTP client {#openapi}
+
+FastAPI exposes `/docs` and `/openapi.json` by default. Use the version in the URL to select the wire format. The OpenAPI document's `info.version` comes from FastAPI's app settings. It does not identify the engine protocol, wire format, or installed package.
+
+The generated description covers the HTTP routes. It omits the WebSocket exchange and some [error responses](#37-error--http-status-mapping). Its schema for `POST /v1/transcribe:json` allows any object in `options`. The server applies a second check against the [portable options](#portable-options). For example, a generated client may let you set `options` to `{"provider_params": {}}`. The server returns 422.
+
 ## 2. Audio and options {#2-audio-is-not-pre-decoded}
 
 The server passes the upload to the engine without decoding the audio. The standard layer chooses a conversion using the engine's `accepted_input` declaration. A file in a form becomes `AudioBytes`. A string in a JSON body becomes `AudioBase64`.

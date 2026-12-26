@@ -626,3 +626,9 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 第一輪 `quickstart.md` 把找錄音的人送到另一個教學，還得先裝 FFmpeg。改用 [PocketSphinx v5.1.1 的 005.wav](https://raw.githubusercontent.com/cmusphinx/pocketsphinx/v5.1.1/test/data/cards/005.wav)，原庫 [cards.transcription](https://github.com/cmusphinx/pocketsphinx/blob/v5.1.1/test/data/cards/cards.transcription#L5) 提供真值。比對下載檔與標籤版相同。16 kHz、16 位元單聲道，56,040 個取樣。README、快速入門、兩個引擎、發佈外掛和網路範例都能用它。JavaScript 範例到模擬麥克風時才用 FFmpeg 抽出 PCM。
 
 在三個新環境照頁面指令操作。核心和範例目錄從本機 Git 副本取得。CLI、應用、發行 wheel 及 Node.js HTTP 都辨識對三張牌。兩條串流路徑都把中間一句 `four of clubs` 聽成 `for up close`。兩篇串流教學用這次的輸出說明字幕要整段更新，定稿仍可能聽錯。再試一次無引擎、禁用下載、壞的外掛升級、HTTP 400／404／422 與串流失敗，依頁面恢復。先前十公尺的例子保留為首輪實測紀錄。
+
+## 網路用戶端看見的版本與可用欄位
+
+原 G.5.1 及 `reference/server.md` 未處理 FastAPI 自生的版本與請求結構。對 `create_app()` 用 `TestClient` 查 `/openapi.json`，回應列出八條 HTTP 路由，`info.version` 是預設的 `0.1.0`。沒有 WebSocket 路由，轉錄只列 200 和 422。`TranscribeJsonRequest.options` 接受一般物件，`toolchain/server.py:1670–1689` 再用 `WireRuntimeParams` 檢查可傳輸欄位。
+
+依 AR.1、HTTP §1 和路線圖 #27 第 29 項，指明版本及正式契約應查何處。版本能各自變化，現有發佈工作流未打包獨立規格。補測 `{"provider_params":{}}` 通過請求模型、實際收到 422。建議正式化網路契約時再決定如何把這兩層驗證反映在 OpenAPI。

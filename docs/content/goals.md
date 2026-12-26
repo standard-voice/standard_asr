@@ -41,7 +41,7 @@ The [CLI](./tools/command-line.md) lists models and transcribes files. The FastA
 
 ### G.2.3 Provide a starter project {#g-2-3}
 
-A downloadable plugin template is planned. You can already [build a working test plugin](./engine-authors/adapt-an-asr-system.md) by copying two files.
+A starter template is planned. Today you can [build a working test plugin](./engine-authors/adapt-an-asr-system.md) by copying two files or [install the PocketSphinx example](./two-engines.md#english) to see a working recognizer.
 
 ## G.3 Discover plugins without application configuration {#g3-zero-config-operation}
 
@@ -71,10 +71,12 @@ A public directory of plugins, their capabilities, compliance results, and licen
 
 ### G.5.1 Version the wire protocol independently {#g-5-1}
 
-The [HTTP](./specification/server-api.md) and [WebSocket](./specification/websocket.md) specifications define the messages. The Python server implements them. [Try both from JavaScript](./tools/javascript.md). The [wire version](./specification/server-api.md#wire-version) `/v1` supports engine protocol `0.2.x`. These numbers can change independently. A formal OpenAPI description is still on the roadmap.
+The [HTTP](./specification/server-api.md) and [WebSocket](./specification/websocket.md) specifications define the messages. The Python server implements them. [Try both from JavaScript](./tools/javascript.md).
+
+The [wire version](./specification/server-api.md#wire-version) `/v1` supports engine protocol `0.2.x`. The two versions can change independently. Today this project publishes the wire specification with the documentation. The release workflow packages only the Python library. The [roadmap](https://github.com/standard-voice/standard_asr/issues/27) calls for a formal OpenAPI contract.
 
 ### G.5.2 Keep the two interfaces in step {#g-5-2}
 
-A change to either interface must have a corresponding expression in the other. The two share a capability model, declared metadata, the result schema, and the meaning of events. [List models](./specification/server-api.md#32-get-v1models) without importing plugins, then fetch metadata for the selected model.
+A change to either interface must have a corresponding expression in the other. The two share a capability model, declared metadata, the result schema, and the meaning of events. When a client [lists models](./specification/server-api.md#32-get-v1models), the server can respond without importing any plugins. It loads a plugin when the client asks for a particular model's metadata.
 
 The transports differ. Network clients can send [portable request options](./specification/server-api.md#portable-options). HTTP returns a result. A WebSocket client receives events and diagnostics and [assembles the transcript](./specification/websocket.md) itself.

@@ -30,7 +30,7 @@ Run this command from the same directory. Strict discovery can stop startup if a
 uvicorn --factory local_server:make_app --host 127.0.0.1 --port 8000
 ```
 
-Visit `/docs` on that server to explore the HTTP requests. The generated OpenAPI description lists only some responses. Consult the [HTTP error table](../specification/server-api.md#37-error--http-status-mapping) for status codes and the [WebSocket protocol](../specification/websocket.md) for message order.
+Visit `/docs` on that server to explore the HTTP requests. Before [generating a client](../specification/server-api.md#openapi), check which options and errors the schema leaves out. See the [WebSocket protocol](../specification/websocket.md) for message order.
 
 ## Check a JSON request before sending it
 

@@ -73,6 +73,8 @@ def test_http_endpoint_list_and_validation_response() -> None:
     )
     _, _, request, _, invalid, _ = _examples("server-api.md")
     request["options"] = {"provider_params": {}}
+    # The request body can pass the first check and still fail the portable options check.
+    assert server.TranscribeJsonRequest.model_validate(request).options == request["options"]
     response = TestClient(app).post("/v1/transcribe:json", json=request)
     assert response.status_code == 422
     assert response.json() == invalid
