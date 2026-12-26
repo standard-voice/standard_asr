@@ -51,3 +51,9 @@ IC.8 的路徑工具仍屬可選，檔案與完整性以引擎為準，依 `docs
 原協議第 962 行把協議版本語法、相容性、建構和合規檢查、發行凍結與 HTTP 版本放在單一段落。獨立為 `protocol-version.md`，保留 AR.1，工件章和協議索引都能直達。以 `contract/protocol_version.py:14–190`、`runtime/interface.py:810–849`、`plugins/discovery.py:769–847`、`compliance.py:2086–2110,2271–2285,2416–2446` 為現行實作依據。特別保留未經註冊表取得物件時宿主的檢查責任，以及工廠回傳子類仍然不合約的限制。
 
 `docs/internal/feat_plan/engine-metadata-surface.md` 與 `model-management.md` 使用早期 1.0/1.1 版本名稱，且當時打算讓舊引擎繼續辨識。這項過渡設計已由現行 AR.1 取代。保留文件的日期與原始推論。現在只允許列出不相容的引擎。1.0 晉升時的別名、最低功能版本和台帳是未來維護義務。核對七組測試共 929 項，包含模擬穩定版本的測試。英文 Vale 範圍自我測試通過。
+
+## 動態工件狀態和取得結果
+
+原協議第 914–989 行、`contract/artifacts.py:160–411` 和 `runtime/interface.py:1127–1621` 共同決定工件使用方式。把「模型可以推理」和「本次取得成功」分開。可選項沒備妥時，前者可能成立。只要實際嘗試取得該項，最終報告就必須保留它的 ID 並標示已就緒。AR.3–5 改用操作順序說明靜態宣告、現有阻礙、下載開關和原生失敗各自決定什麼。不可變來源只是不需要額外刷新，仍在一般取得的範圍。檢查下載開關在篩選可變需求之前，不能以命中快取替代遠端查詢。
+
+補述實作特例：如果沒有任何模式且工件不適用，省略模式會得到標成 `batch` 的空報告；有工件卻無模式則拋 `ConfigError`。這兩條路徑由 `tests/test_artifact_interface.py` 明確區分。CLI 的預檢只對部分必需項提示可能在推理時取得工件，條件見 `toolchain/cli.py:2094–2119`。新章也保留工件管理尚未採用的合規選項和實施順序。`tests/test_artifacts.py`、`tests/test_artifact_interface.py`、`tests/test_metadata.py` 共 159 項通過。

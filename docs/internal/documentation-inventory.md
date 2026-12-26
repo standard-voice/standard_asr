@@ -144,7 +144,7 @@
 | `docs/content/specification/transcription-result.md` | 转写结果 | 原第 676–811 行 | 文本、分段、词、时间戳、声道、说话人和字幕的关系。 | 已拆頁，待核 |
 | `docs/content/specification/dependencies.md` | 依赖与兼容性 | 原第 815–856 行 | 區分隔離設計和已有功能，補齊分析未完成的結果 | 已核對 DEP.1–5 與 CI |
 | `docs/content/specification/init-config.md` | 引擎配置 | 原第 860–910 行 | 依輸入、輸出和日誌拆解 IC.3，補上欄位選擇與預熱生命週期 | 已核對 IC.1–11 與假憑據實驗 |
-| `docs/content/specification/artifact-lifecycle.md` | 推理工件与协议版本 | 原第 914–989 行 | 协议版本兼容性、工件状态、获取、刷新、进度和失败优先级。 | 已拆頁，待核 |
+| `docs/content/specification/artifact-lifecycle.md` | 推理工件与协议版本 | 原第 914–989 行 | AR.1 移至 protocol-version.md，按宣告、狀態、取得、錯誤和安全整理 | 已核對 AR.2–10，工件測試 159 項通過 |
 | `docs/content/specification/streaming.md` | 流式接口与能力 | 原第 993–1114、1479–1587 行 | 流式输入和输出、会话入口、能力声明及示例。 | 已拆頁，待核 |
 | `docs/content/specification/streaming-events.md` | 事件与稳定文本 | 原第 1117–1284 行 | 事件字段、稳定文本的边界、心跳及音频时间。 | 已拆頁，待核 |
 | `docs/content/specification/streaming-segments.md` | 分段与替换 | 原第 1287–1370 行 | 分段状态、替换顺序、终态及关闭后的限制。 | 已拆頁，待核 |
