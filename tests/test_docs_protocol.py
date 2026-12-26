@@ -120,3 +120,22 @@ def test_streaming_capability_checks_cover_every_diagnostic_code() -> None:
     codes = re.findall(r"\| `([a-z_]+)` \|$", section, re.MULTILINE)
     assert len(codes) == len(set(codes))
     assert set(codes) == CAPABILITY_DIAGNOSTIC_CODES
+
+
+def test_streaming_event_tables_cover_all_types_and_fields() -> None:
+    from typing import get_args
+
+    from standard_asr.runtime.streaming import EventType, TranscriptionEvent
+
+    page = (_SPEC / "streaming-events.md").read_text(encoding="utf-8")
+    event_types = page.split("{#st-4-1}", 1)[1].split("\n#### ", 1)[0]
+    rows = re.findall(r"^\| `([a-z_]+)` \|", event_types, re.MULTILINE)
+    assert rows[0] == "type"
+    assert set(rows[1:]) == set(get_args(EventType))
+    fields = page.split("{#event-fields}", 1)[1].split("\n#### ", 1)[0]
+    names = [rows[0]]
+    for line in fields.splitlines():
+        if line.startswith("| `"):
+            names.extend(re.findall(r"`([^`]+)`", line.split("|")[1]))
+    assert len(names) == len(set(names))
+    assert set(names) == set(TranscriptionEvent.model_fields)

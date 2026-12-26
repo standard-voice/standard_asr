@@ -1,6 +1,6 @@
 ---
 title: 事件与稳定文本
-description: 事件字段、稳定文本的边界、心跳及音频时间。
+description: 每次更新替换哪些文字，何时可以提前处理，以及如何检查字符边界和音频进度。
 lang: zh-Hans
 ---
 
@@ -8,168 +8,188 @@ lang: zh-Hans
 
 ## 4. 事件模型 {#st-4}
 
+实时字幕可以只维护每段的最新文本和[阅读顺序](./streaming-segments.md#replace-in-place)。需要提前翻译或处理指令时，再读本页的[稳定文本](#st-4-2)。音频已经处理到哪里，另看[时间游标](#st-4-4)。
+
 ### 4.1 事件类型 {#st-4-1}
 
-每个事件是一个 `TranscriptionEvent`，包含以下字段：
+会话依次交付 `TranscriptionEvent`。先读 `type`，再按类型解释其他字段。
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `type` | `"partial" \| "final" \| "supersede" \| "progress" \| "done" \| "error"` | 事件类型 |
-| `segment_id` | `str \| None` | 所属段的稳定 id（`done` 和部分 `error`/`progress` 可为 `None`） |
-| `text` | `str \| None` | 该段的当前完整文本，包括把它和前后段连起来的空格与标点（[§TR.1](./transcription-result.md) 拼接规则）（`partial`/`final` 必有） |
-| `stable_text` | `str \| None` | `text` 开头已经稳定的部分（§4.2）。在 `partial` 和 `final` 上总是字符串。在其他事件类型上 MUST 为 `null`：这是适配器的义务，标准层目前不检查 |
-| `words` | `list[Word] \| None` | 词级细节（可选，与 [§结果模型](./transcription-result.md) 共享同一 `Word` 定义） |
-| `speaker` | `str \| None` | 段级说话人标签。继承规则与 `Segment.speaker` 相同（TR.5）：`event.words[i].speaker` 非 `None` 时在词级覆盖；标签有效性规则同 TR.5（构造期拒绝空/纯空白/带首尾空白）。有稳定文本的段的 speaker 保护见 §4.2 |
-| `start` / `end` | `float \| None` | 段的起止时间（秒，原点 = 会话第一个音频采样）|
-| `audio_processed_until` | `float \| None` | 引擎已处理到的音频时间点（§4.4） |
-| `old_ids` / `new_ids` | `list[str]` | 仅 `supersede` 事件使用（§5） |
-| `detected_language` | `str \| None` | 引擎检测到的语言（BCP-47，非 `auto`；与结果模型同规则校验）。是 §6.3 重连连续性承诺的载体——重连前后 MUST 保持一致。终态事件缺失该值时由标准层盖上会话已归约的 sticky 语言（§6.4 终态语言盖章） |
-| `finality` | `"final" \| "closed"`（默认 `"final"`） | 仅 `final` 事件有意义：`"closed"` 标记该 `segment_id` 进入终态（§5.3）。`closed` **不是**独立的 `type`——它是同一 id 上再发一次的 `final`，携带此标记（文本可能因后处理定稿而变化）；终态段 MUST NOT 再被 supersede |
-| `code` / `recoverable` / `retriable_after` | | 仅 `error` 事件使用（§6.2） |
-| `reconnect` / `gap_start` / `gap_end` | | 仅 `progress` 的重连通知使用（§6.3） |
-| `extra` | `dict[str, JsonValue]` | 引擎特定/实验数据槽位（默认 `{}`）。**同受 [§TR.1](./transcription-result.md) 的 JSON 值空间与 str 键域规则约束**（递归至任意深度，非字符串键与非有限 float 构造期 fail-loud）——`error` 事件的 `extra` 由 server 出栈前清空（§7.2），其余事件的 `extra` 原样转发上线，故它与结果模型的 `extra` 是同一个 wire 可见槽位、不可声明为 `Any`。语义与 [结果模型](./transcription-result.md) 的 `extra` 一致：**引擎特定、不可移植**，可移植应用代码 MUST NOT 依赖其中的键。提供给适配器透传原生协议的额外信息（如 token 级置信度、自定义元数据），而无需扩展封闭的标准字段集 |
+| `type` | 发生了什么 |
+| --- | --- |
+| `partial` | 用当前完整文本更新一段。尚未稳定的部分可以改写 |
+| `final` | 该段不再随新音频改变。仍要看 `finality` 和引擎的重分段能力 |
+| `supersede` | 撤回 `old_ids`，让 `new_ids` 原位接替。新文字随后到达 |
+| `progress` | 报告处理进度、心跳或重连，不修改段文本 |
+| `done` | 会话正常结束，之后没有事件 |
+| `error` | 出错。只有 `recoverable=true` 时才可能继续 |
 
-**`extra` 的 wire 转发/剥离规则**（两层同构，G.5.2）：
+前三种是内容事件（`is_content`）。`done` 和不可恢复的 `error` 是会话终态事件（`is_terminal`）。Python 的这两个属性不在事件的 JSON 字段中。参考服务器还会发送其他类型的[控制帧](./server-api.md)，它们不属于引擎的事件类型。
 
-- **非 `error` 事件**：`extra` MUST 原样透传上 wire——`extra` 是引擎扩展槽位（与 `Segment`/`Word` 的 `extra` 惯例一致），其他语言的客户端按本表即可解释收到的键。
-- **`error` 事件**：server MUST 在出栈前清空 `extra`（置为 `{}`）后再发给客户端。标准层把人类可读的诊断字符串存于 `extra["detail"]`——`engine_error` catch-all 下即**已在 producer 捕获点做过 input-echo-free 摘要**的文本（`safe_exception_summary`；届时异常链尚在，redaction 不可能推迟到日志层）；摘要文本仍可含文件路径 / 上游主机名（有意的 operator 内容），故不得转发给（未认证的）客户端。引擎自建 `error` 事件的 `extra` 属 plugin-authored 数据、标准层无从审查，因此清空规则对**所有** `error` 事件一体适用（引擎作者自行负责其 server 端日志内容的安全）。安全的结构化字段（`code` / `recoverable` / `retriable_after` / `segment_id` 及 gap/reconnect 字段）保留。被剥离的 detail 由 server 以**收到的不透明字符串原样**记入操作日志——链已不存在，server 不会（也无法）重新分析（详见 [server-api.md §4.2](./server-api.md)）。
+#### 字段 {#event-fields}
 
-每种事件的含义：
+下表省略了共同的 `type` 字段。没有值的可选字段通常为 `None`（JSON `null`）。两个 ID 列表默认为 `[]`，`extra` 默认为 `{}`。
 
-- **`partial`**：引擎对该段的**当前最佳猜测**。`text` = 该段的完整当前文本（不是增量/delta——追加式引擎如 OpenAI 由适配器在内部累积 delta，对外总是发完整文本）。下一个 partial 会覆盖上一个。
-- **`final`**：该段的转写**不再因新音频而改变**，所以整段都是稳定的，`stable_text` 等于 `text`。之后它仍可能被 `supersede` 整段替换（§5.2），或被 `closed` 事件更新一次（后处理补标点、做 ITN）。
-- **`supersede`**：用一组新段替换一组旧段。详见 §5。
-- **`progress`**：时间推进 / 心跳 / 重连通知，不改变任何段的文本。
-- **`done`**：整个会话结束，不再有任何事件。
-- **`error`**：出错。
+| 字段 | 值与适用范围 |
+| --- | --- |
+| `segment_id` | 字符串。`partial` 和 `final` 必填。没有对应段时可以为空 |
+| `text` | 当前段的完整字符串。`partial` 和 `final` 必填，含[边界空白](./transcription-result.md#segment-join) |
+| `stable_text` | 位于 `text` 开头的稳定文字，规则见 [§4.2](#st-4-2) |
+| `finality` | `"final"`（默认）或 `"closed"`。只在 `final` 上有意义 |
+| `words` | `Word` 列表，与[批量结果](./transcription-result.md#tr-2)共用词模型 |
+| `speaker` | 段级说话人标签。词级标签有值时覆盖段标签。校验和继承见 [TR.5](./transcription-result.md#tr-5) |
+| `start`、`end` | 段的起止时间，单位为秒。允许两者都未测量或只有起点 |
+| `audio_processed_until` | 引擎已处理到的音频时间，单位为秒 |
+| `old_ids`、`new_ids` | 字符串列表。用于 `supersede`，见 [§5.2](./streaming-segments.md#st-5-2) |
+| `detected_language` | 检测到的 BCP-47 标签，不接受 `auto` |
+| `code`、`recoverable`、`retriable_after` | 错误码字符串、是否可恢复的布尔值、建议重试前等待的秒数，见 [§6.2](./streaming-sessions.md#st-6-2) |
+| `reconnect`、`gap_start`、`gap_end` | `progress` 是否报告重连，以及音频缺口的起止秒数，见 [§6.3](./streaming-sessions.md#st-6-3) |
+| `extra` | 可传输的引擎专用数据，类型为 `dict[str, JsonValue]` |
 
-### 4.2 稳定文本（`stable_text`） {#st-4-2}
+`closed` 是 `finality="closed"` 的简写。它可以是该段第一次定稿，也可以是普通 `final` 后的最后一次重述。关闭的段 MUST NOT 再被替换。应用不要等待 `type="closed"`。
 
-这是流式模型最核心的概念之一，但**简单应用可以完全忽略它**。
+`detected_language` 的语义 MUST 在重连前后保持连续。会话保留最近一个非空值，终态事件没带语言时用这个值补上，见[§6.4](./streaming-sessions.md#st-6-4)。单独一次没有报告语言不会抹掉此前的检测结果。
 
-**直觉**：引擎边听边写时，**前面的字越来越确定，最后面几个字还不稳定**。`stable_text` 就是前面已经确定、不会再变的那一段文字。
+Python 实现说明：用 `TranscriptionEvent.make_error("engine_error")` 创建的错误默认不可恢复。用 `model_validate` 验证普通字典也会把省略的 `recoverable` 补成 `False`。若直接传入 `collections.UserDict` 这类映射，当前实现可能留下 `None`，导致会话继续。适配器应使用构造方法或明确提供布尔值。
 
-**定义**：`stable_text` 是一个字符串，是 `text` 开头的一段，也就是 `text` 的前缀。这个前缀关系按 **Unicode 码位**逐个定义，不做大小写折叠、空白裁剪或 Unicode 规范化。`text` MUST 以 `stable_text` 开头。没有稳定文本时，`stable_text` 是空字符串 `""`。`text` 去掉这段开头以后剩下的文字，就是还可能变的部分。段开头或末尾的空格（[§TR.1](./transcription-result.md) 拼接规则）是普通文字，和其他字符一样适用稳定文本的规则：`final` 的稳定文本是包括边界空白在内的整段文字，`closed` 的那一次重述也可以改动边界空白。
+#### 哪些内容会发送给客户端 {#event-extra}
 
-消费端如果把 `text` 拆成稳定部分和剩余部分，MUST 恰好去掉 `stable_text` 包含的那串码位，保留其后的全部文字。协议不传递任何长度或位置，所以不需要约定按什么单位计数：消费端可以按 Unicode 码位操作，也可以在两个字符串上按同一种编码的码元或字节操作。在 Python、JavaScript、Java、C#、Go、Rust 里，这就是字符串自带的比较与切片。消费端 MUST NOT 只靠数 `stable_text` 里有几个字素簇（读者眼里的一个「字符」，见下文「边界规则」）来确定 `text` 的切分位置：`stable_text` 没有结束在字素簇边界上时，这样数会多切或少切。
+`extra` 遵守 [TR.1 的 JSON 值与键规则](./transcription-result.md#result-json)。各层对象的键都要是确切的字符串，数值必须有限。引擎可在其中附带原生信息，例如逐个 token 的置信度。可移植应用 MUST NOT 依赖其中的键。
 
-例如，在 Swift 里用 `unicodeScalars` 视图，不要用 `text.dropFirst(stable_text.count)`。引擎有义务把稳定文本的结尾放在字素簇边界上，但标准层只能查出一部分违规；检查通过，不代表这个切分位置一定是字素簇边界。需要完整字素簇的应用可以另做下文「边界规则」里的检查，把自己使用的稳定范围缩短到完整的字素簇为止。
+非 `error` 事件的 `extra` MUST 原样传输。对所有 `error` 事件，参考服务器 MUST 在发送前把 `extra` 清空为 `{}`，包括引擎自行构造的错误。它保留 `code`、`recoverable`、`retriable_after`、`segment_id` 等结构化字段。只有 `extra` 受到这项保护，不能把秘密放在其他字段或诊断中。
 
-**承诺（normative）**：一段文字一旦出现在某段的 `stable_text` 里，**只要这个段还在**，它就不再改变：
+标准层会把错误详情放在 `extra["detail"]`。从引擎异常生成 `engine_error` 时，生产事件的任务在仍能查看异常链时调用 `safe_exception_summary`，避免回显校验输入。摘要仍可能含有文件路径或上游主机名。服务器无法从字符串恢复异常链，不会重新分析内容。它只在操作日志记录确切的字符串或 `None`，用转义形式显示换行，其他类型的详情不输出。引擎作者要保证自定义详情适合写入日志。
 
-- 同一段后来的 `partial` 和 `final`，其 `text` MUST 仍以此前的 `stable_text` 开头；`stable_text` MUST 只增不减。
-- 只有两件事能结束这个承诺。两件都是应用看得见的事件，不会悄悄发生：
-  - **`supersede`**：把这个段整段撤回，稳定文本一起撤回（§5.2）。应用丢掉从被撤回的段得到的东西，改从替换它的新段开始。
-  - **`closed`**：段的终态重述，MAY 改写一次呈现形式（见下文「规则」）。
-- 引擎声明 `streaming.re_segments` 不支持时，就是承诺不发 `supersede`，第一种情况不会发生。
+### 4.2 稳定文本 `stable_text` {#st-4-2}
 
-**各事件上的取值（normative）**：
+例如，同一段先后出现 `"I need tea"` 和 `"I need two"`，第一次的 `stable_text` 可以是 `"I need "`。第二次保留了包括尾部空格在内的整个前缀。要显示还可能变化的部分，只去掉这个前缀。
 
-| 事件 | `stable_text` |
-|---|---|
-| `partial` | 默认 `""`。非空表示这个段的开头已经稳定；引擎要先声明 `streaming.partial_stability` 能力（§9）。 |
-| `final`（两种 `finality`） | 总是整段 `text`，这也是默认值。`final` 的文本不再因新音频改变，所以整段稳定。其他值在构造时被拒绝。 |
-| 其他事件 | 不适用（`null`）。 |
+```python
+from standard_asr import TranscriptionEvent
 
-- **默认值只是构造时的便利**：经过校验的 `partial` 和 `final` 事件上，`stable_text` 总是已经算好的字符串，wire 上也总是带着这个字符串（[server-api.md §4.1](./server-api.md)）。其他语言的客户端直接读这个字段，不需要知道默认规则。
+event = TranscriptionEvent.partial("a", "I need two", stable_text="I need ")
+assert event.text[len(event.stable_text) :] == "two"
+```
 
-**边界规则**：
+#### 前缀的含义 {#stable-prefix}
 
-- **适配器的义务（MUST）**：`stable_text` MUST 结束在两个**字素簇**之间。字素簇（extended grapheme cluster，定义见 Unicode 标准附件 UAX #29）就是读者眼里的一个「字符」，例如一个字母加上它的重音符号、一个辅音加上它的元音符号、一个由几个码位拼成的 emoji。把一个字符拆成稳定的一半和还会变的一半，应用拿到的就是半个字符。
-- **标准层检查什么**：标准层只检查这条规则的一部分，而且只用 Python 标准库 `unicodedata`。它检查 `stable_text` 没有在一个 Unicode **组合字符序列**中间结束，也没有紧接在零宽连接符（U+200D）之后结束。组合字符序列（combining character sequence，Unicode 定义 D56）是一个基字符加上跟在它后面的组合标记、零宽连接符和零宽非连接符，例如字母 `e` 加上重音符号 U+0301。紧接在零宽连接符之后切开，并没有切开组合字符序列；但零宽连接符会把它后面的字符和前面的字符连成读者眼里的同一个字符，例如由几个码位拼成的 emoji，所以这项检查也报告这种切法。把 `text` 里紧跟在 `stable_text` 后面的那个字符叫做「下一个字符」，检查的是三件事：
-  - 下一个字符不是组合标记，即它的 Unicode 通用类别（General_Category）不是 `Mn`、`Mc` 或 `Me`；
-  - 下一个字符不是 U+200C（零宽非连接符）或 U+200D（零宽连接符）；
-  - `stable_text` 本身不以 U+200D 结尾。
+`text` MUST 逐个 Unicode 码位以 `stable_text` 开头。不折叠大小写，不裁剪空白，也不做 Unicode 规范化。预组合的 `é` 和 `e` 加 U+0301 看起来相同，码位却不同。
 
-  标准 SHOULD 提供 `validate_stable_text(text, stable_text) -> bool`，用来检查本节规定的前缀关系和标准层边界条件。本库的公开函数 `validate_stable_text` 就做这两项检查。标准层（`_LifecycleGuard`）在两个地方做同样的检查。一是每个 `partial` 自己的 `stable_text`。二是每个 `partial` 和非 `closed` 的 `final`：此前的稳定文本在新的 `text` 里是否仍然通过本节规定的标准层边界检查（见下一条）。`final` 自己的 `stable_text` 不检查：它就是整段文字，里面没有边界。字符类别取自运行中的 Python 自带的 Unicode 数据，所以结果跟着 Python 版本走（例如 Python 3.13 带的是 Unicode 15.1）。比这个版本新的组合标记在那里还没有类别，会通过检查。合规套件在检查事件序列时 MUST 校验本节规定的标准层边界条件：`partial` 自己的稳定文本的边界，以及此前的稳定文本在后来的 `partial` 和非 `closed` 的 `final` 里的边界。这项检查不等于完整的 UAX #29 字素簇边界检查。
-- **跨事件同样适用**：此前的 `stable_text` 在新的 `text` 里也 MUST 仍然结束在合法边界上。在一个已经稳定的字符后面追加组合标记，会改变读者已经看到的那个字符。例如稳定文本是 `e`，下一个事件的 `text` 变成 `e` + U+0301（`é`）。标准层把这当作改写，抑制这个事件（`stable_text_rewritten`，见下文「规则」）。如果引擎的 `final` 也带着这个标记，`final` 同样被抑制，这个段仍在进行中。之后如果既没有一个被接受的 `final` 让它结束（普通 `final` 要保留此前的稳定文本，`closed` 不受这条限制），也没有 `supersede` 撤回它，会话以 `done` 结束时这个段就会被报告为 `stable_text_abandoned`；会话以终态 `error` 结束时不做这项检查。所以，一个字符后面如果还可能来属于它的组合标记，适配器就不能把稳定文本标到这个字符为止（这是下文「保守」规则的一种情况）。
-- **这项检查是必要条件，不是充分条件**：检查通过只表示「没有发现违规」，不证明边界落在两个字素簇之间。下面四种结果都只有这个意思：`validate_stable_text` 返回 `True`；会话里没有 `stable_text_clamped` diagnostic；合规套件的 `check_event_sequence` 通过；`assert_stable_text_invariant` 通过。下表是检查漏掉的切法。每一处都切在一个字素簇里面，都违反上面的 MUST：
+- `partial` 默认给 `""`，表示没有任何前缀已经稳定。给出非空值需声明 `streaming.partial_stability`。
+- `final` 的稳定文本总是整段文字，包含首尾空白，两种 `finality` 都一样。省略时默认为整段，显式给出不同的值会导致构造失败。
+- 其他事件的 `stable_text` MUST 为 `null`。当前 Python 模型没有强制这条限制，适配器要自己保证。
 
-  | 情形 | 例子（码位） | 漏掉的切点 | 为什么漏掉 |
-  |---|---|---|---|
-  | 泰文 SARA AM | `ทำ`（U+0E17 U+0E33，「做」）；`น้ำ`（U+0E19 U+0E49 U+0E33，「水」） | U+0E33 之前 | U+0E33 的类别是 `Lo`（字母），不是组合标记。声调符号 U+0E49 之前的切点能查出 |
-  | 老挝文 AM | `ນຳ`（U+0E99 U+0EB3） | U+0EB3 之前 | U+0EB3 的类别是 `Lo` |
-  | 合体辅音，天城文 | `क्ष`（U+0915 U+094D U+0937） | virama（U+094D）之后 | 下一个字符是辅音，类别 `Lo`。virama 之前的切点能查出 |
-  | 合体辅音，其他文字 | 孟加拉文 `ক্ষ`、古吉拉特文 `ક્ષ`、奥里亚文 `କ୍ଷ`、泰卢固文 `క్ష`、马拉雅拉姆文 `ക്ഷ`；按 ICU 78 的切分，还有高棉文和缅甸文的叠写辅音 | virama 或叠写符号之后 | 同上 |
-  | 分开书写的韩文字母（jamo） | U+1112 U+1161 U+11AB（分解形式的 `한`） | 任意两个字母之间 | jamo 的类别是 `Lo`。预组合的音节（如 U+D55C）是一个码位，切不开 |
-  | 国旗 | U+1F1EF U+1F1F5（日本国旗） | 两个区域指示符之间 | 类别 `So` |
-  | 带肤色的 emoji | U+1F44D U+1F3FD | 肤色修饰符之前 | 类别 `Sk` |
-  | emoji 标签序列（例如苏格兰旗） | U+1F3F4 U+E0067 … | 标签字符之前 | 类别 `Cf` |
-  | 半角片假名加浊音符 | `ｶﾞ`（U+FF76 U+FF9E） | U+FF9E 之前 | 类别 `Lm` |
-  | CR LF | U+000D U+000A | 两者之间 | 两个都不是组合标记 |
+构造 `partial` 和 `final` 时可以省略 `stable_text`，但不能显式传 `None`。经校验的事件和服务器发送的这两种事件都带着已计算好的字符串。
 
-  泰米尔文和卡纳达文不在表里：它们的 virama 之后是真正的字素簇边界。
+把文本拆成两部分时，客户端 MUST 恰好去掉稳定前缀的全部码位，保留其后的所有文字。也可以对两个字符串使用相同编码的码元或字节切片。客户端 MUST NOT 只数字素簇来决定切分位置。若引擎给出的前缀恰好在一个字素簇中间结束，按整簇数会多切或少切。Swift 可使用 `unicodeScalars`，不要直接用 `text.dropFirst(stable_text.count)`。
 
-  跨事件的检查有同样的漏洞。一个段先给出稳定文本 `ท`，下一个事件的 `text` 是 `ทำ`，稳定文本不变。标准层接受这个事件，不发任何 diagnostic，虽然读者看到的最后一个稳定字符已经从 `ท` 变成了 `ทำ`。换成组合标记（先 `e`，再 `e` + U+0301），同样的事件会被抑制（`stable_text_rewritten`）。
-- **漏掉的切法到了应用那里会怎样**：
-  - **不会错的**：转写结果不会错。`text` 总是整段文字，`session.result()` 由 `text` 构建。稳定文本里的码位也不会错，错的只是边界的位置。
-  - **不受影响的应用**：不读 `stable_text` 的应用。只把每次新增的稳定文字按顺序追加到同一个地方的应用也不受影响：先追加 `ท`、再追加 `ำ`，最后得到的仍是 `ทำ`。
-  - **受影响的应用**：把稳定文本、或每次新增的稳定文字，当作本身完整的文字来用的应用。
-    - 把稳定部分和其余部分分成两段、用不同样式绘制：文字排版通常不跨过样式的分界，所以分界处会显示一个破损的字符。读者可能看到一个画在虚线圈上的符号（`ท` 后面跟着 `◌ำ`），可能看到本该合成一个字形的两个辅音分开显示（`क्` 和 `ष`，而不是 `क्ष`），也可能看到国旗变成方框里的两个字母。稳定文本越过这个字素簇之后，显示会自己恢复。
-    - 把每次新增的稳定文字交给一个把它当作完整文本的程序，例如语音合成、翻译、命令解析、搜索查询、逐段做 Unicode 规范化、量长度或宽度：前一段以半个字符结尾，后一段以另外半个开头。
-    - 根据最后一个稳定字符做了事的应用：这个字符在读者眼里可能变成另一个字（`ท` 变成 `ทำ`，见上一条）。
+同一段后来的 `partial` 和普通 `final` 的 `text` MUST 仍以此前的稳定文本开头，`stable_text` MUST 只增不减。只有两种事件改变这项承诺。`supersede` 把旧段连同它的稳定文字一起撤回。`closed` MAY 对同一段的呈现形式做一次最终修订。
 
-    协议从不承诺稳定文本结束在词的边界上，在任何语言里都是这样，所以逐段处理的应用本来就要能处理半个词。半个字符是同一类问题，只是低了一层，而且还会破坏显示。
-  - **涉及的语言**：泰语和老挝语；印地语、马拉地语、尼泊尔语（天城文），孟加拉语、古吉拉特语、奥里亚语、泰卢固语、马拉雅拉姆语。在这些语言里，表中的写法出现在日常用词和大多数句子里，不是罕见情况（例如泰语的 `ทำ`「做」、`น้ำ`「水」、`คำ`「词」）。韩语只在引擎输出分开的字母（jamo）时受影响，日语只在半角片假名加浊音符时受影响，emoji 只在引擎输出 emoji 时受影响。对拉丁、西里尔、希腊、阿拉伯、希伯来字母，越南语，中文，常用写法的日文，以及预组合音节的韩文，这项检查在实际使用中是完整的。
-  - **什么样的引擎会产生这种切法**：引擎声明了 `streaming.partial_stability`，在 `partial` 上给出非空 `stable_text`，并且把边界放在词以下，例如放在模型的 token 处。按词标记稳定的引擎不会切进一个字符。
-- **适配器要做什么**：这条义务属于适配器，因为只有适配器知道边界从哪里来。把边界放在词与词之间；或者先用字素簇切分器切分 `text`，在送出之前把边界退回到最近的字素簇边界。干净的合规报告不证明引擎遵守了这条规则。
-- **应用能做什么**：应用如果分样式绘制两部分，或逐段处理新增的稳定文字，又服务于上面列出的语言，可以自己补上这项检查。用平台的字素簇切分器切分 `text`：JavaScript 的 `Intl.Segmenter`，Swift 的 `Character`，Java 与 C++ 的 ICU `BreakIterator`，Rust 的 `unicode-segmentation` crate，Python 第三方 `regex` 模块的 `\X`。稳定文本的结尾不是字素簇边界时，把边界退回到它所在的那个字素簇的开头。这样做总是安全的：它只是把更少的文字当作稳定。
-- **以后更完整的检查**：完整的 UAX #29 检查留作未来修订的 additive 扩展（如有需求）。它会查出更多违反同一条规则的情况，并把更多边界往回退，这是安全的方向。它不给引擎增加义务，也不改变任何字段。
+#### 适配器如何选择稳定范围 {#mark-stable}
 
-> 按词给出的稳定边界天然满足以上规则。按 token（子词）给出的边界不一定：一个 token 可能在一个字符中间结束，把组合标记、泰文的 SARA AM 或合体辅音的后半切到下一个 token。标准层保留组合字符序列这项检查，就是为了查出其中最常见的一类。
+适配器 MUST 保守地标记稳定文本。只有能保证不会改变的部分才能标为稳定。MUST NOT 把上游估计的稳定概率直接当成承诺。
 
-**规则**：
+无法保证当前 `partial` 的任何非空前缀时，适配器 MUST 给出 `stable_text=""`。如果所有 `partial` 都无法提供这种保证，引擎 MUST 声明不支持 `streaming.partial_stability`。某次更新没有稳定文字，并不影响其他更新提供稳定文字。
 
-- **改写 → 抑制**：同一段的 `partial` 或非 `closed` 的 `final` 出现以下任一情况时，标准层（`_LifecycleGuard`）MUST 抑制整个事件，并发 `stable_text_rewritten` diagnostic：它的 `text` 不再以该段此前的 `stable_text` 开头；或者此前的 `stable_text` 在新的 `text` 中未通过本节规定的标准层边界检查。
-- **回退 → 钳制**：这一条只用在没有被抑制的事件上。标准层先按 §5.1 的状态机规则、上面「改写」一条和下文的 speaker 保护检查事件；事件被其中任何一条抑制，就不会投递，也不会被钳制。例如该段此前的稳定文本是 `e`，新的 `partial` 的 `text` 是 `e` 加上 U+0301，`stable_text` 是 `""`：`text` 仍以 `e` 开头，但 U+0301 紧跟在此前的稳定文本之后，所以标准层按「改写」一条抑制整个事件，发 `stable_text_rewritten`，不钳制。`partial` 的 `stable_text` 比该段此前的短，而 `text` 仍以此前的稳定文本开头时，标准层 MUST 改用此前的 `stable_text` 投递这个事件，并发 `stable_text_clamped` diagnostic。此前的承诺仍然有效，事件的 `text` 也与它一致，所以只需要纠正这一个字段。`partial` 的 `stable_text` 未通过本节规定的标准层边界检查（结束在组合字符序列中间，或紧接在零宽连接符之后）时，标准层同样钳制：把边界往回退到最近一个通过这项检查的位置，但不短于此前的稳定文本。另有两种情况只会出现在绕过构造期校验建出的事件上（例如在 Python 里用 `model_copy(update=...)` 建出的事件），标准层同样钳制并发 `stable_text_clamped`：`partial` 的 `stable_text` 不是 `text` 的开头时，改用此前的稳定文本；`final`（包括 `closed`）的 `stable_text` 不是整段 `text` 时，改用整段 `text`。
-- **`closed` 终态重述的豁免（见 §5.3 / §5.4）**：稳定的承诺约束的是**识别**。段进入终态时的 `closed` 事件 MAY 对稳定文本做一次后处理改写：补标点、做 ITN、改大小写。这不是识别结果回退，而是终态定稿。改写后的文本可以更短，例如 ITN 把 "twenty twenty" 写成 "2020"。应用收到 `closed` 时 MUST 用新文本**替换**显示，不是追加。标准层不拿 `closed` 和该段此前的稳定文本比较：上面「改写」一条和「回退」一条里对照此前稳定文本的检查都不用在它身上，下文的 speaker 保护也不用在它身上。但 `final`（包括 `closed`）的 `stable_text` 总是整段 `text` 这条规则不在豁免之内：一个绕过构造期校验建出的 `closed` 如果带着别的值，标准层照样按「回退」一条改用整段 `text` 并发 `stable_text_clamped`。合规套件 MUST NOT 因为合法的 `closed` 改写判错。这项豁免只覆盖**呈现形式**的改变。适配器 MUST NOT 用 `closed` 传递识别内容的改动，例如删掉或换掉用户说的词、按指令改写内容：那不是同一段话的定稿。标准层查不出这一点，这是适配器的责任。
-- **有稳定文本的段不能在 `done` 时仍未结束**：一个段有了稳定文本，又没有被 `supersede` 撤回，就 MUST 在会话以 `done` 结束之前到达 `final`。原因是结果（`session.result()`）只包含到达 `final` 的段。如果会话以 `done` 结束时，一个有稳定文本的段仍在进行中，应用被告知「不会再变」的文字就从结果里消失了。被 `supersede` 撤回的段不欠任何东西：它的稳定文本已经随撤回作废。标准层不能替引擎补一个 `final`，所以它在 `done` 时发 `stable_text_abandoned` diagnostic（warning 级），列出这些段。在 strict 模式下（`strict_lifecycle=True`），会话不发 `done`，而是以 code 为 `engine_error` 的终态 `error` 事件结束。合规套件把它判为错误。以终态 `error` 结束的会话不做这项检查：失败本身已经是明确的信号。
-- 适配器 MUST **保守地**给 `stable_text`：宁可偏短（少给几个字），不可偏长（把可能再变的文字说成稳定）。只有在适配器有依据保证这段文字不再改变时，才给非空值。如果引擎提供的只是「稳定度估计」（一个概率分数），MUST NOT 把它当成承诺。
-- 适配器无法保证当前 `partial` 的任何非空前缀满足稳定承诺时，MUST 给出 `stable_text=""`。如果引擎不能为任何 `partial` 提供这种保证，MUST 声明 `streaming.partial_stability` 不支持。某一次 `partial` 没有稳定文本，不要求引擎把这项能力声明为不支持。
+此前 `partial` 已经承诺的文字及其合法边界，下一次 `partial` 或普通 `final` MUST 保留。即使引擎在修改后半段时重做整段识别，稳定范围也 MUST 只增不减。
 
-**各阶段还允许什么变化（normative）**：
+#### 字素簇边界 {#grapheme-boundaries}
 
-- **`partial` 之后**：同一段后来的 `partial` 和非 `closed` 的 `final` MUST 保留此前的稳定文本及其合法边界，稳定范围 MUST 只增不减；稳定文本之后的文字仍然可以改写。`streaming.partial_stability` 只决定引擎能不能在 `partial` 上给出非空的稳定文本，不改变 `final` 的保证。
-- **普通 `final` 之后**：引擎 MUST NOT 再为同一段发送 `partial` 或普通 `final`。整段文字已经稳定，但这个段仍可能被 `supersede` 撤回，或者由一次 `finality="closed"` 的 `final` 重述。这次重述 MAY 改变标点、大小写、数字写法等呈现形式，MUST NOT 改变识别内容。它也可以修正这个段的 `speaker`：下文的 speaker 保护对 `closed` 豁免。
-- **`streaming.re_segments`**：引擎声明它不支持时，MUST NOT 发送 `supersede`。所以这样的引擎在普通 `final` 之后，文字唯一还可能有的变化，是一次 `closed` 重述带来的呈现形式改变（这次重述还可能修正 `speaker`）。标准层在会话运行时检查这项承诺，合规套件在拿到能力声明时用同一段代码检查（`stream_exceeds_re_segments`）。会话照原样投递这个 `supersede`，并记一条 diagnostic；在 strict 模式下（`strict_lifecycle=True`），会话以 code 为 `engine_error` 的终态 `error` 事件结束（§9）。
-- **`closed` 之后**：引擎 MUST NOT 再为同一段发送 `partial` 或 `final`，也 MUST NOT 用 `supersede` 撤回这个段。这个保证只针对这一个段，不表示其他段或整个会话已经结束。
-- **`streaming.finality_level`**：`mode` 声明引擎保证到哪一级终态。`mode="final"` 不保证每个段都会收到 `closed`，也不禁止合法的 `closed` 重述。`mode="closed"` 时，引擎 MUST 在会话以 `done` 结束之前，让每个已经到达 `final`、又没有被 `supersede` 撤回的段到达 `closed`；不经过普通 `final`、直接从 `open` 到达 `closed` 的段也满足这条要求。标准层在会话运行时检查这一点，合规套件在拿到能力声明时用同一段代码检查（`finality_level_not_reached`）。会话照常投递 `done`，并记一条 diagnostic；在 strict 模式下，会话不发 `done`，而是以 code 为 `engine_error` 的终态 `error` 事件结束（§9）。能力声明本身不让任何段进入终态：一个段处在哪个状态，以已经收到的事件为准。
-- **`done` 之后**：会话以 `done` 正常结束后，不再有任何事件。应用此时得到的最终文本，来自仍然保留、已经到达 `final` 或 `closed` 的段；`done` 不会把还没有定稿的 `partial` 变成结果。
+读者眼中的一个字符可能由多个码位组成。例如，字母和重音符号、辅音和元音符号、由多个码位组成的表情符号，都可能形成一个扩展字素簇。边界由 [Unicode UAX #29](https://www.unicode.org/reports/tr29/) 定义。适配器 MUST 选取完整的字素簇，`stable_text` 的终点 MUST 是字素簇边界。按词确定边界通常就能做到。按模型 token 切分时，应先对整段文字分簇，必要时退到前一个边界。
 
-**应用怎么用**：
+标准层只检查组合字符序列和零宽连接符的一部分边界。空前缀通过检查。非空前缀要满足三项条件。
 
-- **简单应用**：可以不管 `stable_text`，只用 `partial` 显示、`final` 提交。想把稳定部分用不同样式显示的应用，先看上文「边界规则」：标准层查不出的切法会在分界处显示破损的字符。
-- **想提前开始处理的应用**（语音助手先算意图、实时翻译）：对每个段记住已经处理过的 `stable_text`；新事件里多出来的那部分，就是可以先处理的新文字。收到 `supersede` 时，丢掉为 `old_ids` 做的工作（示例见 §7.2）。这条规则对每个引擎都成立，不需要先查能力：不提供 partial 稳定性的引擎在 `final` 时一次给出整段，提供的引擎提前给出。新增的文字可能以半个字符开头或结尾，哪些语言会遇到、怎么处理，见上文「边界规则」。
-- **做不可撤销动作的应用**（把文字打进另一个程序、写库、发消息、触发工具）：协议规定的是引擎之后还能改变什么（见上文「各阶段还允许什么变化」），不统一规定应用什么时候做这些动作；唯一的例外是 §7.2 的 speaker 路由警告，它禁止语音助手根据还没有稳定文本的段上 `partial` 的 speaker 采取不可逆行动。需要某段文字此后完全不变时，等这个段的 `closed`；需要整个会话的最终结果时，等 `done` 之后使用归约结果。`streaming.finality_level` 为 `mode="final"` 时不保证每段都有 `closed`，所以等它可能要一直等到会话结束。
+1. 下一个码位若存在，其 Unicode 通用类别不能是 `Mn`、`Mc` 或 `Me`，即不能是组合标记。
+2. 下一个码位不能是 U+200C（零宽非连接符）或 U+200D（零宽连接符）。
+3. 前缀自身不能以 U+200D 结尾。即使下一码位是普通字符，连接符也可能把两边连成一个字形。
 
-  引擎声明 `streaming.re_segments` 不支持时，能接受一次可能发生的 `closed` 重述（改变呈现形式，也可能修正 `speaker`）的应用，可以在普通 `final` 时行动。需要准确保留最终拼写、标点或数字格式的应用，不应把普通 `final` 当作已经 `closed`。应用如果更早行动，或者在可能发 `supersede` 的引擎上按 `final` 行动，就要准备处理已经做了的动作和后来的结果不一致的情况。
+前两项保护基字符及其后续组合标记和连接符组成的序列（Unicode 定义 D56）。第三项还检查刚好落在零宽连接符之后的切点。字符类别取自运行环境的 `unicodedata`。例如，Python 3.13 使用 Unicode 15.1，更新的组合标记可能尚未收录。
 
-  提前处理稳定文本，适合可以取消或重做的工作：收到 `supersede` 时，撤销为旧段做的工作，从新段重新开始。稳定文本也不表示一个词或一句话已经完整：文字不再改写，不等于说话人的完整意图已经确定。
-- **稳定文本按段计，不是一条可以直接追加的全文**：不同的段可以同时进行（例如两位说话人的话重叠），后面一个段的文字可能先稳定。按阅读顺序呈现全文的应用 MUST 保留 §5.2 定义的段顺序（§5.2 的核心 reduce），并在收到 `supersede` 时原位替换旧段。对于只能追加、不能撤回或替换的输出，应用还要等前面的段达到这种输出需要的确定程度；普通 `final` 仍可能被撤回或重述，具体保证见上文「各阶段还允许什么变化」。
+标准层 SHOULD 提供 `validate_stable_text(text, stable_text) -> bool` 检查前缀关系和上述边界条件。Python 的同名函数位于 `standard_asr.runtime.streaming`。会话检查每个 `partial` 自己的边界，以及先前稳定文本在后续 `partial` 和普通 `final` 中的边界。合规套件 MUST 在重放时执行这两项检查。`final` 自己的稳定文字填满整段，运行时不另查它的末尾。
 
-**有稳定文本的段的 speaker 保护（normative）**：稳定承诺延伸到**段级** `event.speaker`（词级 speaker 的追踪当前明确不做，留作适配器义务）。规则：
+此前的稳定前缀在新 `text` 中 MUST 仍以合法边界结束。例如，先把 `e` 标为稳定，再在它后面追加 U+0301，就改变了读者看见的字符。若下一个码位还可能属于这个字，应延后承诺。
 
-- 一旦某段在**先前事件**中已有稳定文本（`stable_text` 非空）**且**该段已被接受过非 `None` 的 speaker，其**最后被接受的**非 `None` speaker 即被锁定：后续 `partial` / `final` MUST NOT 改变它（X→Y）也 MUST NOT 撤回它（X→None——撤回即改写：应用已依稳定文本行动）。
-- **`None→X` 合法**（有稳定文本之后首次赋 speaker）——这正是推荐的适配器策略「**延迟 speaker 到 final**」：引擎聚类未稳定时 partial 报 `speaker=None`，稳定后（通常 `final`）再给。聚类会漂移的引擎（流式重分配 speaker 的云引擎）SHOULD 采用此策略而非盲转发。
-- **`closed` 终态豁免**（与文字的 `closed` 后处理豁免对称——终态定稿不是识别回退）。
-- 违规时标准层 MUST **抑制整个事件**并发 `locked_speaker_rewritten` diagnostic（`stable_text_rewritten` 的镜像）——**绝不钳制**：钳制（保留事件、还原旧 speaker）会把过时的归属继续呈现给应用，正是另一个方向的静默错误结果。抑制的代价按事件类型分两档：抑制进行中的 `partial` 只是 ephemeral 损失（下一个 partial 会重新呈现该段）；但抑制违规的普通 `final` **不是**——标准归约器只提交 final（§TR.2：`session.result()` 反映 `final`），被抑制的 final **不提交**该段（留下 `locked_speaker_rewritten` warning diagnostic）。除非之后同一段有一个被接受的 `final` 或 `closed` 提交它，这个段的文字就不在 `session.result()` 里；会话以 `done` 结束时如果这个段仍在进行中，还会有 `stable_text_abandoned`。要让 final 落地，适配器 MUST 走以下任一合规路径：(1) 在 final 上**复述已锁定的 speaker**；(2) 采用「延迟 speaker 到 final」策略（partial 报 `speaker=None`，final 上一次性给出——经 `None→X` 合法）；(3) 把修正后的 speaker 放到豁免的 `closed` 终态事件上定稿（`open→closed` 是 §5.1 合法的一步终态化，`closed` 不受本守卫约束，照常提交）。抑制只伤害不合规适配器：盲转发原生 partial speaker 重分配的适配器会连续掉 partial；若其 final 也携带改写后的 speaker，该段文本会整段缺失，除非之后有一个被接受的 `final` 或 `closed` 提交它。
-- 还没有稳定文本的段上，partial 的 speaker 保持**临时性**、可自由变化（§7.2 的路由警告）。
+#### 哪些违规不能自动发现 {#grapheme-gaps}
 
-### 4.3 累积/replace 归一化 {#st-4-3}
+即使函数返回 `True`、会话没有 `stable_text_clamped`、`check_event_sequence` 和 `assert_stable_text_invariant` 都通过，适配器仍然 MUST 遵守完整的字素簇规则。下表的切点都位于一个字素簇内部，标准层却无法发现。
 
-所有 `partial` 和 `final` 事件的 `text` 字段 MUST 是**该段的完整当前文本**（累积/replace 语义），而不是 delta/增量。
+| 例子 | 会漏过的切点 | 下一个码位 |
+| --- | --- | --- |
+| 泰文 `ทำ`、`น้ำ` | SARA AM 之前 | U+0E33，字母 `Lo` |
+| 老挝文 `ນຳ` | AM 之前 | U+0EB3，`Lo` |
+| 天城文 `क्ष` | U+094D（virama）之后 | U+0937，`Lo` |
+| 孟加拉文 `ক্ষ`、古吉拉特文 `ક્ષ`、奥里亚文 `କ୍ଷ`、泰卢固文 `క్ష`、马拉雅拉姆文 `ക്ഷ` | virama 之后 | 辅音，`Lo` |
+| 高棉文 `ខ្ម`、缅甸文 `က္က`（ICU 78） | 叠写符号之后 | 辅音，`Lo` |
+| 分解形式的韩文 `한`，即 U+1112 U+1161 U+11AB | 任意两个 jamo 之间 | 字母，`Lo` |
+| 日本国旗 U+1F1EF U+1F1F5 | 两个区域指示符之间 | 符号，`So` |
+| 带肤色的表情 U+1F44D U+1F3FD | 肤色修饰符之前 | 修饰符，`Sk` |
+| 苏格兰旗等标签序列 | U+1F3F4 和 U+E0067 等标签字符之间 | 格式字符，`Cf` |
+| 半角片假名 `ｶﾞ` | 浊音符 U+FF9E 之前 | 修饰字母，`Lm` |
+| CR LF | U+000D 和 U+000A 之间 | 控制字符，`Cc` |
 
-这是一条**对适配器的硬性要求**。有些引擎（如 OpenAI Audio SSE）原始协议发的是追加式的 text delta——适配器 MUST 在内部累积这些 delta，然后对外发累积后的完整文本。原因：所有引擎都可以从完整文本无损地推出 delta（做差即可），但反过来——从 delta 推出完整文本——在有些引擎（那些会回退/修改旧文本的引擎）上做不到。选择更通用的表示，确保应用代码在所有引擎上都能一致工作。
+`น้ำ` 的声调符号 U+0E49 之前、天城文 virama 之前的切点则能查出。不能把一种文字的分簇规则直接用于另一种。例如，按 ICU 78 的切分，泰米尔文和卡纳达文对应合体写法的 virama 后面可以是字素簇边界。预组合的韩文音节 U+D55C 只有一个码位，本身无法再切开。
+
+跨事件也有同样的限制。先给出稳定的 `ท`，下一次给出 `ทำ`，标准层会接受这次更新，尽管读者看到的稳定字符变了。泰语、老挝语和使用上述合体辅音的语言都可能在日常用词中遇到这类问题，例如泰语的 `ทำ`（做）、`น้ำ`（水）和 `คำ`（词）。使用天城文的印地语、马拉地语和尼泊尔语也受影响。韩语的分解字母和日语的半角浊音符则与引擎选用的写法有关。
+
+只按段显示完整 `text` 的应用不受这个切点影响。同一段里，先追加 `ท` 再追加 `ำ` 也能得到 `ทำ`。若把稳定和未稳定两部分分开排版，字符可能破碎。语音合成、翻译、命令解析、搜索、逐段规范化或计算宽度时也可能拿到半个字符。
+
+需要完整字符的客户端可先对 `text` 分簇。若前缀落在簇内，只把该簇之前的文字当作稳定。可使用 JavaScript 的 `Intl.Segmenter`、Swift 的 `Character`、Java 或 C++ 的 ICU `BreakIterator`、Rust 的 `unicode-segmentation` 或 Python 第三方 `regex` 的 `\X`。即使边界正确，最后一个词也可能还没说完。将来标准层加强字素簇检查，无须改变事件字段或引擎的义务。
+
+#### 改写、回退与未定稿 {#stability-diagnostics}
+
+会话先检查[段的状态](./streaming-segments.md#st-5-1)，再检查此前稳定的文字和已锁定的说话人。事件通过这些检查后，才会修正本次报告的稳定前缀。以下是默认行为。启用 `strict_lifecycle=True` 时，违规会使会话改以 `code="engine_error"` 的终态错误结束。
+
+- `stable_text_rewritten`。同一段的 `partial` 或普通 `final` 不再保留此前的稳定前缀，或该前缀在新文字里没有通过标准层的边界检查时，标准层 MUST 抑制整个事件并报告。先稳定 `e` 再发 `e` 加 U+0301 就属于这种情况，即使第二次把 `stable_text` 设为空也一样。
+- `stable_text_clamped`。完整文本仍符合承诺，只有 `partial` 自己的稳定范围缩短时，标准层 MUST 改用之前的稳定前缀投递，并报告修正。若新前缀切在不合法的位置，则退到最近一个通过检查的切点，不能短于此前已稳定的部分。这两种修正都保留当前 `text`。
+- `stable_text_abandoned`。带稳定文本且未撤回的段 MUST 在 `done` 前到达 `final`，可直接以 `closed` 定稿。若仍未定稿，标准层不会替引擎生成 `final`。它在 `done` 时附一条 `warning`，列出这些段。合规套件判错。以终态 `error` 结束时不做这项检查。
+
+使用 `model_copy(update=...)` 等方式绕过构造校验，还可能产生另外两种修正。`partial` 的稳定文本并非当前文本的前缀时，恢复此前的稳定前缀。`final` 的稳定文本并非整段文字时，改用整段，即使 `finality="closed"` 也一样。两者都报告 `stable_text_clamped`。
+
+普通 `final` 被抑制后，段仍处于进行中。若没有后续合法的 `final` 或 `closed`，也没有 `supersede`，该段不会出现在 `session.result()` 中。正常结束时还会报告其中被遗弃的稳定文字。
+
+#### 何时能改写定稿 {#finality-changes}
+
+进入 `closed` 时，适配器 MAY 对稳定文字做一次后处理。应用 MUST 用新文本替换原文。关闭事件不与此前稳定的文字或说话人比较，合规检查 MUST NOT 因为合法的修订判错。适配器 MUST NOT 借此删换用户说过的词或根据指令改写内容。标准层无法判断修订是否改变了原意。
+
+- 普通 `final` 之后，MUST NOT 再为同一段发 `partial` 或普通 `final`。随后的 `closed` MAY 修订标点、大小写、边界空白和数字写法，也可以修正说话人，但 MUST NOT 改变识别内容。逆文本规范化可以使文字更短，例如 `"twenty twenty"` 变成 `"2020"`。
+- 声明不支持 `streaming.re_segments` 的引擎 MUST NOT 发送 `supersede`。此时普通 `final` 的文字只可能再被 `closed` 修订一次。
+- 关闭后，MUST NOT 再为同一段发送 `partial` 或 `final`，也 MUST NOT 用 `supersede` 撤回它。这项保证不影响其他段。
+- 如果 `streaming.finality_level.mode="closed"`，引擎 MUST 在 `done` 之前关闭所有已定稿且未撤回的段。直接从 `open` 到 `closed` 也满足要求。`mode="final"` 允许关闭，但不作保证。只有实际收到关闭事件，段才已关闭。
+
+违反重分段或关闭声明时，会话默认继续投递 `supersede` 或 `done`，分别报告 `stream_exceeds_re_segments` 或 `finality_level_not_reached`。严格模式会改发终态 `engine_error`。合规重放中的检查见[§9](./streaming.md#streaming-violations)。
+
+#### 哪些说话人标签会锁定 {#speaker-lock}
+
+还没有稳定文本时，`partial` 的段级 `speaker` 是临时的。若先前的事件中已经有非空稳定文字，并且会话已接受过该段的非 `None` 标签，最后一个这样的标签就被锁定。之后同一段的 `partial` 和普通 `final` MUST NOT 把它改成另一标签，也 MUST NOT 退回到 `None`。
+
+首次从 `None` 变成某个标签是允许的，即使文字已经稳定。上游会重新分配说话人时，适配器 SHOULD 在 `partial` 中先传 `speaker=None`，等归属确定再给出标签，通常可以等到 `final`。会话只跟踪事件的段级标签，词级归属由适配器保证。
+
+如果改写或撤回了已锁定的标签，标准层 MUST 抑制整个事件并报告 `locked_speaker_rewritten`。直接填回旧标签可能继续显示错误的说话人。抑制 `partial` 后还可以用下一次更新显示文字，抑制普通 `final` 则可能使整个段从结果中消失。
+
+为使段能定稿，适配器 MUST 选择合规的做法。可以在普通 `final` 中重述已锁定的标签，从一开始就推迟到定稿才首次赋值，或通过允许最终修正的 `closed` 事件一次定稿。撤回旧段时，标签随之失效。
+
+#### 应用何时可以采取行动 {#stable-actions}
+
+只做实时显示，可以忽略 `stable_text`，始终用当前完整文字刷新各段。需要提前处理时，按段记录已用过的前缀。引擎不支持中间稳定文字时，等到 `final` 就能一次得到整段。收到替换或关闭修订时，取消或重做相关工作，见[§7.2](./streaming.md#st-7-2)。
+
+不同段可以同时进行，后面的段也可能先稳定。显示全文的应用 MUST 保持[§5.2 的阅读顺序](./streaming-segments.md#replace-in-place)，包括原位替换。只能追加的输出还要等待前面的段达到所需的确定程度。
+
+如果不能容忍某段的任何变化，等 `closed`。引擎不保证关闭每一段时，可能要等到会话结束。若引擎承诺不重分段，应用也能接受最后一次格式或说话人修正，就可以在普通 `final` 后行动。需要整个会话的结果时，等 `done` 后读 `session.result()`。它只包含仍然保留的定稿段，`done` 不会把剩余 `partial` 自动定稿。
+
+除[禁止依据临时说话人做不可逆操作](./streaming.md#st-7-2)外，协议不规定应用何时写入数据库、发送消息或调用工具。提早行动时要能处理结果后来改变的情况。稳定文字本身不能证明用户已说完或意图已确定。
+
+### 4.3 更新时发送整段文本 {#st-4-3}
+
+每个 `partial` 和 `final` 的 `text` 都 MUST 是这一段当前的完整文本。上游只提供新增内容时，适配器 MUST 先在内部累积，再送出完整版本。例如，同一段先收到 `"Good"`、再收到 `" morning"`，适配器依次发 `"Good"` 和 `"Good morning"`。若上游改写了较早的词，应用也只需用新版本覆盖旧版本。
 
 ### 4.4 音频时间游标与心跳 {#st-4-4}
 
-每个事件可以携带 `audio_processed_until`（浮点秒数），表示引擎**已经处理到**的音频时间点。
+每种事件都可以携带 `audio_processed_until`，表示实际处理到的音频时间。使用非负、有限的浮点秒数，原点和 [`Segment.start`](./transcription-result.md#segment-fields) 相同。游标 MUST 单调不减，重连窗口内保持原值。Python 会话发现回退时，默认报告 `audio_cursor_decreased` 并恢复此前的值。一个被抑制的事件不能推进游标。
 
-- 原点 = 本次会话的**第一个音频采样**的时刻（音频时间 t=0），与 [§结果模型](./transcription-result.md) 中 `Segment.start/end` 的原点相同。
-- MUST **单调递增**（不回退）；跨重连窗口期保持旧值（见 §6.3）。
-- **`progress` 事件**可以只携带 `audio_processed_until` 而不改变任何段的文本——用于心跳、表示"引擎在等更多证据"（DSM 架构的 padding token 场景）、或通知重连。
-- **心跳是 MAY，不是义务**。标准层的活性兜底不依赖心跳——`done_timeout` 由「事件**或**音频消费」共同重置（§6.1），纯静音期的会话存活不需要适配器做任何事。业界（Deepgram / AWS / Google 等）一致将流活性锚定在**音频流**而非转写事件流上，没有任何原生协议或官方 SDK 要求接收侧心跳节拍（docs/internal/research/5）。
-- 在两种情形下适配器 **SHOULD** 发 `progress`：
-  - 原生协议在接收侧本来就有活动信号（Deepgram 的空 Results、Azure 的 NoMatch、Speechmatics 的 ack 等）时，SHOULD 将其镜像为携带真实游标的 `progress`——免费的活性信息不应被适配器吞掉；
-  - 适配器处于**长时间无事件的真实工作期**——整段输入会话的长静默计算（无增量消费信号可作锚点，见 §6.1）、feed 暂停期间适配器主动向引擎发原生 keepalive、重连尝试耗时较长（§6.3）——时，SHOULD 周期性发 `progress` 反映该真实活动。
-- `progress` 心跳 MUST NOT 携带捏造的 `audio_processed_until`（引擎并未实际处理到的时间点）；没有可靠游标就不携带该字段。标准层 MUST NOT 替引擎合成心跳——事件流上的每个事件都来自适配器对引擎真实行为的翻译，这是协议诚实性的底线。
+`progress` 可以只报告进度，也可以作为心跳或重连通知。适配器 MAY 发心跳。只要仍在消费输入，静音也会保持管线活动，默认的 [`done_timeout`](./streaming-sessions.md#st-6-1) 无须靠心跳重置。
+
+以下两种情况适配器 SHOULD 用 `progress` 说明引擎还在工作。
+
+1. 上游本来就有活动信号时，SHOULD 转发进度并带上可用的真实游标。例如，收到确认、空识别结果或未匹配通知。
+2. 仍在工作却长时间没有事件时，SHOULD 定期报告真实活动。例如，处理整段文件时进行长时间计算、输入暂停期间主动维持上游连接，或等待重连。
+
+心跳 MUST NOT 携带虚构的 `audio_processed_until`。没有可靠游标就省略。标准层 MUST NOT 替适配器生成心跳。
