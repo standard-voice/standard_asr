@@ -556,3 +556,7 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 原 PR 範本要求 `pre-commit`，`CONTRIBUTING.md` 標示 Node 22，遺漏 Python 3.13 的 NumPy 下限檢查，也沒區分兩種 canary 的通報。按 `.pre-commit-config.yaml:15,50–67,96–101`、`ci.yml:71,257,528–613`、`canary.yml:107–115` 與 `docs/site/package.json` 重排，保留原 13 個標題和授權條款。獨立副本實裝兩種 hook，驗證 uv 0.11.21 鎖檔、actionlint 1.7.12 和 zizmor 1.28.0。未變更使用者的 hook 設定。
 
 CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修正排版後以 AST 比較其中 16 個範例，語法相同。重跑範例與參考測試。Pyright 在原版與改版都是 0 錯誤、43 警告，比對檔案與訊息相同。
+
+## 勘正 Starlette 上限的日期
+
+`docs/compatibility-advisories.md:20` 把 2026-07-05 標為解除日。[PR #40](https://github.com/standard-voice/standard_asr/pull/40) 那天提出，`99a6088` 在 08-08 才移除上限。分列兩個事件，保留 07-15 的更正。對照 PyPI 上 Starlette 1.2.0 與 1.3.1 的 wheel 內 `testclient.py`，確認有舊用戶端時會回退並警告。另查 FastAPI 0.132 與 0.133 的相依宣告、合併時的鎖檔、五筆公告的首次修復版本與目前專案依賴。保留舊標題錨點，未改版本政策。

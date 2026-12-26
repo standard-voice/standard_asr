@@ -1,25 +1,37 @@
 # Compatibility advisories
 
-This file is the audit trail for every place we deliberately constrain a dependency's **upper** range. Our default is the opposite — lower-bound-only ranges with no caps (see the dependency policy in [`CONTRIBUTING.md`](https://github.com/standard-voice/standard_asr/blob/main/CONTRIBUTING.md)) — because a speculative cap fragments the ecosystem. So each cap here must justify itself with:
+Record an upper bound here when a real incompatibility prevents an upgrade. The [dependency policy](../CONTRIBUTING.md#dependency-policy) explains when to constrain an application dependency and when to limit just the development environment.
 
-- **what** is constrained and **where** (the `[project]` contract, or a dev-only `[tool.uv] constraint-dependencies` pin),
-- **why** — the concrete, observed incompatibility,
-- an **upstream issue / reference**, and
-- a **revisit date** by which we re-check whether the cap can be dropped.
-
-An entry with no upstream link and no revisit date is a bug, not an advisory.
+For each active bound, give the package and range, the section of `pyproject.toml` that sets it, a way to observe the problem, a link to the upstream issue, and a date to reconsider it. When removing a bound, move the entry to the resolved section and record the date and pull request or commit.
 
 ## Active advisories
 
-_None._ Every constraint we add is recorded here; when the list is empty, no runtime or dev dependency is capped beyond its lower-bound-only default. (The `uv-build` cap in `[build-system]` is out of scope by its own comment: it governs the build tool, not a dependency of the package.)
+None. The Python runtime, extras, and development groups in [`pyproject.toml`](../pyproject.toml) have no upper bounds. The separate limit on `uv-build` under `[build-system]` controls the tool that builds the distributions.
 
 ## Resolved advisories
 
-When a cap is removed, its entry moves here with the date and the commit/PR that lifted it, so the history of why it existed is preserved.
+<a name="starlette--10-devci-only--resolved-2026-07-05-lifted-by-pr-40"></a>
 
-### `starlette < 1.0` (dev/CI only) — resolved 2026-07-05, lifted by [PR #40](https://github.com/standard-voice/standard_asr/pull/40)
+### Starlette below 1.0 in the test environment
 
-- **Scope (while active):** `[tool.uv] constraint-dependencies` in `pyproject.toml`. It pinned **only this repo's** lock/dev resolution; it never appeared in `[project.dependencies]` and never narrowed the downstream contract.
-- **Why it existed:** Starlette 1.x's `TestClient` runs on the `httpx2` transport (`Support httpx2 in the test client`, Starlette 1.2.0), while our FastAPI server tests drove the app through the classic `httpx`-based `TestClient`. With Starlette 1.x unconstrained, the dev resolution pulled a `TestClient` that emitted the "Using `httpx` with `starlette.testclient`" deprecation. *(Correction, 2026-07-15: the active-period entry recorded the failure mode as `ModuleNotFoundError: httpx2`. That is wrong for Starlette ≥ 1.2, whose `TestClient` falls back to classic `httpx` with the deprecation warning above and raises only when neither client is installed; the correction is noted here instead of silently rewriting the history this section exists to preserve.)*
-- **How it was resolved:** the server tests migrated to the `httpx2`-based `TestClient` (dev dependency `httpx>=0.28` → `httpx2>=2.0`, response annotations `httpx.Response` → `httpx2.Response`), the `fastapi` floor rose to `>=0.133` — the first FastAPI release to drop its own `starlette<1.0.0` cap (0.132 still pinned it) — and the `starlette<1.0` constraint plus the two now-obsolete `filterwarnings` ignores were removed. `starlette>=1.3.1` is now declared directly in the `[server]` extra as a fail-loud security floor. The lock re-resolved to Starlette 1.3.1, clearing all five open Dependabot advisories — GHSA-82w8-qh3p-5jfq (high, fixed in 1.3.1), GHSA-wqp7-x3pw-xc5r (high, 1.1.0), GHSA-x746-7m8f-x49c (medium, 1.1.0), GHSA-86qp-5c8j-p5mr (medium, 1.0.1), GHSA-jp82-jpqv-5vv3 (low, 1.3.0) — every one fixed only on the Starlette 1.x line (no 0.x backports); ≥ 1.3.1 is the lowest version clearing all five.
-- **Reference:** Starlette 1.2.0 release notes (`Support httpx2 in the test client`, PR encode/starlette#3291) and the `httpx2` transport migration.
+[PR #40](https://github.com/standard-voice/standard_asr/pull/40) proposed lifting `starlette<1.0` on July 5, 2026. The change reached `main` on August 8, 2026, in [`99a6088`](https://github.com/standard-voice/standard_asr/commit/99a60880f52e6a5ce29c48fb874acaafb3f9cc00). The constraint applied only to the development and CI resolution under `[tool.uv] constraint-dependencies`. It never appeared in the package requirements.
+
+#### Why the tests needed a change
+
+Starlette [added support for `httpx2`](https://github.com/Kludex/starlette/pull/3291) in 1.2.0. The server tests still used `httpx`. The original advisory reported `ModuleNotFoundError: httpx2`. The correction dated July 15, 2026, explained that `TestClient` in Starlette 1.2 fell back to `httpx` and issued a deprecation warning. Import failed only if neither client was installed.
+
+The tests switched from `httpx>=0.28` to `httpx2>=2.0` and updated response annotations from `httpx.Response` to `httpx2.Response`. The change removed the upper bound and two warning filters.
+
+#### Why the server needs Starlette 1.3.1 or later
+
+No release in the 0.x series fixed the five advisories below. When the constraint was removed, the lock file resolved to 1.3.1, the first release with all five fixes.
+
+| Advisory | Severity at the time | First fixed version |
+| --- | --- | --- |
+| [GHSA-86qp-5c8j-p5mr](https://github.com/advisories/GHSA-86qp-5c8j-p5mr) | Medium | 1.0.1 |
+| [GHSA-wqp7-x3pw-xc5r](https://github.com/advisories/GHSA-wqp7-x3pw-xc5r) | High | 1.1.0 |
+| [GHSA-x746-7m8f-x49c](https://github.com/advisories/GHSA-x746-7m8f-x49c) | Medium | 1.1.0 |
+| [GHSA-jp82-jpqv-5vv3](https://github.com/advisories/GHSA-jp82-jpqv-5vv3) | Low | 1.3.0 |
+| [GHSA-82w8-qh3p-5jfq](https://github.com/advisories/GHSA-82w8-qh3p-5jfq) | High | 1.3.1 |
+
+The `server` extra began requiring `starlette>=1.3.1` directly. FastAPI 0.132 still required Starlette below 1.0. FastAPI 0.133 removed that limit, so the change also raised the FastAPI minimum to 0.133.
