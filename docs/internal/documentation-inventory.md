@@ -193,12 +193,12 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/content/engine-authors/batch.md` | 接上辨識器 | 音訊交付與辨識責任不清，少可運作實例 | 舊介接指南音訊、分段、JSON 及第二個預設 | 3.13 真實錄音、解碼錯誤與結果測試 |
+| `docs/content/engine-authors/batch.md` | 接上辨識器 | 音訊交付與辨識責任不清，少可運作實例 | 舊介接指南音訊、分段、JSON 及第二個預設 | 兩個原生解碼器、三段語音、音訊錯誤與結果測試 |
 | `docs/content/engine-authors/configuration.md` | 設定與請求映射 | 遮罩還原有誤 | 舊介接指南設定、參數、能力 | 憑據及專用參數範例、環境與參數測試 |
-| `docs/content/engine-authors/model-files.md` | 實作工件檢查與取得 | 只有鉤子名稱 | 參考頁作者說明與離線測試 | 缺檔、損毀、同時取得、重試及進度失敗 |
+| `docs/content/engine-authors/model-files.md` | 實作工件檢查與取得 | 只有鉤子名稱 | 參考頁作者說明與離線測試 | 取得、損毀、重試、進度失敗與 CLI 顯示 provide_artifacts |
 | `docs/content/engine-authors/streaming.md` | 讓引擎接收即時音訊 | 整段與增量輸入的責任混淆 | 兩種輸入、同一會話類別 | 真實辨識與可控制測試，含不完整取樣 |
 | `docs/content/engine-authors/events.md` | 送出正確更新 | 穩定、替換和錯誤條件散落 | 依時間順序重排，連 ST 與應用重播 | 合規重播、讀序、終態與字元邊界 |
-| `docs/content/engine-authors/compliance.md` | 外掛行為驗證 | 原測試留白 | 舊入口點指南測試與介接指南串流斷言 | 重播真實錄音、檢查終態與略過項目。重現錯鍵升級並修復 |
+| `docs/content/engine-authors/compliance.md` | 外掛行為驗證 | 原測試留白 | 舊入口點指南測試與介接指南串流斷言 | 重播真實錄音、略過與錯鍵。兩個計畫旗標均退出 2 |
 
 ## 參考文件產生與顯示
 
@@ -287,7 +287,7 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/choose-a-plugin.md` | 手上有應用程式的使用者 | 只說要裝外掛，沒有說要裝在哪裡 | 先查應用設定、再選安裝位置。對照本機與服務外掛、權重與帳號，最後才用指令排查 | 終端兩個環境、四種裝置寬度。上游授權及模型說明。Qwen 只連本機測試服務 |
 | `tests/test_docs_apps.py` | 應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 19 項，含設定表單、首頁事件和字幕修訂 |
-| `docs/content/two-engines.md` | 應用開發者試用第二個引擎 | 舊例只改一個常數並假定模型可用 | 提供測試錄音與可執行的選單，先比較能力再選擇下載 | 重跑 CPython 3.13.18，2→9 個選項，選單檔雜湊相同。仍欠第二種權重 |
+| `docs/content/two-engines.md` | 應用開發者試用第二個引擎 | 舊例只改一個常數並假定模型可用 | 提供測試錄音與可執行的選單，先比較能力再選擇下載 | 3.13 兩個實際辨識器共用一份選單。另裝 faster-whisper 2→9，未取該權重 |
 | `docs/examples/pocketsphinx/pyproject.toml` | 直接安裝教學結果 | 從三篇作者文件組合檔案妨礙試用 | 獨立套件，只註冊兩個辨識預設 | 建置、安裝、pip check、CLI 合規 |
 | `docs/examples/pocketsphinx/my_engine.py` | 比較錄音與串流辨識 | 不能把固定測試回傳當作真實逐字稿 | 整理兩種預設，拿掉固定回應，使用 from_env | 獨立環境真實錄音與 CI 替身 |
 | `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 測教學區塊、已安裝範例的宣告和兩種音訊輸入 | 19 項、Pyright 和真實解碼 |

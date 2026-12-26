@@ -139,7 +139,35 @@ The hook receives an `ArtifactContext` with a resolved mode and request options.
 
 Keep inspection local and read-only. Do not load the model, repair the cache, contact a service, or probe a GPU. Use `unknown` if inspection works but the evidence is insufficient. Raise `ArtifactStatusError` if inspection itself fails.
 
-Use a stable `artifact_id` across inspections and progress events. For a non-ready item that cannot be acquired now, give an `acquisition_blocker`. When the user needs to act, set `"action_required"` and supply at least one `ArtifactAction` in `required_actions`. Include a concrete instruction such as where to place a file. Keep credentials and signed URLs out of reports.
+Use the same `artifact_id` across inspections and progress events. For any item that is not ready and cannot be acquired now, supply an [`acquisition_blocker`](../reference/artifacts.md#ArtifactRequirement.acquisition_blocker). Keep credentials and signed URLs out of reports.
+
+### When an operator supplies the files {#operator-files}
+
+Suppose the recognizer needs an encoder, a decoder, and a vocabulary in the same directory. A user who sees three missing files might look for three downloads. If the files come in one bundle, report one requirement and tell the user where to put it.
+
+Here is the item to return from `_artifact_requirements` when the entire bundle is missing. This example runs on its own.
+
+```python
+from standard_asr.engine import ArtifactAction, ArtifactRequirement
+
+install = ArtifactAction(
+    kind="provide_artifacts",
+    message="Unpack the English model and set the directory option to the unpacked folder.",
+)
+bundle = ArtifactRequirement(
+    artifact_id="english",
+    label="English model",
+    state="missing",
+    required_for_inference=True,
+    can_acquire_now=False,
+    may_acquire_during_inference=False,
+    source_is_mutable=False,
+    acquisition_blocker="action_required",
+    required_actions=(install,),
+)
+```
+
+Run `standard-asr status` with your model key. Check that the output shows `action [provide_artifacts]` and the instruction. Try the same command after installing just the vocabulary. Report `incomplete` if the bundle is only partly present. Once all files are usable, report `ready` with no blocker or actions. Keep `can_acquire_now=False`. The user has no work left to do.
 
 ## Acquire only the requested items {#acquire}
 

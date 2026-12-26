@@ -76,7 +76,7 @@ standard-asr compliance entrypoints
 standard-asr doctor
 ```
 
-`list` shows registered model keys. `compliance entrypoints` checks whether the declarations load and can call the factories. `doctor` compares NumPy requirements. To check model files, use [`status`](./specification/cli.md#standard-asr-status-enginemodel).
+`list` shows registered model keys. `compliance entrypoints` loads the declarations and tries to construct engines. `doctor` compares NumPy requirements. If it reports an incomplete analysis, [check the note at the end of the report](#conflicts). A new environment may lack the optional `packaging` library. To check model files, use [`status`](./specification/cli.md#standard-asr-status-enginemodel).
 
 If `python -m venv .venv` fails because `ensurepip` is missing, install your system's virtual environment package for that Python version (for example, `python3-venv` on Debian), then create the environment again.
 

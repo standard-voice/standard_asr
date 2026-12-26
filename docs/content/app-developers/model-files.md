@@ -15,6 +15,10 @@ standard-asr status faster-whisper/tiny
 
 If a required item is missing and `acquisition: now=yes`, you can ask the engine to get it. Review any terms, sign-in instructions, or file locations the command reports first.
 
+If you see `blocker: action_required`, read the `action` lines. For example, `action [provide_artifacts]` can ask you to unpack a model and point the plugin at its directory. Follow the instruction and run `status` again. Retrying the download alone cannot supply a local path.
+
+When the engine can acquire the files, run these commands.
+
 ```bash
 standard-asr pull faster-whisper/tiny
 standard-asr status faster-whisper/tiny --require-ready

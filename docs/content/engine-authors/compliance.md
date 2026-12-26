@@ -32,7 +32,7 @@ The entry point check reports `properties_key_mismatch`. Compare the installed k
 
 A passing report can include skipped checks. A factory with required arguments gets `factory_requires_args`. A factory that raises `ConfigurationRequiredError` for missing settings gets `factory_requires_config`. Supply the settings and test the instance yourself. Fix invalid settings separately. They fail compliance.
 
-Both commands can check [artifact declarations](./model-files.md) without running either artifact operation. Test the actual files with a temporary cache, including the case where a user must take action before acquisition.
+Both commands can check [artifact declarations](./model-files.md) without running either artifact operation. The `--runtime` and `--acquire-artifacts` checks in [AR.10](../specification/artifact-lifecycle.md#ar-10) are planned. To exercise your plugin today, point it at a temporary cache and run `standard-asr status` with the model key. Verify that [missing files lead to a useful instruction](./model-files.md#operator-files). Test `pull` separately if the plugin can acquire files.
 
 ### Exercise synchronous streaming {#sync}
 

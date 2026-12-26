@@ -339,6 +339,40 @@ def test_guide_model_files(
     assert engine.transcribe(audio).text == "hello"
 
 
+def test_operator_action_reaches_the_terminal(
+    minimal_engine_namespace: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Render the operator's instruction from the guide with the real status command."""
+    from standard_asr.engine import ArtifactContext, ArtifactRequirement, Diagnostic
+    from standard_asr.toolchain.cli import main
+
+    example = _run_script("model-files")
+    bundle = example["bundle"]
+    engine = example["FileEngine"]
+
+    def missing(
+        self: Any, context: ArtifactContext
+    ) -> tuple[bool, tuple[ArtifactRequirement, ...], tuple[Diagnostic, ...]]:
+        return True, (bundle,), ()
+
+    def installed(*, group: str) -> EntryPoints:
+        return EntryPoints([EntryPoint("my-engine/base", "my_engine:FileEngine", group)])
+
+    monkeypatch.setattr(engine, "_artifact_requirements", missing)
+    monkeypatch.setitem(minimal_engine_namespace, "FileEngine", engine)
+    monkeypatch.setattr(discovery, "entry_points", installed)
+    command = ["status", "my-engine/base", "--set", f"directory={tmp_path}"]
+    for args, expected in ((command, 0), ([*command, "--require-ready"], 1)):
+        assert main(args) == expected
+        output = capsys.readouterr().out
+        assert "Artifact readiness: unavailable" in output
+        assert "blocker: action_required" in output
+        assert f"action [provide_artifacts]: {example['install'].message}" in output
+
+
 @pytest.fixture
 def live_preset(
     minimal_engine_namespace: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path

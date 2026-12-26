@@ -600,3 +600,9 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 早期調查與決策的界線
 
 `design-notes/1–3` 的精確語言比對、環境別參數策略與逐功能版本均可能被誤當規格。現行 LANG R4 允許查找較短標籤，RT R3 的錯誤不因降級而消失，版本按 AR.1。`research/5:31` 還把結束輸入後的計時視為固定窗口，與 `runtime/streaming.py:3163` 不符。四處只補導讀，按問題編入索引。另五份研究、六份設計資料維持原貌。音訊、語言與請求測試 198 項通過。逐檔移除新增提示後，16 份加註原稿與基準逐位元組相同，另 21 份未編輯。未重新調查當時的外部服務。
+
+## 原樣使用應用程式，換上另一個能實際辨識的引擎
+
+沿 `engine-authors/batch.md`、`configuration.md`、`model-files.md` 在乾淨的 CPython 3.13 環境做一個不發佈的測試外掛 `voice-kit/english`。引擎為 `sherpa-onnx==2.0.4` 與[官方 Zipformer 20M 英文模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2)，依上游使用 int8 編碼器與 joiner、fp32 解碼器。未加入儲存庫依賴。`two-engines.md` 的 `pick.py` 前後 SHA-256 同為 `c575d7ad831b498daf66717ff4bcbdb9d7addf170b792f493dec786854449040`。外掛和 PocketSphinx 各跑三段語音，含同一個 `speech.wav`。前者用貪婪解碼只辨出 `S`，改用 `modified_beam_search` 得到 `O FORWARD TEN METERS`。直接呼叫解碼器也一樣。後者得到 `go forward ten meters`。兩者都通過合規。於批量指南補原生比對步驟。這不能替代尚未成功的 Hugging Face 下載。
+
+外掛只支援管理者提供檔案，故 `can_acquire_now` 在缺件和就緒時都為假。原說明未示範如何告知原因。依 `contract/artifacts.py:294–314`、`toolchain/cli.py:1211–1222` 新增雙方範例與回歸測試。實測空目錄、只有詞表、完整資料夾的 `status --require-ready` 分別為 1、1、0，前兩個印出 `provide_artifacts` 與處置。AR.10 的兩個計畫旗標均退出 2。`doctor` 少 `packaging` 時回 1，照指引裝 26.4 後回 0，`pip check` 也通過。
