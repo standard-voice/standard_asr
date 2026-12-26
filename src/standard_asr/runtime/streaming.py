@@ -3394,19 +3394,16 @@ start_transcription` template with the parameter-gating and language-axis
 
 
 class SyncSession:
-    """Synchronous bridge over an async :class:`TranscriptionSession`.
+    """Use a :class:`TranscriptionSession` from blocking code.
 
-    Runs a single background event loop in a dedicated thread (owned by this
-    object and torn down on close), so applications can drive an async engine
-    synchronously and authors only ever write async code.
+    Construct the wrapper in a ``with`` statement. Construction starts an event loop on a
+    dedicated thread. Entering the context opens the session and takes its one asynchronous
+    iterator. Use one reader to consume events. On exit the wrapper closes the session and tries
+    to stop the thread.
 
-    Lifecycle submits (``__enter__`` / input calls / ``__exit__``) carry a
-    timeout: a hanging engine ``_open`` / ``_close`` can never deadlock the
-    calling thread, and on every cooperative path the background loop + thread
-    are torn down even on timeout (from an external thread, no deadlock). A
-    truly blocking, non-awaiting engine can survive the join and leave the
-    daemon thread alive with the loop unclosed -- see :meth:`_shutdown`; the
-    sync-bridge compliance check reports that state as a thread leak.
+    A submission timeout ends use of the wrapper. It requests cancellation and starts shutdown
+    before raising ``TimeoutError``. Cleanup can take additional time. A blocking engine can keep
+    its thread and resources alive. Check :meth:`is_loop_alive` if cleanup is in doubt.
     """
 
     def __init__(
@@ -3415,13 +3412,14 @@ class SyncSession:
         *,
         submit_timeout: float | None = 30.0,
     ) -> None:
-        """Wrap an async session.
+        """Start the background thread for a fresh session.
 
         Args:
-            session: The async session to drive.
-            submit_timeout: Seconds to wait for a lifecycle submit (enter /
-                feed / send / end / exit) before raising ``TimeoutError`` and
-                tearing the loop down. ``None`` waits forever (not recommended).
+            session: An asynchronous session that has never been entered or read. Let this wrapper
+                own the session for its entire lifetime.
+            submit_timeout: Seconds to wait for each call to open or close the session, submit
+                input, or read results or diagnostics on the live loop. Use ``None`` to wait
+                indefinitely. Waiting for the next event uses the session's own deadlines.
         """
         self._session = session
         self._submit_timeout = submit_timeout
@@ -3533,23 +3531,19 @@ class SyncSession:
         return future.result()
 
     def __enter__(self) -> SyncSession:
-        """Enter the async session's context.
+        """Open the session and claim its event stream.
 
-        Exception-safe: a context manager whose ``__enter__`` raises never
-        receives ``__exit__``, so a failed enter MUST tear down the owned loop +
-        thread started in ``__init__`` itself -- otherwise an engine whose
-        ``_open`` raises (bad credentials, unreachable host) would leak the
-        bridge's background thread (no leak). The timeout path is
-        already torn down inside :meth:`_submit`; the ``entered`` guard also
-        covers a non-timeout raise (``_open`` raising a regular exception).
+        Opening errors reach the caller. If entry fails, the wrapper attempts to stop its thread
+        even though Python skips the context manager's exit method.
 
         Returns:
-            The sync session.
+            The wrapper itself.
 
         Raises:
-            TimeoutError: If the engine's ``_open`` runs past
-                ``submit_timeout``, or raises ``TimeoutError`` itself, which
-                propagates unchanged. The bridge is torn down in both cases.
+            TimeoutError: Opening exceeded ``submit_timeout`` or the engine raised its own
+                timeout.
+            InvalidSessionUseError: The session's event stream already has a reader.
+            StreamClosedError: The wrapper has already shut down.
         """
         entered = False
         try:
@@ -3562,38 +3556,21 @@ class SyncSession:
                 self._shutdown()
 
     def __exit__(self, *exc: object) -> None:
-        """Exit the async session's context and tear down the owned loop.
+        """Close the session and shut down its event loop.
 
-        The bridge never replaces an exception that is already propagating
-        with an error of its own:
-
-        - If an earlier call (a lifecycle call or the event pump) timed out,
-          that call already tore the loop down. This method returns at once,
-          and whatever the body raised propagates.
-        - If the ``with`` body raised and the session's ``__aexit__`` (task
-          cancellation, then the engine's ``_close``) runs past
-          ``submit_timeout``, this method logs the timeout at warning level
-          and suppresses it, so the body's exception propagates. Raising the
-          timeout here would replace that exception with a report that blames
-          a hung engine for a failure the application caused.
-
-        Any error that ``__aexit__`` raises itself, a ``TimeoutError``
-        included, propagates. If the body raised, its exception is that
-        error's ``__context__``.
-        The owned loop and thread are torn down on every cooperative path; see
-        :meth:`_shutdown` for an engine that blocks without awaiting.
+        If a previous call already shut down the wrapper, this method returns immediately. If the
+        body raised and closing exceeds ``submit_timeout``, the wrapper logs a warning and lets
+        the original exception propagate. The engine may still hold resources.
 
         Args:
-            *exc: The ``(exc_type, exc_value, traceback)`` triple that the
-                ``with`` statement passes. It goes to the async session
-                unchanged.
+            *exc: Exception type, value and traceback from ``with``, or three ``None`` values.
+                Passed to the asynchronous context manager.
 
         Raises:
-            TimeoutError: If ``__aexit__`` runs past ``submit_timeout`` and the
-                ``with`` body raised nothing. The timeout is then the only
-                report that the engine hung.
-            Exception: Any error that ``__aexit__`` raises itself, a
-                ``TimeoutError`` included, unchanged.
+            TimeoutError: Closing exceeded ``submit_timeout`` and the body completed normally.
+            Exception: An exception from the session's own exit method, including an engine
+                timeout. It propagates even if the body raised. In that case the body's exception
+                is available as ``__context__``.
         """
         if self._closed:
             # A prior lifecycle call or the event pump timed out and already
@@ -3627,22 +3604,22 @@ class SyncSession:
             self._shutdown()
 
     def feed(self, source: Iterable[bytes] | bytes | bytearray) -> None:
-        """Feed audio from a managed source.
+        """Schedule one source for the session to read and finish automatically.
+
+        The call waits for the session to accept the source. Read events while the background
+        thread consumes it. A synchronous iterator that blocks can stop that thread from
+        delivering events and checking deadlines.
 
         Args:
-            source: A sync iterable of byte chunks, or a single ``bytes`` /
-                ``bytearray`` chunk.
+            source: One block of raw audio or a synchronous iterable of chunks in the agreed
+                format. Leave a list unchanged after this call. See
+                :meth:`TranscriptionSession.feed` for replay and source failures.
 
         Raises:
-            TypeError: If ``source`` is a ``str`` (forwarded from the async
-                session: a ``str`` is byte-chunks-shaped only by accident -- a
-                whole file goes to ``start_transcription(audio=...)``).
-            InvalidSessionUseError: If manual input or a prior feed was already
-                used (forwarded from the async session).
-            StreamClosedError: If the bridge was already torn down (its
-                ``with`` block exited, or a prior lifecycle call timed out).
-            TimeoutError: If the call does not complete within the submit
-                timeout; the bridge is torn down first (no-hang contract).
+            TypeError: The source is a string.
+            InvalidSessionUseError: The application already chose manual input or called ``feed``.
+            StreamClosedError: The wrapper shut down.
+            TimeoutError: Submission exceeded ``submit_timeout``.
         """
 
         async def _do_feed() -> None:
@@ -3651,33 +3628,32 @@ class SyncSession:
         self._submit(_do_feed(), timeout=self._submit_timeout)
 
     def send_audio(self, chunk: bytes) -> None:
-        """Manually send one audio chunk.
+        """Queue one chunk of manual input.
+
+        This call can block on a full queue. Keep reading events on another thread. A send that
+        returns as the session ends does not guarantee that the engine consumed the chunk.
 
         Args:
-            chunk: The audio chunk.
+            chunk: Raw audio bytes in the agreed format.
 
         Raises:
-            InvalidSessionUseError: If ``feed`` was already used (forwarded
-                from the async session: mixing input modes).
-            StreamClosedError: If the input was ended or the session already
-                delivered a terminal event (forwarded from the async
-                session), or the bridge was already torn down (its ``with``
-                block exited, or a prior lifecycle call timed out).
-            TimeoutError: If the call does not complete within the submit
-                timeout; the bridge is torn down first (no-hang contract).
+            InvalidSessionUseError: The application called :meth:`SyncSession.feed`.
+            StreamClosedError: Manual input ended, the session terminated or the wrapper shut
+                down.
+            TimeoutError: Submission exceeded ``submit_timeout``.
         """
         self._submit(self._session.send_audio(chunk), timeout=self._submit_timeout)
 
     def end_audio(self) -> None:
-        """Mark the end of manual audio input.
+        """End manual input, waiting for room in the queue if needed.
+
+        Keep reading events after the call returns. Repeating it in manual mode has no effect
+        while the wrapper remains open.
 
         Raises:
-            InvalidSessionUseError: If ``feed`` was already used (forwarded
-                from the async session: mixing input modes).
-            StreamClosedError: If the bridge was already torn down (its
-                ``with`` block exited, or a prior lifecycle call timed out).
-            TimeoutError: If the call does not complete within the submit
-                timeout; the bridge is torn down first (no-hang contract).
+            InvalidSessionUseError: The application called :meth:`SyncSession.feed`.
+            StreamClosedError: The wrapper shut down.
+            TimeoutError: Submission exceeded ``submit_timeout``.
         """
         self._submit(self._session.end_audio(), timeout=self._submit_timeout)
 
@@ -3703,30 +3679,22 @@ class SyncSession:
         return probe.wait(_SYNC_PUMP_POLL_SECONDS)
 
     def __iter__(self) -> Iterator[TranscriptionEvent]:
-        """Iterate events synchronously.
+        """Wait for events from the session's single asynchronous iterator.
 
-        Event waits are unbounded by design: a live, fed session may
-        legitimately go arbitrarily long between events (user silence), so the
-        pump must never manufacture a timeout for it -- a stuck pipeline
-        already surfaces as a terminal event from the async side's own
-        deadlines. The pump waits in short slices purely to
-        detect the two failures those in-loop deadlines cannot report: the
-        owned event-loop thread dying, and the loop being frozen by an
-        engine running blocking (non-async) code. Brief blocking stalls are
-        tolerated (several consecutive unresponsive probes are required), so
-        only a persistently frozen loop tears the bridge down.
+        Calling ``iter`` twice can split events between readers. It never starts a new stream. If
+        several parts of the application need events, distribute them from one loop.
+
+        Long silences are allowed. A session deadline produces a terminal error event. The wrapper
+        separately checks that its background thread can still run the loop. It tolerates brief
+        stalls.
 
         Yields:
-            Events from the underlying async session.
+            The session's events in delivery order.
 
         Raises:
-            StreamClosedError: If the bridge was already torn down (its
-                ``with`` block exited, or a prior lifecycle call timed out),
-                or if the session was never entered (no event stream exists
-                to pump).
-            TimeoutError: If the owned event-loop thread died or stayed
-                unresponsive, so no further event (or in-loop deadline) can
-                ever be delivered.
+            StreamClosedError: A read was attempted before entry or after shutdown.
+            TimeoutError: The thread died or the loop repeatedly failed to respond. The wrapper
+                attempts to shut down before raising.
         """
         if self._aiter is None:
             raise StreamClosedError(
@@ -3777,28 +3745,15 @@ class SyncSession:
             yield event
 
     def result(self) -> TranscriptionResult:
-        """Reduce the session so far into a transcription result.
-
-        SERIALIZED WITH THE PRODUCER while the bridge is live: the reduction
-        walks reducer state the producer task mutates (a supersede pops
-        segments mid-walk), so it is submitted to the owned loop like every
-        other bridge member -- asyncio's run-to-completion between awaits is
-        the mutual exclusion, and the wrapper coroutine never awaits around
-        the call. Running it on the caller's thread instead read that state
-        concurrently: a rendering loop (``for ev in sync: render(sync.
-        result())``) crashed with a spurious ``KeyError`` or returned a torn
-        result mixing pre- and post-supersede segments. After teardown
-        (``__exit__``, or a timed-out lifecycle call) no producer runs
-        anymore, so the direct call is safe -- and keeps the
-        result-after-the-``with``-block pattern working.
+        """Get the transcript assembled so far.
 
         Returns:
-            The reduced result.
+            The same result as :meth:`TranscriptionSession.result`. While the wrapper is open, the
+            call runs on the session loop so it cannot read a replacement halfway through. After
+            shutdown it reads the session directly.
 
         Raises:
-            TimeoutError: If the live loop cannot run the reduction within
-                the submit timeout (frozen by blocking engine code); the
-                bridge is torn down first (no-hang contract).
+            TimeoutError: The live loop could not supply the result within ``submit_timeout``.
         """
         if self._closed:
             return self._session.result()
@@ -3809,24 +3764,14 @@ class SyncSession:
         return cast("TranscriptionResult", self._submit(_do_result(), timeout=self._submit_timeout))
 
     def diagnostics(self) -> list[Diagnostic]:
-        """Return the session's standard-layer and lifecycle diagnostics.
-
-        Mirrors :meth:`TranscriptionSession.diagnostics` so a synchronously-
-        driven session exposes the same parameter-gating / language-resolution
-        / lifecycle-suppression diagnostics as the async one. Without this the
-        sync bridge would silently drop a first-class, compliance-checked part
-        of the session surface (the sync bridge is a faithful mirror of the
-        async session). Serialized with the producer exactly like
-        :meth:`result` (the snapshot copies guard state the producer task
-        appends to); direct once torn down.
+        """Read all session diagnostics so far.
 
         Returns:
-            The accumulated diagnostics.
+            A snapshot from :meth:`TranscriptionSession.diagnostics`. The wrapper reads on the
+            session loop while it is open and directly from the session after shutdown.
 
         Raises:
-            TimeoutError: If the live loop cannot run the snapshot within
-                the submit timeout (frozen by blocking engine code); the
-                bridge is torn down first (no-hang contract).
+            TimeoutError: The live loop could not supply the list within ``submit_timeout``.
         """
         if self._closed:
             return self._session.diagnostics()
@@ -3839,18 +3784,12 @@ class SyncSession:
         )
 
     def is_loop_alive(self) -> bool:
-        """Whether the owned background event-loop thread is still running.
-
-        The bridge starts a dedicated event-loop thread in ``__init__`` and MUST
-        tear it down on close (``__exit__``) or on a failed ``__enter__`` (from
-        an external thread). After a clean lifecycle this
-        returns ``False``; a ``True`` here once the session is closed is a leaked
-        loop thread. Exposed so the sync-bridge compliance check can assert on
-        *this* bridge's own thread rather than diffing the whole process thread
-        set (which would mis-flag a dependency's benign daemon thread as a leak).
+        """Check the background thread that belongs to this wrapper.
 
         Returns:
-            ``True`` if the owned loop thread is alive.
+            ``True`` if the thread is alive. A clean exit or a failed entry should leave it
+            stopped. A thread can be alive while blocking engine code prevents it from handling
+            events.
         """
         return self._thread.is_alive()
 

@@ -159,6 +159,6 @@ def run_sync(session, chunks, on_event):
     raise RuntimeError("The session ended without a terminal event.")
 ```
 
-Construct the wrapper directly in `with`. The constructor starts a thread and leaving the block releases it. Use one reader. After shutdown you can still read `result()` and `diagnostics()`, but further input or iteration raises `StreamClosedError`.
+Construct the wrapper directly in `with`. The constructor starts a thread. On exit the wrapper tries to stop it. Use one reader because two iterators can split the stream between them. After shutdown you can still read `result()` and `diagnostics()`, but further input or iteration raises `StreamClosedError`.
 
-The wrapper's `submit_timeout` limits how long it waits for operations such as opening the session or submitting audio. A submission timeout can tear down the thread and raise `TimeoutError`. Waiting for transcript events uses the session's own timers. See [synchronous session limits](../specification/streaming-sessions.md#st-6-5).
+The wrapper's `submit_timeout` limits how long it waits for operations such as opening the session or submitting audio. A submission timeout can tear down the thread and raise `TimeoutError`. Waiting for transcript events uses the session's own timers. See [synchronous sessions](../reference/sync.md) and the [timing rules](../specification/streaming-sessions.md#st-6-5).

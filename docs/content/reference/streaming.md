@@ -6,7 +6,7 @@ api_module: standard_asr.runtime.streaming
 
 # Streaming sessions {#standard_asrruntimestreaming}
 
-Call `engine.start_transcription()` to get a [`TranscriptionSession`](#TranscriptionSession). Enter it with `async with`, read events from one task and keep reading until the stream ends. For a complete example, see [display live captions](../app-developers/streaming.md). For blocking code, use [`SyncSession`](#SyncSession) in a `with` block.
+Call `engine.start_transcription()` to get a [`TranscriptionSession`](#TranscriptionSession). Enter it with `async with`, read events from one task and keep reading until the stream ends. For a complete example, see [display live captions](../app-developers/streaming.md). For blocking code, use [`SyncSession`](./sync.md#SyncSession) in a `with` block.
 
 ## Choose the state you need
 

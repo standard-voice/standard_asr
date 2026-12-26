@@ -47,7 +47,7 @@
 | `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 說明攔截順序，示範缺漏與無效值，連到各介面 | 重播三種設定輸入，核對 23 個匯出名稱和回應型別 |
 | `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
 | `docs/content/reference/results.md` | 結果欄位 | 缺少時間和選填指引 | 從結果導向聲道、時間與說話人，分開檢查、補齊和改寫 | 合併詞列表與原結果分別驗證 |
-| `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 會話生命週期和診斷留在原頁，五個事件和歸約相關成員移至 events.md，保留所有錨點 | 確認容額、終態、替換、手機跳轉，待會話原始說明複讀 |
+| `docs/content/reference/streaming.md` | 事件與工作階段 | 缺操作順序 | 保留輸入、診斷和時限，指引到 events.md 與 sync.md | 69 頁建置。核對事件欄位和同步方法書籤、搜尋及無 JavaScript 路徑 |
 | `docs/content/reference/wire.md` | PCM 編解碼 | 只提一種編碼 | 加入 audio.format，實跑三樣本 PCM 往返與單聲道檢查 | 四個程式區塊及 166 項相關測試通過，網站已建置 |
 
 ## 正式規格
@@ -263,4 +263,5 @@
 | `docs/content/reference/engine-base.md` | 實作外掛 | 公開方法和要覆寫的方法混在一起 | 整個 EngineBase 從 interface.md 單獨列出，內含格式檢查 | 比較 8 kHz 與 16 kHz，兩種書籤模式均通過 |
 | `src/standard_asr/runtime/interface.py` | 協議、基底類別與輔助函式 | 把結構型別說成合規，缺實例檢查和取消限制 | 重寫 30 個說明，區分誰驗版本、何時補輸出與處理錯誤 | 987 項含教材與介面，錯誤型別、嚴格策略、執行緒實測 |
 | `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 新增欄位、外掛方法、常數、換行和真實簽名檢查 | 在完整開發環境執行 |
-| `src/standard_asr/runtime/streaming.py` | 事件、非同步會話、同步橋接 | 將顯示和重播說成完整校驗，未區分會話與引擎限制 | 事件、穩定文字、兩種歸約、輸入和資源生命週期，區分計時與診斷 | 40 個 docstring、共享案例、兩種會話模式與 462 項相關測試。同步包裝待核 |
+| `src/standard_asr/runtime/streaming.py` | 事件、非同步會話、同步橋接 | 將顯示和重播說成完整校驗，未區分會話與引擎限制 | 事件、歸約、時限、來源和同步包裝，分清引擎與應用生命週期 | 51 個 docstring、共享案例、非同步和同步實測與語法樹 |
+| `docs/content/reference/sync.md` | 阻塞式串流 | 關閉和超時語義埋在事件列表內 | 移入 SyncSession，解釋執行緒和讀取者限制，示範空錄音 | 439 項相關測試及手機書籤 |

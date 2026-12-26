@@ -6,6 +6,4 @@
 # blank lines and # comments are ignored.
 _check_prepare_hook
 _pick_sub_constraint_probe
-_shutdown
-_submit
 standard_asr.runtime.streaming._LifecycleGuard
