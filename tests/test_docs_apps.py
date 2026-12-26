@@ -9,7 +9,7 @@ import asyncio
 import re
 import sys
 import wave
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -403,3 +403,104 @@ def test_session_controls_receive_the_same_events(recording: None) -> None:
         session, _ = example["open_input"](engine)
         manual, _ = asyncio.run(example["run_manual"](session, microphone(), other.append))
         assert manual == whole and events == other
+
+
+def test_cli_commands_return_a_result_with_segment_times(
+    recording: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+    import shlex
+
+    from standard_asr.toolchain import cli
+
+    page = (_PAGES / "tools/command-line.md").read_text(encoding="utf-8")
+    for block in re.findall(r"```bash\n(.*?)```", page, re.DOTALL):
+        for line in block.replace("\\\n", " ").splitlines():
+            command, *args = shlex.split(line)
+            assert command == "standard-asr"
+            assert cli.main(args) == 0
+            output = capsys.readouterr()
+            if "--json" in args:
+                result = TranscriptionResult.model_validate(json.loads(output.out))
+                assert result.segments and result.segments[0].timestamp_status == "measured"
+                assert result.words is None
+            elif args[0] == "transcribe":
+                assert output.out == "Decoded 16000 samples\n"
+
+
+def test_http_client_posts_encoded_file_and_reads_nested_result(
+    recording: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+    import io
+    import urllib.request
+
+    from standard_asr.toolchain.server import TranscribeJsonRequest, TranscribeResponse
+
+    def reply(request: urllib.request.Request, *, timeout: float) -> io.BytesIO:
+        assert request.full_url.endswith("/v1/transcribe:json")
+        assert request.get_header("Content-type") == "application/json"
+        assert timeout > 0 and isinstance(request.data, bytes)
+        body = TranscribeJsonRequest.model_validate_json(request.data)
+        assert base64.b64decode(body.audio, validate=True) == Path("speech.wav").read_bytes()
+        response = TranscribeResponse(model=body.model, result=TranscriptionResult(text="Hello."))
+        return io.BytesIO(response.model_dump_json().encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", reply)
+    (program,) = _examples("tools/http.md")
+    namespace: dict[str, Any] = {}
+    exec(program, namespace)
+    assert namespace["result"]["text"] == "Hello."
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="The client uses asyncio.TaskGroup.")
+def test_socket_client_reads_past_done_and_reports_lost_audio(
+    recording: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+    from contextlib import asynccontextmanager
+
+    from standard_asr.toolchain.server import StreamConfigRequest
+
+    pytest.importorskip("websockets")
+    namespace: dict[str, Any] = {"__name__": "stream_client"}
+    exec("\n".join(_examples("tools/websocket.md")), namespace)
+
+    class Replies:
+        def __init__(self) -> None:
+            self.sent: list[bytes | str] = []
+            self.finished = asyncio.Event()
+
+        async def send(self, message: bytes | str) -> None:
+            self.sent.append(message)
+            if message == "end":
+                self.finished.set()
+
+        async def __aiter__(self) -> AsyncIterator[str]:
+            await asyncio.wait_for(self.finished.wait(), timeout=5)
+            config = StreamConfigRequest.model_validate_json(self.sent[0])
+            assert config.audio_format.sample_rate == 16000
+            assert self.sent[-1] == "end"
+            expected = b"\x00\x80\x00\x40" + bytes(31996)
+            assert self.sent[1:-1] == [
+                expected[i : i + 3200] for i in range(0, len(expected), 3200)
+            ]
+            yield TranscriptionEvent.final("a", "Tea").model_dump_json()
+            yield TranscriptionEvent.final("b", " now").model_dump_json()
+            yield TranscriptionEvent.supersede(["a"], ["c"]).model_dump_json()
+            yield TranscriptionEvent.closed("c", "Coffee").model_dump_json()
+            yield TranscriptionEvent.make_error("content_lost", recoverable=True).model_dump_json()
+            yield TranscriptionEvent.partial("d", "?").model_dump_json()
+            yield TranscriptionEvent.done().model_dump_json()
+            last = {"level": "warning", "code": "last_report", "message": "Check the stream."}
+            yield json.dumps({"type": "diagnostics", "diagnostics": [last]})
+
+    @asynccontextmanager
+    async def connect(url: str) -> AsyncGenerator[Replies, None]:
+        assert url.endswith("/v1/stream/faster-whisper/tiny")
+        yield Replies()
+
+    namespace["connect"] = connect
+    result, lost = asyncio.run(namespace["transcribe"]("speech.wav"))
+    assert result.text == "Coffee now" and lost
+    assert capsys.readouterr().out.endswith("warning last_report\n")

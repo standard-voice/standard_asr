@@ -1,0 +1,113 @@
+---
+title: Stream audio over WebSocket
+description: Send a WAV recording in chunks, read updates while sending, and distinguish a completed transcript from a closed connection.
+---
+
+# Stream audio to the local server {#stream}
+
+Use one connection per recording. Send the audio format as JSON text, the samples as binary messages, then `end` as text. Read replies while sending. The server can wait for audio before it sends its first reply.
+
+[Start the local server](./http.md#start) in one terminal. In another, activate the same environment. This client uses Python 3.11 or later, the `websockets` library from the `server` extra, and Standard ASR's helpers for handling caption updates. The client doesn't load the engine.
+
+## Choose the format {#audio-format}
+
+For `faster-whisper/tiny` use a short [16 kHz mono WAV recording](../app-developers/streaming.md#convert) with 16-bit PCM samples. For another engine, check `streaming_input.supported` in [its capabilities](./http.md#models). Ask the operator about the required sample rate and encoding. The capabilities response doesn't include them.
+
+Save both Python blocks below in order as `stream_client.py`. The first sends only the samples. Use `readframes` to skip the WAV header. Its size varies because WAV files can include extra information such as the name of the encoder.
+
+```python
+import asyncio
+import json
+import wave
+
+from websockets import connect
+from websockets.exceptions import ConnectionClosed
+
+from standard_asr import TranscriptionEvent
+from standard_asr.runtime.streaming import StreamReducer, reduce_event
+
+
+async def send_audio(socket, source):
+    try:
+        while chunk := source.readframes(1600):
+            await socket.send(chunk)
+            await asyncio.sleep(0)  # Let the reader run between sends.
+        await socket.send("end")
+    except ConnectionClosed:
+        return  # The reader checks why the connection ended.
+```
+
+The second block checks the format before opening the connection. The reader prints each temporary caption and uses `StreamReducer` to assemble the final result. The server sends events and diagnostics. It does not send a separate final result object.
+
+```python
+async def transcribe(filename):
+    url = "ws://127.0.0.1:8000/v1/stream/faster-whisper/tiny"
+    fmt = {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1}
+    order, texts = [], {}
+    reducer = StreamReducer()
+    done = False
+    lost = False
+    failure = None
+
+    with wave.open(filename, "rb") as source:
+        if source.getparams()[:3] != (1, 2, fmt["sample_rate"]):
+            raise ValueError("Use 16 kHz mono WAV with 16-bit PCM samples.")
+
+        async with connect(url) as socket:
+            await socket.send(json.dumps({"audio_format": fmt}))
+            async with asyncio.TaskGroup() as tasks:
+                sender = tasks.create_task(send_audio(socket, source))
+                async for message in socket:
+                    frame = json.loads(message)
+                    if frame["type"] == "diagnostics":
+                        for notice in frame["diagnostics"]:
+                            print(notice["level"], notice["code"])
+                        continue
+                    if frame["type"] == "error" and "message" in frame:
+                        failure = frame["code"]
+                        sender.cancel()
+                        continue
+
+                    event = TranscriptionEvent.model_validate(frame)
+                    reducer.add(event)
+                    if event.is_content:
+                        reduce_event(order, texts, event)
+                        print("Caption", "".join(texts.get(key, "") for key in order))
+                    elif event.type == "error":
+                        if event.recoverable:
+                            print("Stream warning", event.code)
+                            lost |= event.code == "content_lost"
+                        else:
+                            failure = event.code
+                    elif event.type == "done":
+                        done = True
+                    if event.is_terminal:
+                        sender.cancel()
+
+    if failure is not None:
+        raise RuntimeError(f"Transcription failed ({failure}).")
+    if not done:
+        raise RuntimeError("The connection closed before transcription finished.")
+    return reducer.result(), lost
+
+
+if __name__ == "__main__":
+    result, lost = asyncio.run(transcribe("speech.wav"))
+    print("Incomplete" if lost else "Result", result.text)
+    for notice in result.diagnostics:
+        print(notice.level, notice.code)
+```
+
+Run `python stream_client.py`. The `Caption` lines show the full display after each update. Replace the display with the returned text at the end. In particular, the last partial may never become final. See [caption updates](../app-developers/caption-updates.md) for a replay that includes a `supersede`.
+
+## Change the request {#options}
+
+Include `options` in the first message. For example, if the model accepts a language override, send `{"audio_format": fmt, "options": {"language": "en"}}` through `json.dumps`. After that first message, **any text message ends input**. You cannot change options in the middle of a connection.
+
+## Check how the connection ended {#end}
+
+A normal socket close alone cannot tell you whether transcription succeeded. The script waits for `done` and keeps reading until the server closes because the last diagnostics can follow the terminal event. It prints diagnostics as they arrive. When storing diagnostics, replace any previous `diagnostics_truncated` summary with the newest one.
+
+A server error has `message` and `code`. For example, `unknown_model` means the server couldn't find that key. An engine error event has `recoverable`. A recoverable `content_lost` means the server can continue but some audio is missing. Keep the warning with the transcript. See both [error formats](../specification/websocket.md#ws-4-2).
+
+For a long recording or a remote deployment, check the [server and transport limits](../specification/websocket.md#ws-4-4). Apply your own connection and job timeouts. Protect access to the [WebSocket route](../specification/server-safety.md#access) along with HTTP.
