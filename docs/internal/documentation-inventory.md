@@ -8,13 +8,13 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `.github/copilot-instructions.md` | 協作工具入口 | 重述規範 | 只留專案規範與術語的路標 | 待核 |
-| `.github/pull_request_template.md` | 送審證據 | 舊命令 pre-commit，缺文件檢查 | 改用實際檢查流程 | 待核 |
+| `.github/copilot-instructions.md` | 協作工具入口 | 重述規範 | 只留專案規範與術語的路標 | 相對路徑、Vale |
+| `.github/pull_request_template.md` | 送審證據 | 舊命令 pre-commit，缺文件檢查 | 改用實際檢查流程 | 安裝 prek 與兩個 hook，對照 CI |
 | `.vale/styles/README.md` | 維護 Vale | 未區分規則來源與工具下載 | 保留授權、版本與更新流程 | 待核 |
 | `AGENTS.md` | 協作規範 | 過度承諾互換 | 對齊 mission，保留權威層級與檢查 | 逐項對照原規範、STYLE 範圍及 mission，Vale 通過 |
 | `CHANGELOG.md` | 發行變更 | 歷史記錄容易被當成現行手冊 | 保留版本、日期與事件 | 待核 |
 | `CLAUDE.md` | 工具轉介 | 只有一行轉介 | 保留 @AGENTS.md 單行指引 | 已核對 |
-| `CONTRIBUTING.md` | 提交、依賴與 CI | Node 版本錯誤，CI 清單漏項 | 分開必要步驟與政策 | 待核 |
+| `CONTRIBUTING.md` | 提交、依賴與 CI | Node 版本錯誤，CI 清單漏項 | 分開必要步驟與政策 | 獨立副本設定、工具與全庫格式檢查。保留錨點與授權 |
 | `README.md` | 選擇與試用 | 重複推銷，前提不清 | 讓第二個外掛改變選項，標示舊影片的 API 世代，連到實作與字幕回放 | 21 個舊錨點、24 個站內連結、兩種發行檔與兩個環境。新字幕連結測 320、375、1280px |
 | `RELEASING.md` | 發行與復原 | 設計和操作前提交錯 | 依流程重排，核對不可逆操作 | 待核 |
 | `STYLE.md` | 英文寫作標準 | 規則與工具範圍交錯 | 精簡查找路徑，保留檢查表 | 待核 |

@@ -550,3 +550,9 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 `adapt-an-asr-system.md` 的相依範圍由 `0.2.0.dev0` 起算。PyPI 的 `standard-asr/json` 只列 `0.1.1`，全新環境以 `pip install --ignore-installed --dry-run` 測 wheel 確實找不到版本。安裝指引分開指定核心與外掛，保留一般版本條件。PyPA 的 `setuptools/docs/userguide/dependency_management.rst:212–218` 說明為何上架時不可把 Git URL 放進依賴。加入給測試者的完整指令與獨立發佈、維護流程。無上架或上傳。
 
 依教學組合英語與串流類別、拿掉固定回答的入口點後，在另一個目錄、全新 CPython 3.13.18 安裝 wheel 和 Git 核心。CLI、`pick.py`、`check_output.py`、`--include-bridge` 皆通過。製作兩次本機測試升級。第一次把 `english` 的入口點誤寫成 `eng`，保留類別宣告，重現 `compliance.py:1024` 的 `properties_key_mismatch`，原鍵也無法選取。第二次恢復鍵、重裝後重跑全數通過。將修復過程寫進 `engine-authors/compliance.md#key-mismatch`。
+
+## 從乾淨副本走過貢獻流程
+
+原 PR 範本要求 `pre-commit`，`CONTRIBUTING.md` 標示 Node 22，遺漏 Python 3.13 的 NumPy 下限檢查，也沒區分兩種 canary 的通報。按 `.pre-commit-config.yaml:15,50–67,96–101`、`ci.yml:71,257,528–613`、`canary.yml:107–115` 與 `docs/site/package.json` 重排，保留原 13 個標題和授權條款。獨立副本實裝兩種 hook，驗證 uv 0.11.21 鎖檔、actionlint 1.7.12 和 zizmor 1.28.0。未變更使用者的 hook 設定。
+
+CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修正排版後以 AST 比較其中 16 個範例，語法相同。重跑範例與參考測試。Pyright 在原版與改版都是 0 錯誤、43 警告，比對檔案與訊息相同。
