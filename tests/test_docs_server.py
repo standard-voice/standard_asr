@@ -5,18 +5,26 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
+import wave
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from standard_asr import Diagnostic, TranscriptionEvent
+from standard_asr.audio.loader import decode_base64_audio
+from standard_asr.contract.metadata import DeclaredEngineMetadata
+from standard_asr.contract.params import WireRuntimeParams
+from standard_asr.plugins.discovery import ModelInfo, ModelRegistry, parse_entrypoint_name
 from standard_asr.toolchain import server
 
 _SPEC = Path(__file__).resolve().parents[1] / "docs" / "content" / "specification"
 
 
-def _examples(page: str) -> list[dict[str, Any]]:
+def _examples(page: str) -> list[Any]:
     source = (_SPEC / page).read_text(encoding="utf-8")
     return [json.loads(code) for code in re.findall(r"```json\n(.*?)```", source, re.DOTALL)]
 
@@ -33,3 +41,53 @@ def test_websocket_config_diagnostics_and_error_frames() -> None:
         "message": "Audio input failed. See server logs for details.",
     }
     assert event == TranscriptionEvent.make_error("session_timeout").model_dump(mode="json")
+
+
+def test_http_examples_describe_valid_models_audio_and_results() -> None:
+    models, metadata, request, response, invalid, unsupported = _examples("server-api.md")
+    records = [ModelInfo.model_validate(row) for row in models]
+    for record in records:
+        assert parse_entrypoint_name(record.key) == (record.engine_id, record.model_name)
+    assert request["model"] in {record.key for record in records}
+    assert DeclaredEngineMetadata.model_validate(metadata).to_protocol_dict() == metadata
+    payload = server.TranscribeJsonRequest.model_validate(request)
+    with wave.open(io.BytesIO(decode_base64_audio(payload.audio))) as audio:
+        assert (audio.getnchannels(), audio.getsampwidth()) == (1, 2)
+        assert audio.getframerate() == 16000
+        assert audio.getnframes() == 16
+        assert audio.readframes(16) == bytes(32)
+    assert server.TranscribeResponse.model_validate(response).model_dump(mode="json") == response
+    assert isinstance(invalid["detail"], list)
+    assert isinstance(unsupported["detail"], str)
+
+
+def test_http_endpoint_list_and_validation_response() -> None:
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    app = server.create_app(registry=ModelRegistry({}))
+    page = (_SPEC / "server-api.md").read_text(encoding="utf-8")
+    endpoints = re.findall(r"^### [\d.]+ `(GET|POST) (/v1/[^`]+)`", page, re.MULTILINE)
+    assert sorted(endpoints) == sorted(
+        (verb.upper(), path) for path, methods in app.openapi()["paths"].items() for verb in methods
+    )
+    _, _, request, _, invalid, _ = _examples("server-api.md")
+    request["options"] = {"provider_params": {}}
+    response = TestClient(app).post("/v1/transcribe:json", json=request)
+    assert response.status_code == 422
+    assert response.json() == invalid
+
+
+def test_portable_options_and_server_limits() -> None:
+    page = (_SPEC / "server-api.md").read_text(encoding="utf-8")
+    options = page.split("{#portable-options}", 1)[1].split("\n## ", 1)[0]
+    names = re.findall(r"^\| `([a-z_]+)` \|", options, re.MULTILINE)
+    assert sorted(names) == sorted(WireRuntimeParams.model_fields)
+
+    limits = (_SPEC / "server-safety.md").read_text(encoding="utf-8")
+    rows = re.findall(r"^\| `(max_\w+)` \| (\d+) MiB \|", limits, re.MULTILINE)
+    assert {name: int(mib) * 1024 * 1024 for name, mib in rows} == {
+        "max_body_bytes": server.DEFAULT_MAX_BODY_BYTES,
+        "max_ws_frame_bytes": server.DEFAULT_MAX_WS_FRAME_BYTES,
+        "max_ws_session_bytes": server.DEFAULT_MAX_WS_SESSION_BYTES,
+    }

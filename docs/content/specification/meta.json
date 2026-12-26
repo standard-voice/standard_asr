@@ -6,6 +6,7 @@
     "cli",
     "server-api",
     "websocket",
+    "server-safety",
     "download-policy",
     "---Engine protocol · 中文---",
     "protocol-version",

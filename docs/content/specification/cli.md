@@ -69,7 +69,7 @@ The CLI encodes each document before printing its heading. If a document contain
 
 Transcribe one local audio file in batch mode. `AUDIO` is a path. A URL string is also interpreted as a path. For other input types, use Python.
 
-`--options` takes a JSON object for this request. For example, `--options '{"language":"en"}'` requires support for overriding the language at runtime. The CLI validates the object against `WireRuntimeParams`. Validation messages omit submitted values and mask details for credential fields. It rejects unknown fields, including `provider_params`, even if you set `strict=false`. For the accepted fields see [request parameters](./runtime-parameters.md#rt-3-1) and the [wire format](./server-api.md#21-runtime-params-portable-only-over-the-wire-d5).
+`--options` takes a JSON object for this request. For example, `--options '{"language":"en"}'` requires support for overriding the language at runtime. The CLI validates the object against `WireRuntimeParams`. Validation messages omit submitted values and mask details for credential fields. It rejects unknown fields, including `provider_params`, even if you set `strict=false`. For the accepted fields see [request parameters](./runtime-parameters.md#rt-3-1) and the [wire format](./server-api.md#portable-options).
 
 The CLI constructs the engine and checks protocol compatibility before transcription. With valid options, it checks artifact status for the request. A Python call to `transcribe()` does not automatically make this extra check.
 
@@ -113,7 +113,7 @@ Print the path to the Standard ASR cache. Add `--ensure` to create it if necessa
 
 Start the FastAPI [reference server](./server-api.md). Install the `server` extra first. The defaults are `--host 127.0.0.1`, `--port 8000`, and `--log-level info` for Uvicorn.
 
-The server uses lenient discovery and accepts no discovery flags. It has no built-in authentication. Keep it on a trusted network and restrict access before exposing it to other clients.
+The server uses lenient discovery and accepts no discovery flags. It has no built-in authentication. Before exposing it beyond localhost, put it behind a reverse proxy that [authenticates clients and limits request rates](./server-safety.md#access).
 
 ### `standard-asr doctor` {#standard-asr-doctor}
 

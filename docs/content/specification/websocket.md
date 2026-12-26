@@ -5,7 +5,7 @@ description: Connect to /v1/stream, send audio, apply transcript updates, and di
 
 # 4. WebSocket protocol {#ws-4}
 
-Connect to `/v1/stream/{model}`, using the full model key, including the slash. For example, the path for `example/live` is `/v1/stream/example/live`. Each connection carries one transcription. The [server's access rules](./server-api.md#1-security--limits) and [protocol version](./server-api.md#321-get-v1metadatamodel) apply.
+Connect to `/v1/stream/{model}`, using the full model key, including the slash. For example, the path for `example/live` is `/v1/stream/example/live`. Each connection carries one transcription. The [server's access rules](./server-api.md#1-security--limits) and [protocol version](./server-api.md#wire-version) apply.
 
 The client sends a text frame describing the audio, binary frames carrying the samples, then a text frame to end input. Read replies while sending. There is no required acknowledgment, so waiting for a reply before sending the first sample can stall both sides.
 
@@ -32,7 +32,7 @@ This example describes signed 16-bit little-endian PCM at 16 kHz, with one chann
 
 - `audio_format` is required. Its `encoding` MUST be one of the engine's `wire_encodings`. The Python implementation trims and lowercases the name. An engine that omits its list leaves that check to the engine itself.
 - `sample_rate` is a required positive integer in Hz. `channels` is a positive integer that defaults to 1. The standard streaming interface accepts mono input. It neither mixes channels nor resamples chunks. An engine can require an exact rate. See [AI R7.2](./audio-input.md#ai-r7-2).
-- `options` may be absent, `null`, or a [portable request object](./server-api.md#21-runtime-params-portable-only-over-the-wire-d5). The settings apply to the whole session. Engine configuration and `provider_params` cannot be sent here.
+- `options` may be absent, `null`, or a [portable request object](./server-api.md#portable-options). The settings apply to the whole session. Engine configuration and `provider_params` cannot be sent here.
 
 A malformed format, such as a sample rate of zero, gives `bad_request`. A valid 8 kHz format sent to an engine that requires 16 kHz gives `unsupported`. The server validates the frame before resolving the model.
 
@@ -62,19 +62,19 @@ The server sends these fields verbatim. They can describe a change in language, 
 
 The server checks for new diagnostics after each event, including the terminal event. New diagnostics can describe suppressed updates or violations of the declared streaming capabilities. Append entries in arrival order, with one exception. The bounded session history has **one** `diagnostics_truncated` summary. A later summary MUST replace the previous one, since it carries updated counts for the same overflow. See [session diagnostics](./streaming-sessions.md#session-diagnostics).
 
-Keep reading until the socket closes, even after `done` or a terminal error event. The last frame can contain diagnostics. These are the session's diagnostics. A WebSocket client does not receive a separate `TranscriptionResult` with any additional diagnostics computed while assembling that result.
+Keep reading until the socket closes, even after `done` or a terminal error event. The last frame can contain diagnostics. The server forwards the session's diagnostics, including calls to `emit_diagnostic()`, as [G.5.2](../goals.md#g5-cross-language-wire-protocol) describes. A WebSocket client does not receive a separate `TranscriptionResult` with any additional diagnostics computed while assembling that result.
 
 ### 4.1.3 Send audio and end input {#ws-4-1-3}
 
 Send raw PCM samples in binary frames. For the format in §4.1.1, a 100 ms chunk holds 1,600 samples, or 3,200 bytes. Do not send the WAV header, Base64 text, or JSON around the samples. The server forwards each binary payload to `send_audio()`.
 
-Any subsequent text frame ends audio input. Sending `"end"` as text works. So does an empty text frame. The server does not parse a second configuration or accept more audio. An empty binary frame is still binary input.
+After the configuration, any text frame ends audio input by calling `end_audio()`. Sending `"end"` as text works. So does an empty text frame. The server does not parse a second configuration or accept more audio. An empty binary frame is still binary input.
 
 A disconnect also signals end of input. A client that disconnects cannot receive the remaining results. To get all revisions, send the text frame and keep the connection open for replies.
 
 ### 4.1.4 Apply events in order {#ws-4-1-4}
 
-The server serializes each `TranscriptionEvent` in JSON mode, with the [error exception in §4.2](#event-errors). The event fields follow [ST §4.1](./streaming-events.md#event-fields). There are six event types.
+The server serializes each `TranscriptionEvent` using `event.model_dump(mode="json")`, with the [error exception in §4.2](#event-errors). The event fields follow [ST §4.1](./streaming-events.md#event-fields). There are six event types.
 
 | Type | Client action |
 | --- | --- |
@@ -119,7 +119,7 @@ The server sends one error frame and closes. It can do this during setup, while 
 | `payload_too_large` | The application detects a [byte limit violation](#ws-4-4). |
 | `stream_input_error` | The server fails while passing incoming audio to the session or ending input. |
 
-The first frame is the error for a setup failure before diagnostics. In particular, validation errors name the affected fields with the [request redaction rules](./server-api.md#1-security--limits). A configuration can be valid on the wire and still fail because the installed engine cannot load. That gives `internal_error`. After validation, a bare `ValueError`, a Pydantic error inside the engine, `ConfigError` other than missing configuration, `EngineContractError`, and `InvalidProviderParamError` are all internal faults.
+The first frame is the error for a setup failure before diagnostics. In particular, validation errors name the affected fields with the [request redaction rules](./server-safety.md#validation-errors). A configuration can be valid on the wire and still fail because the installed engine cannot load. That gives `internal_error`. After validation, a bare `ValueError`, a Pydantic error inside the engine, `ConfigError` other than missing configuration, `EngineContractError`, and `InvalidProviderParamError` are all internal faults.
 
 An error during `_open()` can follow initial diagnostics. As with [HTTP 503](./server-api.md#37-error--http-status-mapping), `service_unavailable` never includes a missing field name, artifact report, local path, action, source URL, or native error. Internal faults use a stable generic message. The server records details in the operator log.
 

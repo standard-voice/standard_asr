@@ -113,6 +113,7 @@
     "65-sync-桥": "/docs/specification/streaming-sessions/#st-6-5"
   },
   "/docs/specification/server-api": {
+    "21-runtime-params-portable-only-over-the-wire-d5": "/docs/specification/server-api/#portable-options",
     "4-websocket-endpoint-v1streammodel": "/docs/specification/websocket/#ws-4",
     "41-frame-protocol": "/docs/specification/websocket/#ws-4-1",
     "42-two-distinct-error-shapes--both-possible": "/docs/specification/websocket/#ws-4-2",
