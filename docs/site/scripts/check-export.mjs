@@ -55,9 +55,9 @@ const moves = JSON.parse(
   await readFile(new URL('../lib/section-moves.json', import.meta.url), 'utf-8'),
 );
 const documents = new Map();
-async function idsFor(url) {
+async function idsFor(url, content) {
   if (!documents.has(url)) {
-    const html = await readFile(path.join(outDir, url, 'index.html'), 'utf-8');
+    const html = content ?? (await readFile(path.join(outDir, url, 'index.html'), 'utf-8'));
     const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
     const unique = new Set();
     for (const id of ids) {
@@ -68,51 +68,81 @@ async function idsFor(url) {
   }
   return documents.get(url);
 }
-const lookup = JSON.parse(await readFile(path.join(outDir, 'api/lookup'), 'utf-8'));
-// A bookmarked import path must reach its definition even without JavaScript.
-// Derive the former anchors from the same exports we advertise for search.
+// Verify what a reader can actually open. The reference has a main
+// page for each module. A focused page can take over a member, leaving
+// a link on the main page for the old bookmark.
 const { modules, symbols } = JSON.parse(
   await readFile(new URL('../.generated/api.json', import.meta.url), 'utf-8'),
 );
-for (const module of modules) {
-  const entry = lookup[module.path.toLowerCase()];
-  if (!entry) throw new Error(`Missing module in search: ${module.path}`);
-  const [from] = entry.url.split('/#');
-  const html = await readFile(path.join(outDir, from, 'index.html'), 'utf-8');
-  const anchors = new Map();
-  for (const [tag] of html.matchAll(/<a\s[^>]*>/g)) {
-    const id = tag.match(/\sid="([^"]+)"/)?.[1];
-    if (id) anchors.set(id, tag.match(/\shref="([^"]+)"/)?.[1]);
-  }
-  // A class moved to a focused page also keeps every former method and
-  // field anchor on the module's page.
-  const relocated = module.members
-    .map(({ name }) => name)
-    .filter((name) => lookup[`${module.path}.${name}`.toLowerCase()]?.url.split('/#')[0] !== from);
-  for (const name of [...module.reexports, ...relocated]) {
-    const dotted = `${module.path}.${name}`;
-    for (const key of Object.keys(symbols)) {
-      if (key !== dotted && !key.startsWith(dotted + '.')) continue;
-      const id = key.slice(module.path.length + 1);
-      const url = lookup[key.toLowerCase()]?.url;
-      if (
-        !url ||
-        url.startsWith(from + '/#') ||
-        anchors.get(id) !== (process.env.NEXT_PUBLIC_BASE_PATH ?? '') + url
-      ) {
-        failures.push(`broken API bookmark: ${from}#${id} -> ${url}`);
+const search = await readFile(path.join(outDir, 'api/search'), 'utf-8');
+const reference = [];
+const rules = new Set();
+for (const section of ['reference', 'specification']) {
+  const dir = path.join(outDir, 'docs', section);
+  for (const file of await readdir(dir, { recursive: true })) {
+    if (path.basename(file) !== 'index.html') continue;
+    const url = path.posix.join('/docs', section, path.dirname(file).split(path.sep).join('/'));
+    const html = await readFile(path.join(dir, file), 'utf-8');
+    const ids = await idsFor(url, html);
+    if (section === 'specification') {
+      for (const [, id] of html.matchAll(/<h\d\b[^>]* id="([a-z]+-r?\d+(?:-\d+)*)"/g)) {
+        if (rules.has(id)) failures.push(`duplicate specification identifier: ${id}`);
+        rules.add(id);
+        checkSearch(url, id);
       }
+      continue;
     }
+    const links = new Map();
+    for (const [tag] of html.matchAll(/<a\s[^>]*>/g)) {
+      const id = tag.match(/\sid="([^"]+)"/)?.[1];
+      if (id) links.set(id, tag.match(/\shref="([^"]+)"/)?.[1]);
+    }
+    reference.push({ url, ids, links });
   }
 }
-for (const id of ['ar-1', 'lang-r3', 'ai-r7-1', 'st-4-2', FIELD.toLowerCase()]) {
-  if (!lookup[id]) failures.push(`missing search identifier: ${id}`);
-}
-for (const [key, { url }] of Object.entries(lookup)) {
-  const [page, id] = url.split('/#');
-  if (!(await idsFor(page)).has(id) || moves[page]?.[id]) {
-    failures.push(`broken search target for ${key}: ${url}`);
+
+function checkSearch(url, id) {
+  if (!search.includes(`"${url}#${id}"`) && !search.includes(`"${url}/#${id}"`)) {
+    failures.push(`missing search target: ${url}#${id}`);
   }
+}
+for (const id of ['ar-1', 'lang-r3', 'ai-r7-1', 'st-4-2']) {
+  if (!rules.has(id)) failures.push(`missing rule: ${id}`);
+}
+
+const homes = new Map();
+const definitions = new Map();
+for (const module of modules) {
+  const pages = reference.filter(({ ids }) => ids.has(`module-${module.path}`));
+  const names = [...module.members.map(({ name }) => name), ...module.reexports];
+  const main = pages.filter(({ ids }) => names.every((name) => ids.has(name)));
+  if (main.length !== 1) throw new Error(`Expected one main page for ${module.path}`);
+  homes.set(module.path, main[0]);
+  for (const { name } of module.members) {
+    const owners = pages.filter(({ ids, links }) => ids.has(name) && !links.has(name));
+    if (owners.length !== 1) throw new Error(`Expected one definition of ${module.path}.${name}`);
+    definitions.set(`${module.path}.${name}`, owners[0]);
+  }
+}
+
+// For standard_asr.engine.Foo.method, check the bookmark in
+// standard_asr.engine even though standard_asr also matches the prefix.
+const paths = [...homes.keys()].toSorted((a, b) => b.length - a.length);
+for (const [key, { page, anchor }] of Object.entries(symbols)) {
+  if (!anchor) continue;
+  const owner = definitions.get(`${page}.${anchor.split('.')[0]}`);
+  if (!owner?.ids.has(anchor) || owner.links.has(anchor) || moves[owner.url]?.[anchor]) {
+    failures.push(`missing definition for ${key}`);
+    continue;
+  }
+  checkSearch(owner.url, anchor);
+  const prefix = paths.find((name) => key.startsWith(name + '.'));
+  if (!prefix) throw new Error(`Missing import path for ${key}`);
+  const home = homes.get(prefix);
+  if (owner === home) continue;
+  const id = key.slice(prefix.length + 1);
+  const url = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}${owner.url}/#${anchor}`;
+  if (home.links.get(id) !== url) failures.push(`broken bookmark: ${home.url}#${id} -> ${url}`);
 }
 
 for (const [from, sections] of Object.entries(moves)) {

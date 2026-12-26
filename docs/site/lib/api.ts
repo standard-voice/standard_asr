@@ -249,29 +249,6 @@ export function apiMoves(module: ApiModuleData): Record<string, string> {
   return moves;
 }
 
-/** Search accepts any public import path and unambiguous short names. */
-export function apiLookups() {
-  type Hit = { title: string; content: string; url: string };
-  const entries = new Map<string, Hit>();
-  const short = new Map<string, Hit | null>();
-  for (const [key, entry] of Object.entries(data.symbols)) {
-    const url = resolveSymbol(key);
-    const page = pageFor(entry);
-    if (!url || !page) throw new Error(`Missing search target for ${key}`);
-    const hit = { title: page.data.title, content: entry.anchor ?? entry.page, url };
-    entries.set(key.toLowerCase(), hit);
-    if (!entry.anchor) continue;
-    const name = entry.anchor.toLowerCase();
-    const existing = short.get(name);
-    if (existing === undefined) short.set(name, hit);
-    else if (existing?.url !== hit.url) short.set(name, null);
-  }
-  for (const [name, hit] of short) {
-    if (hit && !entries.has(name)) entries.set(name, hit);
-  }
-  return entries;
-}
-
 export interface ApiTocEntry {
   title: string;
   url: string;
