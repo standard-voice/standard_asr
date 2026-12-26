@@ -224,7 +224,10 @@ class ExtendedParams(BasicParams):
 request = RuntimeParams(provider_params=ExtendedParams())
 try:
     gate_params(
-        request, Capabilities(), "batch", strict=False,
+        request,
+        Capabilities(),
+        "batch",
+        strict=False,
         expected_provider_type=BasicParams,
     )
 except InvalidProviderParamError:

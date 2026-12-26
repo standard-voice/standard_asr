@@ -47,7 +47,9 @@ dictionary = ArtifactRequirement(
     source_is_mutable=False,
 )
 report = ArtifactReport.from_requirements(
-    mode="batch", applicable=True, requirements=[dictionary]
+    mode="batch",
+    applicable=True,
+    requirements=[dictionary],
 )
 assert report.readiness == "ready"
 assert report.requirements[0].can_acquire_now

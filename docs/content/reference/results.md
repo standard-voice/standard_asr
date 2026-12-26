@@ -17,7 +17,9 @@ from standard_asr import Segment, TranscriptionResult, Word, finalize_result
 from standard_asr.contract.results import missing_words_diagnostics
 
 turn = Segment(
-    start=0, end=1, text="All set.",
+    start=0,
+    end=1,
+    text="All set.",
     words=[
         Word(start=0, end=0.3, text="All"),
         Word(start=0.4, end=1, text=" set."),

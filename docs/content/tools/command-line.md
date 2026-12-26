@@ -53,8 +53,13 @@ import json
 import subprocess
 
 command = [
-    "standard-asr", "transcribe", "faster-whisper/tiny", "speech.wav",
-    "--set", "device=cpu", "--json",
+    "standard-asr",
+    "transcribe",
+    "faster-whisper/tiny",
+    "speech.wav",
+    "--set",
+    "device=cpu",
+    "--json",
 ]
 process = subprocess.run(command, stdout=subprocess.PIPE, encoding="utf-8")
 if process.returncode != 0:

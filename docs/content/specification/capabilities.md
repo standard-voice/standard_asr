@@ -191,12 +191,14 @@ Python 的 `Capabilities.model_json_schema(mode="serialization")` 描述声明�
 ```python
 from standard_asr.engine import Capabilities
 
-caps = Capabilities.model_validate({
-    "batch": {"guidance": {"phrase_hints": {"supported": True}}},
-    "streaming": {"emits_partials": {"supported": True}},
-    "streaming_input": {"supported": True},
-    "streaming_output": {"supported": True},
-})
+caps = Capabilities.model_validate(
+    {
+        "batch": {"guidance": {"phrase_hints": {"supported": True}}},
+        "streaming": {"emits_partials": {"supported": True}},
+        "streaming_input": {"supported": True},
+        "streaming_output": {"supported": True},
+    }
+)
 
 assert caps.can_request("batch.guidance.phrase_hints")
 assert caps.supports("streaming.guidance")

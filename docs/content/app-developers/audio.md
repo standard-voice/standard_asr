@@ -52,6 +52,7 @@ In an application that receives an upload, use the payload you already have. For
 import base64
 
 from standard_asr import AudioBase64
+
 encoded = AudioBase64(base64.b64encode(payload).decode("ascii"))
 ```
 

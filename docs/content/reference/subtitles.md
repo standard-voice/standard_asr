@@ -18,7 +18,9 @@ from standard_asr import Segment, SubtitleRenderingError, TranscriptionResult, t
 first = Segment(start=0, end=1, text="Gas & air.", speaker="A")
 second = Segment(start=1.0001, end=1.0004, text=" Now!")
 result = TranscriptionResult(
-    text=first.text + second.text, segments=[first, second], duration=2
+    text=first.text + second.text,
+    segments=[first, second],
+    duration=2,
 )
 
 assert second.timestamp_status == "measured"
