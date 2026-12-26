@@ -1,5 +1,5 @@
 {
   "title": "CLI and server guides",
   "defaultOpen": false,
-  "pages": ["command-line", "http", "websocket", "..."]
+  "pages": ["command-line", "javascript", "http", "websocket", "..."]
 }

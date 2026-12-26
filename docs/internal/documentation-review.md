@@ -530,3 +530,9 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 - 原 `quickstart.md` 沒說下載哪些檔案，也沒有既有應用的安裝路徑。`choose-a-plugin.md` 先查應用的說明與執行位置，再用 `std-faster-whisper@e54f0d5` 的 `_artifacts.py:55–82`、`std-mlx-audio@3f5549f` 的 README、兩者的 `LICENSE-THIRD-PARTY.md` 和下列服務比較硬體、授權與音訊去向。補上拿不到權重時的英語試跑。Apple 硬體僅查文件。
 - `std-qwen3-asr@150edba` 的 `engine.py:85–167` 將連線延至轉錄時。實測無金鑰時，`standard-asr status qwen3-asr/flash --require-ready` 得 `not_applicable`、退出 0，同一個 `pick.py` 建得出引擎，第一次轉錄才拋 `ConfigError`。故在 `settings.md` 和 `model-files.md` 說明另外測一筆。只用回送位址，切成 `qwen3-asr/0.6b` 後，本機假服務確實收到 `/v1/audio/transcriptions` 的模型名與相同錄音樣本，應用印出測試回覆。這證實請求流程，未驗證 Qwen 辨識品質或雲端服務。
 - `std_qwen3asr_ane@b7e3906` 的 `pyproject.toml:16` 固定核心 `97bfdb2`。`plugin.py:33,215` 宣告協議 0.2.0，但匯入舊型別。在本版執行 `from standard_asr.engine import DeclaredCapabilities` 會得到 `ImportError`。保留各套件自行決定依賴的權利，`installation.md` 提醒依照版本安裝，勿把協議號當 Python 相容保證。未在 Mac 上執行此外掛。
+
+## 用非 Python 客戶端檢驗 G.5
+
+原先的串流指南要在客戶端匯入 Python。新增 `tools/javascript.md`，只在伺服器安裝範例外掛。以 Node 24 從教學組裝兩個檔案，在全新 CPython 3.13 環境依頁面順序跑過。HTTP 上傳得「ten meters」，WebSocket 得「ten years」。重現 400、404、422、`unknown_model`、`unsupported`、`bad_request` 和奇數位元組樣本的引擎錯誤。四種啟動錯誤的關閉碼也都是 1000。依 `specification/websocket.md` §4.1.2、4.1.4、4.2 分開處理傳輸與轉錄終態。另用測試事件重播過早中斷、`content_lost`、結束後診斷與首頁九步字幕。`node --test docs/site/scripts/client.test.mjs` 保留語法與替換順序測試。
+
+`server-api.md` §3 只說帶完整鍵。IC.2 允許名稱包含 `%`。用 `discover_models([EntryPoint("my-engine/v%31", …)])` 註冊本機外掛，Uvicorn 實測直接拼路徑會查 `v1`（404 與 `unknown_model`），改用 `v%2531` 得 200 和 `done`。更新兩種路徑與範例，表單仍傳原鍵。`plugins/discovery.py:388` 和 `toolchain/server.py:487–666` 的標準回覆沒有可選語言、音訊格式或即時檔案狀態。請部署者提供。將來是否在網路介面提供這些屬性，值得討論。

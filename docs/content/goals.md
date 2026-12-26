@@ -71,7 +71,7 @@ A public directory of plugins, their capabilities, compliance results, and licen
 
 ### G.5.1 Version the wire protocol independently {#g-5-1}
 
-The [HTTP](./specification/server-api.md) and [WebSocket](./specification/websocket.md) specifications define the messages. The Python server implements them. The [wire version](./specification/server-api.md#wire-version) `/v1` supports engine protocol `0.2.x`. These numbers can change independently. A formal OpenAPI description is still on the roadmap.
+The [HTTP](./specification/server-api.md) and [WebSocket](./specification/websocket.md) specifications define the messages. The Python server implements them. [Try both from JavaScript](./tools/javascript.md). The [wire version](./specification/server-api.md#wire-version) `/v1` supports engine protocol `0.2.x`. These numbers can change independently. A formal OpenAPI description is still on the roadmap.
 
 ### G.5.2 Keep the two interfaces in step {#g-5-2}
 

@@ -573,6 +573,9 @@ jobs:
       - name: Check formatting (oxfmt)
         working-directory: docs/site
         run: pnpm format:check
+      - name: Check the JavaScript clients and replay caption updates
+        working-directory: docs/site
+        run: node --test scripts/client.test.mjs
       - name: Build the static site
         working-directory: docs/site
         env:

@@ -7,7 +7,9 @@ description: Send a WAV recording in chunks, read updates while sending, and dis
 
 Use one connection per recording. Send the audio format as JSON text, the samples as binary messages, then `end` as text. Read replies while sending. The server can wait for audio before it sends its first reply.
 
-[Start the local server](./http.md#start) in one terminal. In another, activate the same environment. This client uses Python 3.11 or later, the `websockets` library from the `server` extra, and Standard ASR's helpers for handling caption updates. The client doesn't load the engine.
+This client uses Python 3.11 or later, the `websockets` library from the `server` extra, and Standard ASR's helpers for handling caption updates. To build a client without Python, [try the Node.js example](./javascript.md).
+
+[Start the local server](./http.md#start) in one terminal. In another, activate the same environment. Only the server loads the engine.
 
 ## Choose the format {#audio-format}
 
@@ -108,6 +110,6 @@ Include `options` in the first message. For example, if the model accepts a lang
 
 A normal socket close alone cannot tell you whether transcription succeeded. The script waits for `done` and keeps reading until the server closes because the last diagnostics can follow the terminal event. It prints diagnostics as they arrive. When storing diagnostics, replace any previous `diagnostics_truncated` summary with the newest one.
 
-A server error has `message` and `code`. For example, `unknown_model` means the server couldn't find that key. An engine error event has `recoverable`. A recoverable `content_lost` means the server can continue but some audio is missing. Keep the warning with the transcript. See both [error formats](../specification/websocket.md#ws-4-2).
+A server error has `message` and `code`. For example, `unknown_model` means the server could not find that key. An engine error event has `recoverable`. A recoverable `content_lost` means the server can continue but some audio is missing. Keep the warning with the transcript. See both [error formats](../specification/websocket.md#ws-4-2).
 
 For a long recording or a remote deployment, check the [server and transport limits](../specification/websocket.md#ws-4-4). Apply your own connection and job timeouts. Protect access to the [WebSocket route](../specification/server-safety.md#access) along with HTTP.

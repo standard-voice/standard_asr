@@ -5,11 +5,11 @@ description: Connect to /v1/stream, send audio, apply transcript updates, and di
 
 # 4. WebSocket protocol {#ws-4}
 
-Connect to `/v1/stream/{model}`, using the full model key, including the slash. For example, the path for `example/live` is `/v1/stream/example/live`. Each connection carries one transcription. The [server's access rules](./server-api.md#1-security--limits) and [protocol version](./server-api.md#wire-version) apply.
+Connect to `/v1/stream/{model}`, [encoding the two parts of the model key](./server-api.md#3-rest-endpoints) and keeping the slash. For example, the path for `example/live` is `/v1/stream/example/live`. Each connection carries one transcription. The [server's access rules](./server-api.md#1-security--limits) and [protocol version](./server-api.md#wire-version) apply.
 
 The client sends a text frame describing the audio, binary frames carrying the samples, then a text frame to end input. Read replies while sending. There is no required acknowledgment, so waiting for a reply before sending the first sample can stall both sides.
 
-A frame here means one complete WebSocket message as seen by the application. The transport may split it into smaller pieces.
+A frame here means one complete WebSocket message as seen by the application. The transport may split it into smaller pieces. For working clients, see [JavaScript](../tools/javascript.md) and [Python](../tools/websocket.md).
 
 ## 4.1 Frame protocol {#ws-4-1}
 

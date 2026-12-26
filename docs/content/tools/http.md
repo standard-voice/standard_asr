@@ -7,6 +7,8 @@ description: Run the reference server on your machine, submit a file or a JSON r
 
 Use the reference server when your application and the recognizer run in different processes. The machine running the server needs the plugin, its configuration, and any model files. The client needs an HTTP library. These examples use two terminals on the same machine.
 
+This page uses curl and Python with faster-whisper. To try the server with a model that comes with the software, [send a recording from JavaScript](./javascript.md).
+
 ## Start the server {#start}
 
 In the first terminal, activate the environment from the [first transcription](../quickstart.md). Install the [`server` extra](../installation.md#server-extra) in that environment. Check the model and start the service.
@@ -37,7 +39,7 @@ curl --fail-with-body http://127.0.0.1:8000/v1/models
 curl --fail-with-body http://127.0.0.1:8000/v1/capabilities/faster-whisper/tiny
 ```
 
-Health returns `{"status":"ok"}` when the service responds. Find `faster-whisper/tiny` in the `key` field of a model record. Keep the slash in the key when building a URL. The capabilities response describes the class. For this upload look for `batch.supported`. The first request that uses the model can still fail if the plugin cannot load it.
+Health returns `{"status":"ok"}` when the service responds. Find `faster-whisper/tiny` in the `key` field of a model record. When [building a URL](../specification/server-api.md#3-rest-endpoints), encode each part and keep the slash. The capabilities response describes the class. For this upload look for `batch.supported`. The first request that uses the model can still fail if the plugin cannot load it.
 
 ## Send a file {#form}
 

@@ -9,6 +9,8 @@ The [reference server](./cli.md#standard-asr-serve) accepts one recording per HT
 
 This page, [server limits and error details](./server-safety.md), and the WebSocket protocol define the wire API. Implementation notes refer to the FastAPI server in `standard_asr.toolchain.server`, available with the `server` extra. Start it with `standard-asr serve` or `standard_asr.toolchain.server.run()`.
 
+For complete clients, see [HTTP and WebSocket in JavaScript](../tools/javascript.md) or [upload a recording with curl](../tools/http.md#form).
+
 ## 1. Security and limits {#1-security--limits}
 
 The server accepts unauthenticated requests, including requests to transcribe audio. Before allowing access beyond localhost, operators MUST use a reverse proxy with authentication and rate limiting. See [access requirements](./server-safety.md#access), [byte limits](./server-safety.md#byte-limits), and [operator logs](./server-safety.md#operator-logs).
@@ -53,6 +55,8 @@ For `diarization`, omitting the field or setting it to `null` makes no request. 
 
 Success returns HTTP 200 and JSON. In a path, replace `{model}` with the complete key from `GET /v1/models`, including the slash. For example, `example/english` gives `/v1/metadata/example/english`. A default preset has a trailing slash, as in `example/`.
 
+Encode each part of the key as a URL path component. Keep the slash between them. A literal `%` in a preset name is part of its name. For example, `example/v%31` needs the path `/v1/metadata/example/v%2531`. Sending `v%31` in a URL would select `v1`. This rule also applies to [WebSocket URLs](./websocket.md). In form and JSON bodies, send the original key.
+
 The four per-model GET requests load the selected engine class and check its protocol version without constructing the engine. The responses describe declarations. They cannot tell you which credentials the operator supplied, which files are present, or which features an instance enables.
 
 ### 3.1 `GET /v1/health` {#31-get-v1health}
@@ -71,6 +75,10 @@ Returns an array of `ModelInfo` records sorted by key. An empty registry yields 
 ```
 
 The server reads installed entry point names without importing the plugins or checking their protocol versions. The Python server selects a registry once when creating the app. Restart it after installing a plugin.
+
+To build a model picker, use `key` in the per-model paths below. Ask for [capabilities](#35-get-v1capabilitiesmodel) to decide which options to show and [metadata](#321-get-v1metadatamodel) to see which file operations the plugin declares.
+
+There are no standard response fields for `selectable_languages` or accepted audio formats. A model can accept a language option without accepting a particular language. For a language menu or a microphone setup, get these details from the operator. There is no endpoint to check file status or start an explicit download. A transcription request can still trigger a download when the plugin and [download policy](./download-policy.md) allow it.
 
 ### 3.2.1 `GET /v1/metadata/{model}` {#321-get-v1metadatamodel}
 
