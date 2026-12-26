@@ -759,10 +759,18 @@ def test_cli_examples_run_with_an_installed_preset(
     from standard_asr.toolchain import cli
 
     page = (_PAGES / path).read_text(encoding="utf-8")
+    checked_files = False
     for block in re.findall(r"```bash\n(.*?)```", page, re.DOTALL):
-        for line in block.replace("\\\n", " ").splitlines():
+        lines = block.replace("\\\n", " ").splitlines()
+        for index, line in enumerate(lines):
             command, *args = shlex.split(line)
             assert command == "standard-asr"
+            if "--require-ready" in args:
+                assert args[0] == "status" and args[-1] == "&&"
+                following = shlex.split(lines[index + 1])
+                assert following[:3] == ["standard-asr", "transcribe", args[1]]
+                checked_files = True
+                args = args[:-1]
             assert cli.main(args) == 0
             output = capsys.readouterr()
             if "--json" in args:
@@ -771,6 +779,8 @@ def test_cli_examples_run_with_an_installed_preset(
                 assert result.words is None
             elif args[0] == "transcribe":
                 assert output.out == "Decoded 16000 samples\n"
+    if path == "tools/command-line.md":
+        assert checked_files
 
 
 def test_http_client_posts_encoded_file_and_reads_nested_result(
