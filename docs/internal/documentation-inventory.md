@@ -129,8 +129,8 @@
 | --- | --- | --- | --- | --- |
 | `docs/site/README.md` | 建置與發佈 | 版本與驗證細節不足 | 依 CI 說明導覽、搜尋及連結 | 待核 |
 | `docs/internal/work_doc/sample.py` | 原型程式 | 舊匯入與 options | 標明年代，另給可執行範例 | 待核 |
-| `docs/site/app/(home)/page.tsx` | 首頁 | 範例不完整 | 改用能執行的呼叫 | 待核 |
-| `docs/site/components/streaming-timeline.tsx` | 互動字幕 | 空格、終態及顯示順序 | 以事件重播比對 | 待核 |
+| `docs/site/app/(home)/page.tsx` | 首頁 | 範例不完整 | 兩種語言的需求、實測清單、共用呼叫與適用界線 | 實測各入口、九個鍵、兩段程式與手機排版 |
+| `docs/site/components/streaming-timeline.tsx` | 互動字幕 | 空格、終態及顯示順序 | 改為可前進、倒退、跳步的中段替換。明示空位與終態 | 六種寬度、九步與 Python 比對 |
 | `docs/content/meta.json` | 全站導覽 | 手冊與規格混讀 | 總覽、首次轉錄、安裝和選外掛優先，再按工作和規格分組 | 桌面與手機、六組導覽的建置檢查 |
 
 ## 原 protocol.md 的章節去向（基準行號）
@@ -286,8 +286,13 @@
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/choose-a-plugin.md` | 手上有應用程式的使用者 | 只說要裝外掛，沒有說要裝在哪裡 | 區分應用程式、Python 環境和伺服器，評估語言與音訊去向 | 兩個安裝環境的 list、show、status，以及網頁入口 |
-| `tests/test_docs_apps.py` | 應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 含無模型、加入外掛、選鍵與拒絕下載等分支，型別檢查通過 |
+| `tests/test_docs_apps.py` | 應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 18 項，含選單、首頁事件和字幕修訂 |
 | `docs/content/two-engines.md` | 應用開發者試用第二個引擎 | 舊例只改一個常數並假定模型可用 | 提供測試錄音與可執行的選單，先比較能力再選擇下載 | Python 3.13，2→9 個選項，第二種權重未取得 |
 | `docs/examples/pocketsphinx/pyproject.toml` | 直接安裝教學結果 | 從三篇作者文件組合檔案妨礙試用 | 獨立套件，只註冊兩個辨識預設 | 建置、安裝、pip check、CLI 合規 |
 | `docs/examples/pocketsphinx/my_engine.py` | 比較錄音與串流辨識 | 不能把固定測試回傳當作真實逐字稿 | 整理兩種預設，拿掉固定回應，使用 from_env | 獨立環境真實錄音與 CI 替身 |
-| `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 測教學區塊、已安裝範例的宣告和兩種音訊輸入 | 18 項與 Pyright |
+| `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 測教學區塊、已安裝範例的宣告和兩種音訊輸入 | 19 項、Pyright 和真實解碼 |
+| `docs/site/components/caption-steps.json` | 試讀事件序列 | 部分事件少穩定文字與分隔空白 | 重寫同一場景，附各步顯示原因 | Python 事件型別、合規、重播與瀏覽器 |
+| `docs/site/app/(home)/layout.tsx` | 首頁導覽 | 主要入口埋在頁尾 | 提供文件、Python API 和規格入口 | 桌面與手機 |
+| `docs/site/app/layout.tsx` | 網站描述 | 未表明如何接入 | 標明 Python、HTTP 和 WebSocket | 建置和 HTML |
+| `docs/site/lib/layout.shared.tsx` | 導覽列辨識 | 極小圖示重複顯示專案名稱 | 顯示一次名稱與原有藍色標記 | 日夜模式 |
+| `docs/site/components/code-card.tsx` | 兩端接入範例 | 手機範例右側遭截斷 | 縮短範例與調整首頁程式碼卡片分行 | 320、375 和桌面寬度 |

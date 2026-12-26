@@ -448,6 +448,30 @@ def test_installable_example_matches_the_two_recognizers(
     assert capsys.readouterr().out.splitlines().count("Result 6400 meters") == 2
 
 
+def test_home_page_shows_both_sides_of_a_transcription(
+    live_preset: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Run the app with the guide's engine, then substitute the abbreviated hook."""
+    from standard_asr import TranscriptionResult
+    from standard_asr.audio.wire import pcm16_encode
+
+    path = _GUIDE.parents[2] / "site" / "app" / "(home)" / "page.tsx"
+    page = path.read_text(encoding="utf-8")
+    programs = dict(re.findall(r"const (APP_CODE|PLUGIN_CODE) = `(.*?)`;", page, re.DOTALL))
+    namespace: dict[str, Any] = {
+        "Decoder": vars(sys.modules["pocketsphinx"])["Decoder"],
+        "pcm16_encode": pcm16_encode,
+        "TranscriptionResult": TranscriptionResult,
+    }
+    exec(compile(programs["APP_CODE"], str(path), "exec"), namespace)
+    output = capsys.readouterr().out
+    assert output.startswith("my-engine/english\nmy-engine/live\n6400 meters\naudio_conversion ")
+    exec(compile(programs["PLUGIN_CODE"], str(path), "exec"), namespace)
+    live_preset["English"]._transcribe = namespace["_transcribe"]
+    exec(compile(programs["APP_CODE"], str(path), "exec"), namespace)
+    assert capsys.readouterr().out == output
+
+
 def test_guide_replacement_events() -> None:
     from standard_asr.compliance import assert_stable_text_invariant, check_event_sequence
     from standard_asr.runtime.streaming import reduce_event

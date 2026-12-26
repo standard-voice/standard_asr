@@ -9,7 +9,8 @@ export const metadata: Metadata = {
     template: `%s | ${appName}`,
     default: appName,
   },
-  description: 'The open standard interface between applications and speech-recognition engines.',
+  description:
+    'Discover speech engines, transcribe recordings, and build live captions with Standard ASR in Python or over HTTP and WebSocket.',
 };
 
 export default function Layout({ children }: LayoutProps<'/'>) {

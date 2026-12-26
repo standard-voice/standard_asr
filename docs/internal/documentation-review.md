@@ -508,3 +508,9 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 舊首頁 `app/(home)/page.tsx:21–44` 在程式最後建立第二個實例，沒有再轉錄。後續驗證也發現安裝者要跨三篇作者教學組合可用的本機範例。把作者範例的成品放在 `docs/examples/pocketsphinx/`，只保留 `english` 和 `live`，不註冊回傳固定文字的 `base`。兩個檔案由讀者選擇安裝，不在核心依賴中，也沒有發行此套件。可下載的通用專案範本仍是 G.2.3 的待辦。測試逐項比對範例和教學的宣告、設定與兩種輸入。第三方套件及測試錄音均取自前述上游，未把權重或錄音加入儲存庫。
 
 從 `two-engines.md` 取出程式和命令，在乾淨的 Linux x86-64 CPython 3.13.18 環境以工作區的原始碼代替尚未發佈的遠端版本。只有核心時選單提示安裝外掛。安裝範例後有兩個鍵。`speech.wav` 轉錄出 `go forward ten meters`，分塊辨識最後改成 `go forward ten years`。加入 `std-faster-whisper@e54f0d5` 後同一個 `pick.py` 顯示九個鍵，`faster-whisper/tiny` 可指定語言並支援即時輸入和輸出。停用下載時缺少權重，程式給出 `downloads_disabled` 和狀態查詢命令，切回 `my-engine/english` 仍可完成辨識。未把列出第二種引擎算成第二種模型成功辨識。
+
+## 從首頁判斷能否採用
+
+原 `docs/site/app/(home)/page.tsx` 的安裝指令缺外掛，`End users` 在桌面和手機都連到開發環境設定。新版把讀者分流到雙引擎試用、製作外掛和既有應用的選擇。以記者想加入西班牙文為例。九個鍵逐一跑過。`distil-large-v3` 也允許每次選語言，卻沒有 `es`。依 LANG R1、R2 把兩項一起查。應用和外掛的程式碼分別以教學替身和 PocketSphinx 跑過。右邊的片段只示範辨識步驟，連回完整的檔案。
+
+原 `components/streaming-timeline.tsx` 把中間結果分開顯示，掩蓋接合時少空格的錯誤，並把 `done` 當成最後畫面一定等於結果。依 ST §4.2、§5.2 及 TR.1，改為能倒退的九步示例。B 撤回後先預留 D、E，再讓 E 先到。測試把相同事件交給 `check_event_sequence`、`reduce_event` 和 `StreamReducer`。Chromium 在 320、375、768、1024、1366、1440 像素逐步核對顯示順序與文字。首次手機檢查首頁兩份程式碼都有橫向捲動。修正後在 320、375 重讀，無須橫移。未修改 Fumadocs 行為。

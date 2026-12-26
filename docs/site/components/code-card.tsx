@@ -22,7 +22,7 @@ export async function CodeCard({
         {title}
       </figcaption>
       <div
-        className="landing-code overflow-x-auto p-4 text-[13px] leading-relaxed"
+        className="landing-code overflow-x-auto py-3 text-[12px] leading-relaxed sm:p-4 sm:text-[13px] [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </figure>
