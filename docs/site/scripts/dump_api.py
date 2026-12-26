@@ -42,6 +42,18 @@ MODULE_PAGES = [
     "standard_asr",
 ]
 
+# These methods have leading underscores because the core calls them.
+# Plugin authors need their signatures to implement the public contract.
+_AUTHOR_HOOKS = {
+    "standard_asr.runtime.interface.EngineBase": {
+        "_transcribe",
+        "_start_transcription",
+        "_artifact_requirements",
+        "_acquire_artifacts",
+    },
+    "standard_asr.runtime.streaming.TranscriptionSession": {"_open", "_close", "_produce"},
+}
+
 # Sphinx-style roles that appear in docstrings. Each becomes a neutral
 # ``xref:`` Markdown link the renderer resolves against the symbol index.
 _ROLE_RE = re.compile(r":(?:class|func|meth|mod|data|attr|exc):`(~?)([A-Za-z0-9_.]+)`")
@@ -94,8 +106,8 @@ def _annotation_tokens(
     if annotation is None:
         return None
     if isinstance(annotation, str):
-        # A stringized forward reference keeps its quotes in the source;
-        # the published annotation is the name, not the string literal.
+        # A forward reference can be a quoted string. Display the name
+        # without the surrounding quotes.
         stripped = annotation.strip()
         if len(stripped) >= 2 and stripped[0] == stripped[-1] and stripped[0] in "'\"":
             stripped = stripped[1:-1]
@@ -184,7 +196,7 @@ def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
         elif kind == "admonition":
             description = section.value.description
             # A doctest body (Google's singular "Example:") is code, not
-            # prose: fence it, or the renderer parses ">>>" as a blockquote.
+            # prose. Fence it to keep the prompts intact.
             if description.lstrip().startswith(">>>"):
                 value = f"```python\n{description}\n```"
             else:
@@ -221,17 +233,17 @@ def _source_location(obj: griffe.Object) -> dict[str, Any] | None:
     return {"file": f"src/{filepath}", "line": obj.lineno}
 
 
-def _parameters(func: griffe.Function) -> list[dict[str, Any]]:
+def _parameters(function: griffe.Function) -> list[dict[str, Any]]:
     """Serialize a function's parameters.
 
     Args:
-        func: The griffe function.
+        function: The griffe function.
 
     Returns:
         Parameter dicts in declaration order, ``self`` and ``cls`` excluded.
     """
     params: list[dict[str, Any]] = []
-    for param in func.parameters:
+    for param in function.parameters:
         if param.name in {"self", "cls"}:
             continue
         kind = param.kind.value if param.kind else "positional or keyword"
@@ -249,11 +261,11 @@ def _parameters(func: griffe.Function) -> list[dict[str, Any]]:
     return params
 
 
-def _serialize_function(func: griffe.Function, name: str) -> dict[str, Any]:
+def _serialize_function(function: griffe.Function, name: str) -> dict[str, Any]:
     """Serialize a function or method.
 
     Args:
-        func: The resolved griffe function.
+        function: The resolved griffe function.
         name: The name to publish (the alias name on a facade page).
 
     Returns:
@@ -262,41 +274,66 @@ def _serialize_function(func: griffe.Function, name: str) -> dict[str, Any]:
     return {
         "kind": "function",
         "name": name,
-        "async": "async" in func.labels,
-        "labels": sorted(func.labels),
-        "parameters": _parameters(func),
-        "returns": _annotation_tokens(func.returns),
-        "docstring": _docstring_sections(func),
-        "source": _source_location(func),
+        "async": "async" in function.labels,
+        "labels": sorted(function.labels),
+        "parameters": _parameters(function),
+        "returns": _annotation_tokens(function.returns),
+        "docstring": _docstring_sections(function),
+        "source": _source_location(function),
     }
+
+
+def _factory_default(text: str) -> str:
+    """Describe a default factory without calling it.
+
+    Args:
+        text: The factory expression from a field declaration.
+
+    Returns:
+        A call to the named factory or the expression a zero-argument lambda returns.
+    """
+    expression = ast.parse(text, mode="eval").body
+    if not isinstance(expression, ast.Lambda):
+        return f"{text}()"
+    if ast.unparse(expression.args):
+        return text
+    body = expression.body
+    if isinstance(body, ast.Call) and ast.unparse(body.func) == "cast" and len(body.args) == 2:
+        body = body.args[1]
+    return ast.unparse(body)
 
 
 def _attribute_value_facts(value: str | griffe.Expr | None) -> dict[str, Any]:
     """Unpack an attribute's assigned value into display facts.
 
-    A top-level pydantic ``Field(...)`` call is opened up: ``default`` or
-    ``default_factory`` becomes the shown default (absent for a required
-    field, matching pydantic's own semantics), ``description`` is kept as
-    fallback prose, and every other keyword (``gt``, ``ge``, ...) is
-    preserved verbatim as a constraint. Any other value passes through
-    unchanged as the default, so no assignment is ever hidden.
+    Extract defaults, descriptions and constraints from ``Field``,
+    ``secret_field`` and dataclass fields. Preserve other assignments
+    as written. A required field has no default.
 
     Args:
         value: The attribute's griffe value expression, if any.
 
     Returns:
-        A dict with ``default`` (``str | None``), ``constraints``
-        (``list[str]``), and ``field_description`` (``str | None``).
+        The default, constraints, optional description and, for a
+        constant defined in this module, its literal value when known.
     """
     facts: dict[str, Any] = {"default": None, "constraints": [], "field_description": None}
     if value is None:
         return facts
     if not (
         isinstance(value, griffe.ExprCall)
-        and str(value.function).rsplit(".", maxsplit=1)[-1] == "Field"
+        and str(value.function).rsplit(".", maxsplit=1)[-1] in {"Field", "secret_field", "field"}
     ):
         facts["default"] = str(value)
         return facts
+    if str(value.function) == "secret_field":
+        # Read the helper's default from its declaration just as for a
+        # direct field. Required credentials use an explicit ellipsis.
+        parent = value.function.parent if isinstance(value.function, griffe.ExprName) else None
+        if isinstance(parent, griffe.Class):
+            helper = parent.module.members.get("secret_field")
+            if isinstance(helper, griffe.Function):
+                facts["default"] = str(helper.parameters["default"].default)
     for argument in value.arguments:
         if isinstance(argument, griffe.ExprKeyword):
             name, text = argument.name, str(argument.value)
@@ -306,8 +343,16 @@ def _attribute_value_facts(value: str | griffe.Expr | None) -> dict[str, Any]:
         if name == "default":
             # A literal ``...`` default is pydantic's required marker.
             facts["default"] = None if text == "..." else text
+            expr = argument.value if isinstance(argument, griffe.ExprKeyword) else argument
+            if isinstance(expr, griffe.ExprName) and isinstance(expr.parent, griffe.Class):
+                constant = expr.parent.module.members.get(text)
+                if isinstance(constant, griffe.Attribute) and constant.path == expr.canonical_path:
+                    try:
+                        facts["resolved_default"] = repr(ast.literal_eval(str(constant.value)))
+                    except (SyntaxError, ValueError):
+                        pass  # Keep the name for expressions that need runtime evaluation.
         elif name == "default_factory":
-            facts["default"] = f"{text}()"
+            facts["default"] = _factory_default(text)
         elif name == "description":
             try:
                 facts["field_description"] = ast.literal_eval(text)
@@ -355,28 +400,38 @@ def _class_members(cls: griffe.Class) -> tuple[list[dict[str, Any]], list[dict[s
     """
     attributes: list[dict[str, Any]] = []
     methods: list[dict[str, Any]] = []
-    for name, member in cls.members.items():
+    # Include inherited fields such as supported on capability flags.
+    # A subclass can replace the annotation, the default or both.
+    members = {name: obj for base in reversed(cls.mro()) for name, obj in base.members.items()}
+    members.update(cls.members)
+    hooks = _AUTHOR_HOOKS.get(cls.path, set())
+    for name, member in members.items():
         if member.is_alias:
             continue
-        # Private members stay private, but a documented dunder is public
-        # protocol surface (__aenter__, __iter__, ...): publish it.
-        if name.startswith("_") and not (
+        # Keep documented protocol methods such as __aenter__ on the
+        # class that declares them. The class record includes __init__.
+        protocol_method = (
             name.startswith("__")
             and name.endswith("__")
             and name != "__init__"
+            and name in cls.members
             and member.is_function
             and member.docstring is not None
-        ):
+        )
+        if name.startswith("_") and name not in hooks and not protocol_method:
             continue
         # griffe represents a @property as an Attribute carrying the
         # "property" label, so it lands in the attributes group -- the
         # right one: its rendering is attribute access, not a call.
-        if member.is_attribute:
-            attributes.append(_serialize_attribute(member, name))  # type: ignore[arg-type]
-        elif member.is_function:
+        if isinstance(member, griffe.Attribute):
+            attributes.append(_serialize_attribute(member, name))
+        elif isinstance(member, griffe.Function):
             if member.docstring is None:
                 continue
-            methods.append(_serialize_function(member, name))  # type: ignore[arg-type]
+            method = _serialize_function(member, name)
+            if name in hooks:
+                method["labels"].append("plugin-hook")
+            methods.append(method)
     return attributes, methods
 
 
@@ -391,7 +446,9 @@ def _serialize_class(cls: griffe.Class, name: str) -> dict[str, Any]:
         The neutral class record.
     """
     attributes, methods = _class_members(cls)
-    init = cls.members.get("__init__")
+    init = cls.all_members.get("__init__")
+    if isinstance(init, griffe.Alias):
+        init = init.final_target
     parameters: list[dict[str, Any]] = []
     init_sections: list[dict[str, Any]] = []
     # Merge __init__ into the class record the way mkdocstrings'
@@ -418,7 +475,19 @@ def _serialize_class(cls: griffe.Class, name: str) -> dict[str, Any]:
         for item in section["items"]
     }
     parameter_names = {parameter["name"] for parameter in parameters}
+    data_model = any(
+        isinstance(base, griffe.ExprName) and base.canonical_path == "pydantic.BaseModel"
+        for owner in (cls, *cls.mro())
+        for base in owner.bases
+    )
     for attr in attributes:
+        if (
+            data_model
+            and "property" not in attr["labels"]
+            and "instance-attribute" in attr["labels"]
+            and attr["annotation"] is not None
+        ):
+            attr["labels"].append("field")
         own_text = any(section["kind"] == "text" for section in attr["docstring"])
         attr["published"] = (
             attr["name"] in described
@@ -446,7 +515,7 @@ def _module_member_names(module: griffe.Module) -> list[str]:
 
     Returns:
         ``__all__`` order when the module declares it; otherwise the
-        public, locally defined members in source order.
+        public, locally defined members in source order, except loggers.
 
     Raises:
         RuntimeError: If ``__all__`` declares a name griffe cannot see.
@@ -465,7 +534,14 @@ def _module_member_names(module: griffe.Module) -> list[str]:
     names = [
         name
         for name, member in module.members.items()
-        if not name.startswith("_") and not member.is_alias and not member.is_module
+        if not name.startswith("_")
+        and not member.is_alias
+        and not member.is_module
+        and not (
+            isinstance(member, griffe.Attribute)
+            and isinstance(member.value, griffe.ExprCall)
+            and member.value.function.canonical_path == "logging.getLogger"
+        )
     ]
     names.sort(key=lambda name: module.members[name].lineno or 0)
     return names
@@ -596,7 +672,7 @@ def _link_xrefs(modules: list[dict[str, Any]], symbols: dict[str, Any]) -> dict[
     exact index key, then as an anchor across all pages. An anchor match
     counts only when every candidate is the same symbol (one canonical
     path); the winner is the earliest key, so the ``MODULE_PAGES`` priority
-    order decides which page a multiply-documented symbol links to. An
+    order decides which page documents a symbol with several names. An
     ambiguous or unknown target is left as written; the renderer keeps the
     code-span label and drops the link.
 

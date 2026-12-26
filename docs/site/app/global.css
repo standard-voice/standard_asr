@@ -92,6 +92,12 @@
   background: transparent !important;
 }
 
+/* A wrapped annotation keeps the return type visible on a phone. */
+.api-signature pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Shiki blocks embedded in docstring prose (Prose / callout content in
    components/api.tsx). The typography layer styles bare `code` as an
    inline chip, which fragments a wrapped code line into per-line boxes;

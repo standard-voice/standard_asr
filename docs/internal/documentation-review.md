@@ -282,3 +282,11 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 原第 116–231 行的特定版本 CLI 輸出改為可執行命令與讀法。第 232–335 行用了省略號當錄音和事件，改成 `engine-authors/compliance.md` 用真實模型執行。合規報告無錯誤可能包含跳過項目，合法的終態錯誤也可能通過事件序列檢查。程式另查 `done`，並提醒比對錄音。保留 CLI 顯示的原始指南路徑及兩個 Python 檢查入口。
 
 從第一個類別改為有具體回傳註解的工廠，和兩個具名類別打入同一個 wheel。在另一個乾淨環境安裝，重跑讀取宣告、實例、檔案、錄音、`--include-bridge`、`check_transcription_result`、`check_event_sequence` 和 `pip check`。完整測試 2,944 項、行與分支 100%，`prek run --all-files` 通過。站點 53 頁通過 lint、格式、API 產生、型別、建置、投影檢查與離線連結檢查。瀏覽器逐一測試當時 156 個已遷移錨點和關閉 JavaScript 的備援。
+
+## 參考頁能不能取代翻原始碼
+
+原本的 `docs/site/scripts/dump_api.py` 只走類別直接宣告的成員，並排除所有單底線方法。引擎作者看不到 `EngineBase` 的四個實作方法和 `TranscriptionSession` 的三個方法。應用開發者也無法從 `DiarizationCapability` 確認 `supported` 的型別與預設值。依據是 `runtime/interface.py` 的 `_artifact_requirements`、`_acquire_artifacts`、`_transcribe`、`_start_transcription`，`runtime/streaming.py` 的 `_open`、`_produce`、`_close`，以及 `contract/capabilities.py` 的 `_FlagLikeNode`。以下 Python 模組路徑都相對於 `src/standard_asr/`。
+
+我讓產生器只公開這七個供外掛實作的底線方法，按 Python 的方法解析順序合併欄位與繼承的建構式。欄位區分必填、預設為 `None` 和屬性。像 `StreamDeadlines.done_timeout` 同時列出來源常數和實際秒數。`secret_field` 的預設值取自函式宣告。產生器只解析原始碼，不執行預設工廠。另以獨立測試匯入實際類別，核對 `model_fields` 的欄位集合、必填條件與預設值。首次掃描全部模組涵蓋 49 個模型、207 欄。沒有修改任何模型。
+
+舊欄位表的名稱和型別不能折行。手機上要把其他兩欄捲出畫面才能讀說明。改用逐欄定義清單，點連結時一併顯示所屬類別。方法標題保留類別，簽名改用已繫結的方法名，避免產生 `def Class.method(...)` 這種無效的 Python 寫法。`tests/test_dump_api.py` 與網站匯出檢查涵蓋這些介面及其搜尋位置。

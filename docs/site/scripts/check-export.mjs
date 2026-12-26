@@ -23,10 +23,13 @@ async function expect(file, needles) {
 // a schema field (prose-less fields once vanished; described ones lost
 // their signatures off-page) and a module docstring (once HTML-only).
 const FIELD = 'StreamDeadlines.done_timeout';
+const INHERITED = 'DiarizationCapability.supported';
+const HOOK = 'TranscriptionSession._produce';
 const MODULE_DOC = 'Full-duplex streaming transcription protocol';
-await expect('docs/reference/streaming/index.html', [`id="${FIELD}"`, MODULE_DOC]);
-await expect('api/search', [FIELD, MODULE_DOC]);
-await expect('llms-full.txt', [`#### ${FIELD}`, MODULE_DOC]);
+await expect('docs/reference/streaming/index.html', [`id="${FIELD}"`, `id="${HOOK}"`, MODULE_DOC]);
+await expect('docs/reference/capabilities/index.html', [`id="${INHERITED}"`]);
+await expect('api/search', [FIELD, HOOK, INHERITED, MODULE_DOC]);
+await expect('llms-full.txt', [`#### ${FIELD}`, `#### ${HOOK}`, `#### ${INHERITED}`, MODULE_DOC]);
 
 // A legacy fragment translates end to end: the old spec URL's stub maps
 // the old mkdocs heading id to an id the new page actually renders.

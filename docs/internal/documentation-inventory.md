@@ -199,3 +199,11 @@
 | `docs/content/engine-authors/streaming.md` | 讓引擎接收即時音訊 | 整段與增量輸入的責任混淆 | 兩種輸入、同一會話類別 | 真實辨識與可控制測試，含不完整取樣 |
 | `docs/content/engine-authors/events.md` | 送出正確更新 | 穩定、替換和錯誤條件散落 | 依時間順序重排，連 ST 與應用重播 | 合規重播、讀序、終態與字元邊界 |
 | `docs/content/engine-authors/compliance.md` | 外掛行為驗證 | 原測試留白 | 舊入口點指南測試與介接指南串流斷言 | 裝好 wheel 後重播，另查終態與跳過項目 |
+
+## 參考文件產生與顯示
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/site/scripts/dump_api.py` | Python 簽名和欄位 | 漏繼承欄位、外掛方法和部分預設值 | 補齊實作方法與欄位。以模型執行結果比對 | 18 項測試通過，另比對 207 個欄位 |
+| `docs/site/components/api.tsx` | 參考頁 | 手機表格超寬、名稱截斷、方法簽名無效 | 改用可折行的定義清單，深層連結帶出類名 | 360 與 1280 像素各測四個連結，無超寬 |
+| `docs/site/lib/api-text.ts` | 搜尋和文字匯出 | 部分欄位看不出能否省略 | 與頁面共用欄位及方法資訊 | 已檢查 HTML、搜尋與 Markdown |

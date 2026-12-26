@@ -397,3 +397,75 @@ def test_bare_name_resolves_when_every_candidate_is_one_symbol(facade: dict[str,
     facade_text = json.dumps(facade["modules"][0]["docstring"])
     assert "(xref:Thing)" in facade_text
     assert facade["unresolved"] == {"Thing": 1}
+
+
+@pytest.fixture(scope="module")
+def reference() -> list[dict[str, Any]]:
+    """Read the package the same way the site does, before it resolves links."""
+    pkg = griffe.load("standard_asr", docstring_parser=griffe.Parser.google, resolve_aliases=True)
+    return [
+        dump_api._serialize_module(dump_api._module_page(pkg, path))
+        for path in dump_api.MODULE_PAGES
+    ]
+
+
+def test_reference_matches_model_fields(reference: list[dict[str, Any]]) -> None:
+    """Check inherited fields, required inputs and defaults against the installed models."""
+    import inspect
+    from importlib import import_module
+
+    from pydantic import BaseModel
+
+    checked: set[type[BaseModel]] = set()
+    for module in reference:
+        public = import_module(module["path"])
+        for record in module["members"]:
+            if record["kind"] != "class":
+                continue
+            cls = getattr(public, record["name"])
+            if not inspect.isclass(cls) or not issubclass(cls, BaseModel) or cls in checked:
+                continue
+            checked.add(cls)
+            fields = {
+                attr["name"]: attr
+                for attr in record["attributes"]
+                if attr["published"] and "field" in attr["labels"]
+            }
+            assert fields.keys() == cls.model_fields.keys(), cls
+            for name, field in cls.model_fields.items():
+                row = fields[name]
+                value = row.get("resolved_default", row["default"])
+                assert (value is None) == field.is_required(), (cls, name)
+                if field.default_factory is not None:
+                    factory = field.default_factory
+                    expected = (
+                        repr(field.get_default(call_default_factory=True))
+                        if factory.__name__ == "<lambda>"
+                        else f"{factory.__name__}()"
+                    )
+                    assert value == expected, (cls, name)
+                elif not field.is_required():
+                    assert value == repr(field.default), (cls, name)
+
+    assert {"DiarizationCapability", "StreamDeadlines", "TranscriptionResult"} <= {
+        cls.__name__ for cls in checked
+    }
+
+
+def test_reference_includes_plugin_hooks(reference: list[dict[str, Any]]) -> None:
+    """An engine author can find each hook under its base class."""
+    hooks = {
+        member["name"]: {
+            method["name"] for method in member["methods"] if "plugin-hook" in method["labels"]
+        }
+        for module in reference
+        for member in module["members"]
+        if member["kind"] == "class"
+    }
+    assert hooks["EngineBase"] == {
+        "_transcribe",
+        "_start_transcription",
+        "_artifact_requirements",
+        "_acquire_artifacts",
+    }
+    assert hooks["TranscriptionSession"] == {"_open", "_produce", "_close"}

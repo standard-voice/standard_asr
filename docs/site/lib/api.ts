@@ -16,6 +16,8 @@ export interface NamedItem {
   annotation: Annotation;
   description: string;
   default?: string;
+  status?: 'Required' | 'Property';
+  defaultName?: string;
   constraints?: string[];
 }
 
@@ -60,6 +62,7 @@ export interface ApiAttribute {
   annotation: Annotation;
   /** The shown default: a pydantic Field() call arrives pre-unpacked. */
   default: string | null;
+  resolved_default?: string;
   /** Leftover Field() keywords (gt, ge, ...), verbatim `name=value`. */
   constraints: string[];
   /** Field(description=...), the fallback when no docstring prose exists. */

@@ -52,9 +52,9 @@ export function parameterParts(parameters: ApiParameter[]): string[] {
   return parts;
 }
 
-export function signatureOf(fn: ApiFunction, owner?: string): string {
+export function signatureOf(fn: ApiFunction): string {
   const parts = parameterParts(fn.parameters);
-  const name = owner ? `${owner}.${fn.name}` : fn.name;
+  const name = fn.name;
   const returns = fn.returns ? ` -> ${annotationText(fn.returns)}` : '';
   const prefix = fn.async ? 'async def' : 'def';
   // The binding decorators are part of the calling contract; `cls` and
@@ -176,27 +176,30 @@ export function mergedAttributeRows(cls: ApiClass): NamedItem[] {
     let description = doc?.description ?? '';
     if (!description && own?.kind === 'text') description = own.value;
     if (!description && attr.field_description) description = attr.field_description;
+    const required = attr.labels.includes('field') && attr.default === null;
     rows.push({
       name: attr.name,
       annotation: attr.annotation ?? doc?.annotation ?? null,
       description,
-      default: attr.default ?? doc?.default,
+      default: attr.resolved_default ?? attr.default ?? undefined,
+      defaultName: attr.resolved_default ? (attr.default ?? undefined) : undefined,
+      status: required ? 'Required' : attr.labels.includes('property') ? 'Property' : undefined,
       constraints: attr.constraints.length > 0 ? attr.constraints : undefined,
     });
   }
-  // Documented names with no typed counterpart still render: the
-  // capability classes describe fields inherited from their base here.
+  // Some attributes exist only in the class docstring.
   for (const [name, item] of documented) {
     if (!typed.has(name)) rows.push(item);
   }
-  return rows;
+  return rows.toSorted((a, b) => Number(a.status === 'Property') - Number(b.status === 'Property'));
 }
 
 function fieldSignature(row: NamedItem): string {
   let sig = row.name ?? '';
   if (row.annotation) sig += `: ${annotationText(row.annotation)}`;
   if (row.default !== undefined) sig += ` = ${row.default}`;
-  if (row.constraints?.length) sig += `  # ${row.constraints.join(', ')}`;
+  const details = [row.status, row.defaultName, ...(row.constraints ?? [])].filter(Boolean);
+  if (details.length > 0) sig += `  # ${details.join(', ')}`;
   return sig;
 }
 
@@ -226,7 +229,7 @@ export function apiModuleToMarkdown(module: ApiModuleData): string {
       }
       for (const method of member.methods) {
         blocks.push(`#### ${member.name}.${method.name}`);
-        blocks.push(`\`\`\`python\n${signatureOf(method, member.name)}\n\`\`\``);
+        blocks.push(`\`\`\`python\n${signatureOf(method)}\n\`\`\``);
         const text = sectionsToMarkdown(method.docstring);
         if (text) blocks.push(text);
       }
@@ -260,7 +263,7 @@ export function apiModuleStructuredData(module: ApiModuleData): StructuredData {
       for (const method of member.methods) {
         push(
           `${member.name}.${method.name}`,
-          `${signatureOf(method, member.name)}\n${sectionsToMarkdown(method.docstring)}`,
+          `${signatureOf(method)}\n${sectionsToMarkdown(method.docstring)}`,
         );
       }
     }

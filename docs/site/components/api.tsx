@@ -60,61 +60,71 @@ async function Prose({ markdown }: { markdown: string }) {
   return <div className="prose-shiki" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
-async function NamedItemsTable({
+async function NamedItems({
   items,
-  nameHeader,
   rowId,
 }: {
   items: NamedItem[];
-  nameHeader: string;
-  // Anchors the row (attribute deep links); parameters tables pass none.
   rowId?: (item: NamedItem) => string | undefined;
 }) {
   return (
-    <div className="not-prose overflow-x-auto rounded-lg border">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b bg-fd-muted/50 text-left">
-            <th className="px-3 py-2 font-medium">{nameHeader}</th>
-            <th className="px-3 py-2 font-medium">Type</th>
-            <th className="min-w-64 px-3 py-2 font-medium">Description</th>
-          </tr>
-        </thead>
-        <tbody>
-          {await Promise.all(
-            items.map(async (item, i) => (
-              <tr
-                key={i}
-                id={rowId?.(item)}
-                className="scroll-mt-24 border-b last:border-b-0 align-top"
-              >
-                <td className="px-3 py-2 whitespace-nowrap">
-                  {item.name ? <code className="text-[13px]">{item.name}</code> : null}
-                  {item.default !== undefined ? (
-                    <div className="mt-0.5 text-xs text-fd-muted-foreground">
-                      = <code>{item.default}</code>
-                    </div>
-                  ) : null}
-                </td>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <AnnotationCode annotation={item.annotation} />
-                  {item.constraints ? (
-                    <div className="mt-0.5 text-xs text-fd-muted-foreground">
-                      {item.constraints.join(', ')}
-                    </div>
-                  ) : null}
-                </td>
-                <td className="px-3 py-2 text-fd-muted-foreground [&_p]:my-1 [&_code]:text-[12px]">
+    <dl className="not-prose divide-y rounded-lg border text-sm leading-relaxed [overflow-wrap:anywhere]">
+      {await Promise.all(
+        items.map(async (item, i) => {
+          const id = rowId?.(item);
+          return (
+            <div key={i} id={id} className="group/row scroll-mt-28 px-4 py-3 target:bg-fd-accent">
+              <dt className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                {item.name ? (
+                  <code className="font-semibold">
+                    {id ? (
+                      <a href={`#${id}`} className="hover:text-fd-primary hover:underline">
+                        <span className="hidden group-target/row:inline">
+                          {id.slice(0, id.lastIndexOf('.') + 1)}
+                        </span>
+                        {item.name}
+                      </a>
+                    ) : (
+                      item.name
+                    )}
+                  </code>
+                ) : null}
+                <AnnotationCode annotation={item.annotation} />
+                {item.status ? (
+                  <span className="text-xs font-medium text-fd-muted-foreground">
+                    {item.status}
+                  </span>
+                ) : null}
+              </dt>
+              <dd>
+                {item.default !== undefined || item.constraints?.length ? (
+                  <div className="flex flex-wrap gap-x-4 text-[13px] text-fd-muted-foreground">
+                    {item.default !== undefined ? (
+                      <span>
+                        Default <code>{item.default}</code>
+                        {item.defaultName ? (
+                          <>
+                            {' '}
+                            (<code>{item.defaultName}</code>)
+                          </>
+                        ) : null}
+                      </span>
+                    ) : null}
+                    {item.constraints?.length ? <code>{item.constraints.join(', ')}</code> : null}
+                  </div>
+                ) : null}
+                {item.description ? (
                   <div
+                    className="mt-1 [&_p+p]:mt-1 [&_code]:text-[13px] [&_a]:text-fd-primary [&_a]:underline"
                     dangerouslySetInnerHTML={{ __html: await markdownToHtml(item.description) }}
                   />
-                </td>
-              </tr>
-            )),
-          )}
-        </tbody>
-      </table>
-    </div>
+                ) : null}
+              </dd>
+            </div>
+          );
+        }),
+      )}
+    </dl>
   );
 }
 
@@ -150,7 +160,7 @@ async function Sections({ sections }: { sections: DocSection[] }) {
               return (
                 <div key={i}>
                   <SectionLabel>{SECTION_TITLES[section.kind]}</SectionLabel>
-                  <NamedItemsTable items={section.items} nameHeader="Name" />
+                  <NamedItems items={section.items} />
                 </div>
               );
             case 'returns':
@@ -265,11 +275,17 @@ function MemberHeader({
 }) {
   const HeadingTag = level === 2 ? 'h2' : 'h3';
   return (
-    <HeadingTag id={id} className="not-prose flex scroll-mt-24 items-center gap-2.5 border-b pb-2">
+    <HeadingTag
+      id={id}
+      className="group/member not-prose flex flex-wrap scroll-mt-28 items-center gap-2.5 border-b pb-2"
+    >
       <a href={`#${id}`} className="group flex min-w-0 items-center gap-2.5">
         <code
-          className={`truncate font-mono font-semibold ${level === 2 ? 'text-lg' : 'text-base'}`}
+          className={`[overflow-wrap:anywhere] font-mono font-semibold ${level === 2 ? 'text-lg' : 'text-base'}`}
         >
+          {level === 3 ? (
+            <span className="hidden group-target/member:inline">{id.slice(0, -name.length)}</span>
+          ) : null}
           {name}
         </code>
         <span className="opacity-0 transition-opacity group-hover:opacity-60">#</span>
@@ -282,13 +298,15 @@ function MemberHeader({
 
 async function FunctionDoc({ fn, owner }: { fn: ApiFunction; owner?: string }) {
   const id = owner ? `${owner}.${fn.name}` : fn.name;
-  const noun = owner
-    ? fn.labels.includes('classmethod')
-      ? 'class method'
-      : fn.labels.includes('staticmethod')
-        ? 'static method'
-        : 'method'
-    : 'function';
+  const noun = fn.labels.includes('plugin-hook')
+    ? 'plugin hook'
+    : owner
+      ? fn.labels.includes('classmethod')
+        ? 'class method'
+        : fn.labels.includes('staticmethod')
+          ? 'static method'
+          : 'method'
+      : 'function';
   return (
     <section className="flex flex-col gap-3">
       <MemberHeader
@@ -298,7 +316,7 @@ async function FunctionDoc({ fn, owner }: { fn: ApiFunction; owner?: string }) {
         source={fn.source}
         level={owner ? 3 : 2}
       />
-      <Signature code={signatureOf(fn, owner)} />
+      <Signature code={signatureOf(fn)} />
       <Sections sections={fn.docstring} />
     </section>
   );
@@ -315,15 +333,15 @@ async function ClassDoc({ cls }: { cls: ApiClass }) {
       {attributeRows.length > 0 ? (
         <div>
           <SectionLabel>Attributes</SectionLabel>
-          <NamedItemsTable
+          <NamedItems
             items={attributeRows}
-            nameHeader="Name"
+
             rowId={(item) => (item.name ? `${cls.name}.${item.name}` : undefined)}
           />
         </div>
       ) : null}
       {cls.methods.length > 0 ? (
-        <div className="mt-2 flex flex-col gap-8 border-s ps-5">
+        <div className="mt-2 flex flex-col gap-8 border-s ps-3 sm:ps-5">
           {cls.methods.map((method) => (
             <FunctionDoc key={method.name} fn={method} owner={cls.name} />
           ))}
@@ -361,7 +379,7 @@ function MemberDoc({ member }: { member: ApiMember }) {
 
 export async function ApiModuleDoc({ module }: { module: ApiModuleData }) {
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex min-w-0 flex-col gap-10 [overflow-wrap:anywhere]">
       <Sections sections={module.docstring} />
       {module.members.map((member) => (
         <MemberDoc key={member.name} member={member} />
