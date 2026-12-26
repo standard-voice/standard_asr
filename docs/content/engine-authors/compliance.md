@@ -5,7 +5,7 @@ description: Check installed entry points, run the behavioral tests, and validat
 
 # Test a plugin {#compliance-testing}
 
-Start with a fresh environment containing the [installed wheel](./plugin-entry-points.md#local-testing-with-a-plugin). Check the presets the application can discover. Then run the engine on recordings whose results you know. The compliance suite can catch a broken segment sequence, but it cannot tell whether someone said “meters” or “years.”
+Start with a fresh environment containing the [installed wheel](./plugin-entry-points.md#local-testing-with-a-plugin). Check the presets the application can discover. Then run the engine on recordings whose results you know. The compliance suite can catch a broken segment sequence, but it cannot tell whether someone said “spades” or “states.”
 
 ## Check registration and request handling {#commands}
 
@@ -27,6 +27,16 @@ These probes rely on the engine rejecting invalid requests before inference. Use
 Suppose you registered `my-engine/eng` in a new wheel but left `model_name="english"` on the class. Discovery now lists `my-engine/eng`. An application that saved `my-engine/english` can no longer select it. The [registry](../reference/discovery.md) can still construct an engine under the new key, which makes this easy to miss in a manual test.
 
 The entry point check reports `properties_key_mismatch`. Compare the installed key with `properties.model_id`. If the rename was accidental, restore `my-engine/english` in `pyproject.toml`. [Rebuild and install the wheel](./plugin-entry-points.md#local-testing-with-a-plugin), then check both the report and the saved selection.
+
+### The settings form is missing or wrong {#configuration}
+
+The [first plugin](./adapt-an-asr-system.md#minimal-batch-engine) uses `MyConfig` twice. An application reads the class to build a form. The engine uses an instance to run a request. A problem with either one can go unnoticed if you only check that the plugin returns text.
+
+- `missing_config_type` is a warning. Set `config_type = MyConfig` on the engine class so the application can read the settings schema.
+- `missing_config` is an error. Assign the validated settings to `self.config` in `__init__`. Even an engine with no custom fields needs a `BaseConfig` instance.
+- `config_type_mismatch` means the instance uses a different settings type from the one it advertised. Construct the declared type so the settings the user sees match the ones the engine reads.
+
+Reinstall the plugin and rerun `standard-asr compliance entrypoints`. Leave off `--no-instantiate` to catch the last two errors. If the factory needs credentials, [check whether the suite skipped it](#warnings).
 
 ### Read the warnings {#warnings}
 

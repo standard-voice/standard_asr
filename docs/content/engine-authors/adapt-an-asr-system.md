@@ -124,7 +124,7 @@ The registry checks `protocol_version` against the core. Set it to the protocol 
 
 The constructor reads settings without loading a model. This example has no aliases or credentials. Explicit settings take precedence over environment variables. For a production plugin, use [`from_env` and secret fields](./configuration.md#settings).
 
-`EngineBase.transcribe()` checks the request and prepares the waveform. Your `_transcribe` method receives the effective language. Even in a test, `"auto"` is an instruction to detect a language. Report a real language code or leave `detected_language` unset.
+`EngineBase.transcribe()` checks the request and prepares the waveform. Your `_transcribe` method receives the effective language. For `"auto"` this test engine simulates a recognizer that always detects English. A real engine must return the language it actually detected or leave `detected_language` unset. Returning `"auto"` would make the result invalid.
 
 ## Install and check the plugin {#install-plugin}
 
@@ -138,7 +138,9 @@ standard-asr compliance entrypoints --strict-discovery
 standard-asr compliance run my-engine/base
 ```
 
-Look for `my-engine/base` in the list, then check that `show` reports your settings and capabilities. The two compliance commands check registration and behavior. Neither can tell you whether the recognizer got a word right. If the key is missing, check the [entry point](./plugin-entry-points.md#naming-rules) and reinstall after changing `pyproject.toml`.
+Look for `my-engine/base` in the list, then check that `show` reports your settings and capabilities. If the key is missing, check the [entry point](./plugin-entry-points.md#naming-rules) and reinstall after changing `pyproject.toml`.
+
+Both compliance commands should pass. They check registration and parts of the implementation. Neither can tell you whether the recognizer got a word right. If you see `missing_config` or `missing_config_type`, [check where you assigned the settings](./compliance.md#configuration).
 
 ## Call it from an application {#smoke-test}
 

@@ -638,3 +638,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 舊 HTTP §3.3 只給外層形狀。WebSocket §4.1 僅列出引擎事件的關鍵差異。非 Python 客戶端若依 `finality` 判斷，連猜測也被當作定稿。依 `toolchain/server.py:1048,1155–1158,1599`、TR.1–5 和 ST §4.1–5.3 補 `specification/wire-values.md`，標明網路上有哪些鍵，什麼時候欄位才有意義。這些是線上傳輸的實例，中文規格仍定義引擎義務。
 
 用 `tests/test_docs_server.py` 從文字取出四個 JSON 物件，驗證每個欄位及結果合規性。另以本機回放外掛經 `create_app` 送出兩個 POST，使用 `word_timestamps="segment"` 及 `diarization={}`，回傳與頁面逐欄相同。透過同一服務的 WebSocket 逐條比對首頁九個事件。第一個訊息同時帶 `type="partial"` 與 `finality="final"`。
+
+## 合規警告與實際設定
+
+第一次建立回放引擎時，單看 `config_type` 可以省略，忽略了 `EngineBase.config` 的必要性。依 `runtime/interface.py:779–803,1476–1482` 和 `compliance.py:1056–1099,2441–2466`，在 `engine-authors/compliance.md#configuration` 說明四個結果。未宣告設定類別（`missing_config_type`）仍可轉錄，無法由類別取得表單。未給實例設定（`missing_config`）會在讀取策略時觸發 `AttributeError`。類別和實例不符（`config_type_mismatch`）仍可能轉錄成功。後兩者在 `--no-instantiate` 都通過，預設 `compliance entrypoints` 都退出 1。從首個外掛教學安裝這三個變體，再重裝原作，`python -I check_plugin.py` 和 `compliance run my-engine/base` 都恢復成功。

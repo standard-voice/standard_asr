@@ -11,7 +11,9 @@ For example, a device and an API key belong to the instance. An application can 
 
 ## Read settings once {#settings}
 
-Give each engine a `BaseConfig` subclass. Match the `engine` field to its normalized engine ID. Set the engine class's `config_type` to that class so applications can [build a form](../app-developers/settings.md) before they have credentials. The registry returns `None` from `config_schema()` if you omit it. The server then returns `{}` and compliance reports `missing_config_type`.
+Give each engine a `BaseConfig` subclass. Match the `engine` field to its normalized engine ID. Set the engine class's `config_type` to that subclass so applications can [build a form](../app-developers/settings.md) before they have credentials.
+
+If you omit `config_type`, the registry returns `None` from `config_schema()`. The server returns `{}` and compliance reports `missing_config_type`. The engine instance still needs [its own validated settings](./compliance.md#configuration) in `self.config`.
 
 This standalone example uses a fake key and a private mapping in place of the process environment.
 
