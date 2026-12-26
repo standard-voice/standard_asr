@@ -1,60 +1,88 @@
 ---
 title: Installation
+description: Choose a compatible core and plugin, add audio or server support, and check which Python environment runs the CLI.
 ---
 
-# Installation
+# Install Standard ASR {#installation}
 
-## Core package
+For your [first transcription](./quickstart.md), install the plugin in that guide. It installs the core and the command line for you. Use this page to choose a version, add optional packages, or fix a setup where a plugin is missing.
 
-```bash
-pip install standard-asr
-```
+## Choose a version {#core-package}
 
-Or with [uv](https://docs.astral.sh/uv/):
+These pages describe the development version on `main`. It accepts engines that implement [protocol `0.2.x`](./specification/protocol-version.md). A plugin with a package version of `0.1.0` can implement protocol `0.2.0`. Check the plugin's requirements before combining a published release with a development version.
 
-```bash
-uv pip install standard-asr
-# or, in a uv project:
-uv add standard-asr
-```
+The core requires Python 3.10 or later, NumPy, and Pydantic. An engine can have narrower requirements. Use a virtual environment for each application. Installing two plugins in one environment means they share a Python interpreter and dependencies.
 
-The core is intentionally light: only `numpy` and `pydantic`. Everything heavy is an opt-in extra.
+## Install from GitHub {#install-from-source}
 
-## Optional extras
-
-| Extra      | What it adds | Pulls in |
-| ---------- | ------------ | -------- |
-| **(core)** | The protocol, engine discovery, audio negotiation, and the CLI. Decodes basic 8/16-bit PCM WAV files with the standard library. | `numpy`, `pydantic` |
-| **audio**  | Battery-included audio loading: MP3, FLAC, OGG, raw bytes, base64. Handles decoding, resampling, and channel mixing. | `soundfile`, `scipy` (+ optional system FFmpeg for M4A and more) |
-| **server** | FastAPI server exposing any compliant engine over HTTP and WebSocket. | `fastapi`, `starlette`, `python-multipart`, `uvicorn`, `websockets` |
+With Git on your path, you can install the current development version of the core. It provides the Python API, the `standard-asr` command, and plugin discovery. You still need an engine to recognize speech.
 
 ```bash
-pip install "standard-asr[audio]"
-pip install "standard-asr[audio,server]"
+python -m pip install "standard-asr @ git+https://github.com/standard-voice/standard_asr.git@main"
 ```
 
-## Install an engine plugin
+For a published release, use `python -m pip install standard-asr`. Check which commands that version provides with `standard-asr --help`. For example, release `0.1.1` lacks the `status` and `pull` commands used in the quickstart.
 
-Standard ASR discovers engines automatically via entry points. Install a plugin and it appears in `standard-asr list`. Each engine is its own package; experimental plugins install from their repo until they publish to PyPI:
+Either installation gives you a snapshot. To edit the source and run the tests, follow [Contributing](https://github.com/standard-voice/standard_asr/blob/main/CONTRIBUTING.md).
+
+## Install a plugin {#install-an-engine-plugin}
+
+A plugin registers model keys in the Python environment where you install it. Install only plugins you trust. Each runs with the same permissions as your application.
+
+For example, [std-faster-whisper](https://github.com/standard-voice/std-faster-whisper) includes the Git version of the core in its dependencies. Install both with one command.
 
 ```bash
-pip install "std-faster-whisper @ git+https://github.com/standard-voice/std-faster-whisper.git"
+python -m pip install "std-faster-whisper @ git+https://github.com/standard-voice/std-faster-whisper.git"
 ```
 
-## Install from source
-
-To try unreleased changes, install the core straight from the repository (this pulls a snapshot of `main`, not an editable checkout):
+In an existing [uv project](https://docs.astral.sh/uv/), add the dependency to the project and run commands through uv.
 
 ```bash
-pip install "standard-asr @ git+https://github.com/standard-voice/standard_asr.git"
+uv add "std-faster-whisper @ git+https://github.com/standard-voice/std-faster-whisper.git"
+uv run standard-asr list
 ```
 
-To work on Standard ASR itself, clone the repository and follow [CONTRIBUTING.md](https://github.com/standard-voice/standard_asr/blob/main/CONTRIBUTING.md).
+A branch can change on the next install. Record the resolved revisions in a lock file such as `uv.lock` when you need to reproduce an environment. If two plugins require incompatible versions of a dependency, install them in separate environments and run them in separate processes. The [reference server](./specification/server-api.md) is one way to call an engine in another process.
 
-## Verify
+## Add optional features {#optional-extras}
+
+Choose extras when you need them. To add both to the development version, run the following in the same environment.
 
 ```bash
-standard-asr list                      # discover installed engines
-standard-asr compliance entrypoints    # verify plugins resolve correctly
-standard-asr doctor                    # diagnose dependency conflicts
+python -m pip install "standard-asr[audio,server] @ git+https://github.com/standard-voice/standard_asr.git@main"
 ```
+
+For one extra, use `[audio]` or `[server]`. With a published version, the corresponding package names are `standard-asr[audio]` and `standard-asr[server]`.
+
+### Audio decoding and resampling {#audio-extra}
+
+If the engine accepts your file directly, it handles decoding. When Standard ASR needs a waveform, it can read basic 8-bit or 16-bit PCM WAV files from local paths with Python's `wave` module. WAV data in memory takes a different path.
+
+The `audio` extra adds `soundfile` for decoding files and in-memory bytes, and SciPy for resampling. The formats available through `soundfile` depend on its audio library. Without SciPy, Standard ASR uses NumPy to resample.
+
+If the built-in reader and `soundfile` cannot decode a recording, Standard ASR can try FFmpeg. Install `ffmpeg` and `ffprobe` separately and put both on your path. Installing the `audio` extra does not install these commands.
+
+### Reference server {#server-extra}
+
+The `server` extra adds FastAPI, Starlette, `python-multipart`, Uvicorn, and `websockets`. It supplies the dependencies for [`standard-asr serve`](./specification/cli.md#standard-asr-serve). Engines that require waveforms for uploaded files may also need the `audio` extra.
+
+## Check the active environment {#verify}
+
+```bash
+standard-asr list
+standard-asr compliance entrypoints
+standard-asr doctor
+```
+
+`list` shows registered model keys. `compliance entrypoints` checks whether the declarations load. `doctor` looks for dependency conflicts. None of these commands proves that the model files are present. For that, use [`status`](./specification/cli.md#standard-asr-status-enginemodel).
+
+If `python -m venv .venv` fails because `ensurepip` is missing, install your system's virtual environment package for that Python version (for example, `python3-venv` on Debian), then create the environment again.
+
+If `standard-asr` is missing or the list is empty, check which interpreter, command, and packages your shell sees.
+
+```bash
+python -c "import sys, shutil; print(sys.executable); print(shutil.which('standard-asr'))"
+python -m pip show standard-asr std-faster-whisper
+```
+
+Both paths should point into the same virtual environment. Replace `std-faster-whisper` with your plugin's distribution name. If you installed it elsewhere, activate that environment or install the plugin alongside your application. Restart a running application or server so it can discover the new model keys.

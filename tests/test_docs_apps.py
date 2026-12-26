@@ -1,0 +1,93 @@
+# SPDX-FileCopyrightText: The Standard ASR Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Run application examples against an isolated model registry and a PCM recording."""
+
+from __future__ import annotations
+
+import re
+import wave
+from importlib.metadata import EntryPoint, EntryPoints
+from pathlib import Path
+from typing import Any, ClassVar, Literal
+
+import pytest
+
+from standard_asr import RuntimeParams, TranscriptionResult
+from standard_asr.engine import (
+    NO_ARTIFACT_LIFECYCLE,
+    BaseConfig,
+    BaseProperties,
+    BatchCapabilities,
+    Capabilities,
+    DeclaredEngineMetadata,
+    DeviceConfigMixin,
+    EngineBase,
+    InputKind,
+    PreparedAudio,
+)
+from standard_asr.plugins import discovery
+
+_PAGES = Path(__file__).resolve().parents[1] / "docs" / "content"
+
+
+def _examples(path: str) -> list[str]:
+    source = (_PAGES / path).read_text(encoding="utf-8")
+    return re.findall(r"```python\n(.*?)```", source, re.DOTALL)
+
+
+class _Config(DeviceConfigMixin, BaseConfig[Literal["faster-whisper"]]):
+    engine: Literal["faster-whisper"] = "faster-whisper"
+
+
+class SampleEngine(EngineBase):
+    """Count samples so each example has to find and decode the correct file."""
+
+    properties: ClassVar[BaseProperties] = BaseProperties(
+        engine_id="faster-whisper",
+        model_name="tiny",
+        protocol_version="0.2.0",
+        accepted_input={InputKind.ARRAY},
+        accepted_sample_rates=[16000],
+        native_sample_rate=16000,
+        selectable_languages=[],
+    )
+    config_type: ClassVar[type[BaseConfig[str]] | None] = _Config
+    declared_capabilities: ClassVar[Capabilities] = Capabilities(batch=BatchCapabilities())
+    declared_metadata: ClassVar[DeclaredEngineMetadata] = DeclaredEngineMetadata(
+        artifacts=NO_ARTIFACT_LIFECYCLE
+    )
+
+    def __init__(self, **kwargs: Any) -> None:
+        self.config = _Config(**kwargs)
+
+    def _transcribe(self, prepared: PreparedAudio, params: RuntimeParams) -> TranscriptionResult:
+        assert prepared.array is not None
+        return TranscriptionResult(text=f"Decoded {prepared.array.size} samples")
+
+
+@pytest.fixture
+def recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    with wave.open("speech.wav", "wb") as audio:
+        audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(32000))
+
+    # Override only entry point enumeration. The examples still import the
+    # library, discover the model, load its class and negotiate the audio.
+    def installed(*, group: str) -> EntryPoints:
+        assert group == "standard_asr.models"
+        entry = EntryPoint("faster-whisper/tiny", f"{__name__}:SampleEngine", group)
+        return EntryPoints([entry])
+
+    monkeypatch.setattr(discovery, "entry_points", installed)
+
+
+def test_first_transcription(recording: None, capsys: pytest.CaptureFixture[str]) -> None:
+    (program,) = _examples("quickstart.md")
+    namespace: dict[str, Any] = {}
+    exec(compile(program, "transcribe.py", "exec", dont_inherit=True), namespace)
+    assert namespace["engine"].config.device == "cpu"
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Decoded 16000 samples"
+    assert any(line.startswith("audio_conversion ") for line in lines)

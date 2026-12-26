@@ -32,9 +32,9 @@
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 聚焦識別、工廠與封裝，獨立驗證指南 | 待核 |
 | `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 待核 |
 | `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按任務分流 | 待核 |
-| `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版與相依衝突 | 待核 |
+| `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版與相依衝突 | pip、uv、加裝兩種 extra、PyPI 及 Git 查核。Windows 待原生測試 |
 | `docs/content/mission.md` | 取捨原則 | 目標寫成保證 | 以實例說明各角色責任 | 待核 |
-| `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 單一流程，補輸入和失敗分支 | 待核 |
+| `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 只裝一個外掛，權重獨立檢查，另引導至選用模型及串流專頁 | 新環境安裝、實測下載失敗和替代引擎推理，從 Markdown 執行測試 |
 
 ## Python 參考
 

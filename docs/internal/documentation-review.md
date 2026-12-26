@@ -184,3 +184,11 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 把舊 §1 和 §3.7 中給維運人員的要求整理到 `server-safety.md`。保留部署到 localhost 以外必須用反向代理認證與限流的規定，從 CLI 的 `serve` 連入。兩份新分頁沿用伺服器規格的編號規則，Vale 自測通過。依 `toolchain/server.py:74–90,253–311,419–449`，應用程式在讀取途中累計實際位元組，分塊解析器可能已經看過前面的資料。用 100 位元組上限測 99、100、101，前兩次進入模型查詢，最後一次直接回 413。
 
 舊 §1 明定運維輸出刪除被拒絕的未知鍵，即使很短也一樣。用 `WireRuntimeParams` 產生校驗失敗，`safe_exception_summary` 和 `config_error_from_validation` 都仍出現 `optinos` 和 `api_key`，33 字元的長鍵則變成 `[redacted-key]`，測試值未出現。依 `runtime/redaction.py:138–159,201–254,285–309,331–477` 分開記錄規則和已知限制，同步補入 IC.3。保留第 142 行禁止日誌換行的義務。建議釐清呼叫者與維運端的共用過濾器如何依輸出位置區分，並讓校驗消息遵守相同長度與換行限制。
+
+## 第一次轉錄從全新的環境開始
+
+原 `installation.md:7–54` 和 `quickstart.md:7–79` 讓讀者先裝兩個來源的套件、再用大模型試跑，沒有分開安裝、下載和載入。入門改用一行安裝外掛。外掛 `e54f0d5` 的 `pyproject.toml:41–47` 讓 pip 自動取得所需核心，`src/std_faster_whisper/engine.py:551–574` 可直接交付路徑，所以首次轉錄不需要另外安裝音訊解碼套件。依本庫 `pyproject.toml:7,42–58,110–145` 和 `src/standard_asr/audio/loader.py:515–580,1388–1427`，把選裝功能、不同環境和依賴衝突放在安裝頁。移除時間保證。即時字幕改連專頁，保留舊錨點。原用語讓人誤以為只換模型鍵就一定成功，改成明示裝置、音訊與權重等前提。
+
+- 在乾淨的 Python 3.12 虛擬環境，只裝上述外掛，得到七個模型。核心未安裝 `soundfile`、SciPy 或 FastAPI。另測加入兩個 extra，`pip check`、`compliance entrypoints`、`doctor` 成功。另一個全新的 uv 專案透過 `uv add` 也找到七個模型。獨立安裝 PyPI 的 `0.1.1`，確認 `--help` 沒有 `status` 和 `pull`。Debian 的系統 Python 3.13 缺少 `ensurepip`，安裝頁增列處置。沒有改動系統環境。
+- 直接擷取教學指令和 Python。無權重且禁下載時，CLI 退出 2，Python 拋出 `ArtifactUnavailableError`。換成先前的本機語音外掛，在新建的 Python 3.13 環境僅用核心和外掛，兩者皆辨識出「go forward ten meters」，並收到 `audio_conversion`。只替換模型鍵，保留 `device="cpu"`。不把這次結果算為 Whisper 推理成功。Windows 的啟用指令未上機測試。
+- `tests/test_docs_apps.py` 用測試入口點執行入門程式，從真正的 WAV 檔案檢查樣本數、設定與診斷，不需要連網或下載模型。全套測試 2,921 項，行與分支 100%。建站通過。另修正 `tests/test_docs_cli.py` 的註解，說清楚子命令與其他帶選項的參數如何區分。

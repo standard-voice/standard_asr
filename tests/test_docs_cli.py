@@ -16,8 +16,8 @@ _PAGE = Path(__file__).resolve().parents[1] / "docs" / "content" / "specificatio
 
 
 def _commands(parser: argparse.ArgumentParser, prefix: str = "") -> dict[str, set[str]]:
-    # Use the parser's actions so localized help text and terminal width do
-    # not change which options we find. Only subcommands have parser choices.
+    # Read the parser's actions directly. The help text varies with locale
+    # and terminal width. Subcommands map names to child parsers.
     commands: dict[str, set[str]] = {}
     flags: set[str] = set()
     for action in parser._actions:

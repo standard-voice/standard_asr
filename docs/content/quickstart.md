@@ -1,85 +1,92 @@
 ---
-title: Quickstart
+title: First transcription
+description: Install a plugin, download a small model, and transcribe a local recording from the terminal or Python.
 ---
 
-# Quickstart
+# Transcribe a recording {#quickstart}
 
-Install Standard ASR and a compliant engine plugin, then discover and transcribe in under a minute.
+Start with a short recording of someone speaking. Save it as `speech.wav` in your working directory. This example runs on your CPU with the [faster-whisper plugin](https://github.com/standard-voice/std-faster-whisper). The recording stays on your machine. You need internet access to install the software and download the model files.
 
-## Install
+## Install the plugin {#install}
+
+Use Git and Python 3.12 for this example. Create a virtual environment in your working directory. Use `python3` in place of `python` if your system requires it.
 
 ```bash
-pip install "standard-asr[audio]"
-# Each engine is its own package; experimental plugins install from their repo
-# until they publish to PyPI.
-pip install "std-faster-whisper @ git+https://github.com/standard-voice/std-faster-whisper.git"
+python -m venv .venv
 ```
 
-The `[audio]` extra adds MP3/FLAC/OGG decoding and higher-quality resampling. Resampling itself works without it, on a built-in numpy fallback. Without the extra, only an 8/16-bit PCM WAV *file path* decodes with no extra setup — WAV bytes go through the same path as MP3, FLAC, and OGG, which need either the extra or the ffmpeg suite (`ffmpeg` and `ffprobe`) on your PATH.
+On macOS or Linux, activate it in your shell.
 
-## Discover installed engines
+```bash
+source .venv/bin/activate
+```
+
+On Windows, activate the environment in PowerShell.
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Install the plugin in the active environment. It brings in the version of Standard ASR it needs from GitHub. These are development versions. See [installation](./installation.md) for other setups.
+
+```bash
+python -m pip install "std-faster-whisper @ git+https://github.com/standard-voice/std-faster-whisper.git"
+```
+
+## Find a model {#discover-installed-engines}
 
 ```bash
 standard-asr list
 ```
 
-Every compliant engine plugin registers itself via entry points. No configuration needed -- install a plugin and it appears.
+Look for `faster-whisper/tiny`. This is a **model key**. The part before the slash names the engine. The rest selects a preset. The plugin registers several presets, so you only need to install it once.
 
-## Check what the model needs on disk
+If you don't see that key, [check the installation](./installation.md#verify) before continuing.
 
-Most engines keep persistent inference artifacts: weights, tokenizers, compiled graphs, installed operating-system assets. Ask before the first run instead of finding out during one:
+## Download the files {#check-what-the-model-needs-on-disk}
+
+The plugin contains the code to run the recognizer. The weights are a separate download. Check which files are present.
 
 ```bash
-standard-asr status faster-whisper/large-v3   # what is on disk, what is missing
-standard-asr pull faster-whisper/large-v3     # acquire what inference needs
+standard-asr status faster-whisper/tiny
 ```
 
-`pull` never transcribes audio to warm a cache, and it prints any step only you can take, such as accepting a license or signing in. An engine that carries no artifacts, such as a cloud API, reports `not_applicable`. See [Inference artifacts](./reference/artifacts.md).
+On a new machine, expect `unavailable` and a required item marked `missing`. Run `pull` to fetch the files from Hugging Face. If the status is already `ready`, skip this step.
 
-## Transcribe
+```bash
+standard-asr pull faster-whisper/tiny
+```
+
+If the download fails, check that the machine can reach Hugging Face and that your [download policy](./specification/download-policy.md#1-environment-toggle) allows transfers. Run `status` again after fixing the problem. Continue when it says `ready`.
+
+## Transcribe the recording {#transcribe}
+
+Choose either the command line or Python. Both examples ask this engine to use the CPU. The first call loads the weights into memory.
+
+```bash
+standard-asr transcribe faster-whisper/tiny speech.wav --set device=cpu
+```
+
+The command prints the recognized text. If you want to work with the result in your application, save the following as `transcribe.py` next to `speech.wav`.
 
 ```python
 from standard_asr import discover_models
 
 registry = discover_models()
-engine = registry.create("faster-whisper/large-v3")
-result = engine.transcribe("meeting.wav")
+engine = registry.create("faster-whisper/tiny", device="cpu")
+result = engine.transcribe("speech.wav")
+
 print(result.text)
+for diagnostic in result.diagnostics:
+    print(diagnostic.code, diagnostic.message)
 ```
 
-The **same code** works with any other compliant engine -- only the model key changes. Results always have the same shape (`TranscriptionResult`), so your downstream code (subtitle rendering, search indexing, etc.) never needs to adapt.
+Run `python transcribe.py` from the same directory. The engine returns a `TranscriptionResult`. Its `text` field holds the transcript. A diagnostic can tell you that the engine ignored an option or that the standard layer converted the audio. A successful call can have no diagnostics.
 
-## Check capabilities
+If you see no text, play the file and check that it contains audible speech. An empty transcript is a valid result. For a failure, start with [troubleshooting](./app-developers/errors.md).
 
-Engines differ. Instead of guessing, ask:
+## Next steps {#next-steps}
 
-```python
-engine.supports("batch.word_timestamps")  # True / False, fail-closed
-engine.supports("streaming_input")  # can it consume live audio?
-```
-
-## Stream (real-time)
-
-```python
-audio_format = engine.recommended_wire_format()
-
-async with engine.start_transcription(audio_format=audio_format) as session:
-    session.feed(microphone)
-    async for event in session:
-        if event.type == "partial":
-            show(event.segment_id, event.text)  # may change
-        elif event.type == "final":
-            commit(event.segment_id, event.text)  # settled
-        elif event.type == "supersede":
-            for old in event.old_ids:
-                remove(old)  # engine re-segmented
-```
-
-Those three event types (`partial` / `final` / `supersede`) are the core set every app handles. This sketch keys display by `segment_id` only; an app that renders the concatenated text must also keep the reading order across a `supersede` -- use `standard_asr.runtime.streaming.reduce_event`, or see the full reduce in the [Streaming guide](./app-developers/streaming.md).
-
-## Next steps
-
-- [Discover & Use](./app-developers/discover-and-use.md) -- the full app-developer guide (parameters, audio input types, rendering).
-- [Streaming](./app-developers/streaming.md) -- deep dive into the streaming event protocol, stability guarantees, and the sync bridge.
-- [Adapt an ASR System](./engine-authors/adapt-an-asr-system.md) -- build a compliant plugin.
-- [API Reference](./reference/index.md) -- the complete public surface.
+- [Choose another model](./app-developers/discover-and-use.md) and check which features it supports.
+- [Read the artifact report](./reference/artifacts.md) before deploying to a machine without network access.
+- [Display live captions](./app-developers/streaming.md) while audio is arriving.

@@ -119,5 +119,9 @@
     "42-two-distinct-error-shapes--both-possible": "/docs/specification/websocket/#ws-4-2",
     "43-scope-limit": "/docs/specification/websocket/#ws-4-3",
     "44-frame--session-byte-caps-dos-bound": "/docs/specification/websocket/#ws-4-4"
+  },
+  "/docs/quickstart": {
+    "check-capabilities": "/docs/app-developers/discover-and-use/#5-check-capabilities-before-relying-on-a-feature",
+    "stream-real-time": "/docs/app-developers/streaming/#opening-a-session"
   }
 }
