@@ -2,8 +2,10 @@
 
 [![PyPI](https://img.shields.io/pypi/v/standard-asr?label=PyPI)](https://pypi.org/project/standard-asr/) [![CI](https://github.com/standard-voice/standard_asr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/standard-voice/standard_asr/actions/workflows/ci.yml) [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/standard-voice/standard_asr/blob/main/LICENSE)
 
-<a name="the-problem"></a>
-<a name="why-build-on-standard-asr"></a>
+<!-- Keep old headings reachable on GitHub (name) and PyPI (user-content- IDs). -->
+<a name="the-problem"><span id="user-content-the-problem"></span></a>
+<a name="why-build-on-standard-asr"><span id="user-content-why-build-on-standard-asr"></span></a>
+<a name="who-benefits"><span id="user-content-who-benefits"></span></a>
 
 Standard ASR gives speech recognizers a common interface. A recorder that ships with an English model can offer a Spanish option when someone installs a compatible multilingual plugin. The recorder keeps the same code for sending audio, reading results, and updating live captions.
 
@@ -11,13 +13,15 @@ Standard ASR gives speech recognizers a common interface. A recorder that ships 
 
 Each [plugin](https://standard-voice.github.io/standard_asr/docs/choose-a-plugin/) supplies an engine and registers one or more presets. The core package contains no recognizer or weights. If you maintain a speech library or service, [write one plugin](https://standard-voice.github.io/standard_asr/docs/engine-authors/adapt-an-asr-system/) to reach Python applications, the CLI, and clients of the HTTP and WebSocket server.
 
+<a name="project-status--design"><span id="user-content-project-status--design"></span></a>
+
 This is an alpha project. The API can change before 1.0. These examples use the development version on `main`. The [installation guide](https://standard-voice.github.io/standard_asr/docs/installation/) explains how it differs from the release on PyPI.
 
 [Documentation](https://standard-voice.github.io/standard_asr/docs/) · [Python API](https://standard-voice.github.io/standard_asr/docs/reference/) · [Specifications](https://standard-voice.github.io/standard_asr/docs/specification/protocol/)
 
 ## Quickstart
 
-<a name="installation"></a>
+<a name="installation"><span id="user-content-installation"></span></a>
 
 Use a fresh Python 3.12 virtual environment with Git on your path. Save a short recording as `speech.wav`. You can use [this English sample](https://raw.githubusercontent.com/cmusphinx/pocketsphinx/v5.1.1/test/data/cards/005.wav) of someone naming three playing cards.
 
@@ -30,7 +34,7 @@ python -m pip install "std-faster-whisper @ git+https://github.com/standard-voic
 standard-asr list
 ```
 
-<a name="check-and-acquire-inference-artifacts"></a>
+<a name="check-and-acquire-inference-artifacts"><span id="user-content-check-and-acquire-inference-artifacts"></span></a>
 
 Look for `faster-whisper/tiny` in the list. That model key selects the `tiny` preset. Check for the files it needs.
 
@@ -45,8 +49,8 @@ standard-asr pull faster-whisper/tiny
 standard-asr status faster-whisper/tiny --require-ready
 ```
 
-<a name="cli"></a>
-<a name="transcribe"></a>
+<a name="cli"><span id="user-content-cli"></span></a>
+<a name="transcribe"><span id="user-content-transcribe"></span></a>
 
 When `status` reports `ready`, run the recognizer.
 
@@ -74,11 +78,12 @@ for diagnostic in result.diagnostics:
 
 The result includes the transcript and any diagnostics, such as a change to the sample rate. If you need subtitles, check which timestamps you can request and [export SRT or WebVTT](https://standard-voice.github.io/standard_asr/docs/app-developers/results/).
 
-<a name="discover-capabilities--configuration"></a>
-<a name="who-benefits"></a>
-<a name="faq"></a>
+<a name="discover-capabilities--configuration"><span id="user-content-discover-capabilities--configuration"></span></a>
+<a name="faq"><span id="user-content-faq"></span></a>
 
 ### Choose another model
+
+A model that works well for Spanish interviews on a newsroom workstation may be too slow on a reporter's laptop. Let reporters try the same clip with the models available to them.
 
 Use `registry.names()` to populate a menu. For the engine you created above, check whether you can request word times and send audio in chunks.
 
@@ -98,8 +103,8 @@ One recognizer guesses “Meet at four” and changes it to “Meet at five.” 
 
 A `partial` updates a guess. A translator could start on `stable_text` (“Meet at ”) if it can undo that work. A `final` settles the segment against new audio. An engine can still replace it with `supersede` or edit it once more when it closes. [Replay a correction](https://standard-voice.github.io/standard_asr/#captions) or [build a live caption display](https://standard-voice.github.io/standard_asr/docs/app-developers/streaming/).
 
-<a name="optional-extras"></a>
-<a name="fastapi-server"></a>
+<a name="optional-extras"><span id="user-content-optional-extras"></span></a>
+<a name="fastapi-server"><span id="user-content-fastapi-server"></span></a>
 
 ## Audio and server options
 
@@ -107,16 +112,17 @@ The core requires Python 3.10 or later, NumPy, and Pydantic. Plugins can have ad
 
 Use [HTTP](https://standard-voice.github.io/standard_asr/docs/tools/http/) to send a recording from another process. Use [WebSocket](https://standard-voice.github.io/standard_asr/docs/tools/websocket/) to send live audio to an engine that accepts it. Keep the server on localhost until you have [set up access controls](https://standard-voice.github.io/standard_asr/docs/specification/server-safety/#access).
 
-<a name="nice-idea--but-how-does-a-protocol-with-no-adopters-get-adopted"></a>
+<a name="nice-idea--but-how-does-a-protocol-with-no-adopters-get-adopted"><span id="user-content-nice-idea--but-how-does-a-protocol-with-no-adopters-get-adopted"></span></a>
 
 ## Building an engine plugin
+
+You can write a plugin for a library you already use without changing that library. The [PocketSphinx example](https://standard-voice.github.io/standard_asr/docs/engine-authors/batch/#example) passes samples to the existing decoder and wraps the text in a `TranscriptionResult`.
 
 The [first plugin](https://standard-voice.github.io/standard_asr/docs/engine-authors/adapt-an-asr-system/) fits in two files. It returns a fixed string so you can verify installation and discovery. Next, connect [a batch recognizer](https://standard-voice.github.io/standard_asr/docs/engine-authors/batch/) or [a streaming recognizer](https://standard-voice.github.io/standard_asr/docs/engine-authors/streaming/) and declare the features it supports.
 
 [Install the wheel in a clean environment](https://standard-voice.github.io/standard_asr/docs/engine-authors/plugin-entry-points/) and [run the compliance checks](https://standard-voice.github.io/standard_asr/docs/engine-authors/compliance/). Use real recordings to check recognition quality.
 
-<a name="project-status--design"></a>
-<a name="communication"></a>
+<a name="communication"><span id="user-content-communication"></span></a>
 
 ## Contributing
 
