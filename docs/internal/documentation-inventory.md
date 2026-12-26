@@ -137,7 +137,7 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/content/specification/audio-input.md` | 音频输入与采样率 | 原第 17–205 行 | 输入类型、转换顺序、远程地址的安全检查和重采样责任。 | 已拆頁，待核 |
+| `docs/content/specification/audio-input.md` | 音频输入与采样率 | 原第 17–205 行 | 列出轉換優先級、目前無法滿足的取樣率要求、陣列和編碼差異 | 已核對 AI R1–10、186 種組合與編碼實驗 |
 | `docs/content/specification/language-selection.md` | 语言选择 | 原第 209–298 行 | 分開說明請求的逐級比對與精確比對，修正步驟和例子 | 已核對 R1–R4，保留實作差異 |
 | `docs/content/specification/capabilities.md` | 能力系统 | 原第 302–487 行 | 能力树、节点用途、查询方法和实例可收窄的范围。 | 已拆頁，待核 |
 | `docs/content/specification/runtime-parameters.md` | 请求参数 | 原第 491–672 行 | 标准选项和引擎专用参数的校验、降级与失败方式。 | 已拆頁，待核 |

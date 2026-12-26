@@ -57,3 +57,19 @@ IC.8 的路徑工具仍屬可選，檔案與完整性以引擎為準，依 `docs
 原協議第 914–989 行、`contract/artifacts.py:160–411` 和 `runtime/interface.py:1127–1621` 共同決定工件使用方式。把「模型可以推理」和「本次取得成功」分開。可選項沒備妥時，前者可能成立。只要實際嘗試取得該項，最終報告就必須保留它的 ID 並標示已就緒。AR.3–5 改用操作順序說明靜態宣告、現有阻礙、下載開關和原生失敗各自決定什麼。不可變來源只是不需要額外刷新，仍在一般取得的範圍。檢查下載開關在篩選可變需求之前，不能以命中快取替代遠端查詢。
 
 補述實作特例：如果沒有任何模式且工件不適用，省略模式會得到標成 `batch` 的空報告；有工件卻無模式則拋 `ConfigError`。這兩條路徑由 `tests/test_artifact_interface.py` 明確區分。CLI 的預檢只對部分必需項提示可能在推理時取得工件，條件見 `toolchain/cli.py:2094–2119`。新章也保留工件管理尚未採用的合規選項和實施順序。`tests/test_artifacts.py`、`tests/test_artifact_interface.py`、`tests/test_metadata.py` 共 159 項通過。
+
+## 音訊轉換的邊界
+
+原協議第 17–205 行的矩陣將檔案路徑和編碼位元組合在同一欄，註腳才說只能收檔案的引擎無法處理記憶體資料。依 `audio/negotiation.py:417–589` 拆開各種輸入的優先順序，新增 `tests/test_docs_protocol.py` 直接讀 AI R3 表格，逐一比對六種輸入和五種目標的 31 種非空組合。另有 652 項音訊、宣告與介面測試通過。舊例 B 對 Faster Whisper 的描述和外掛 `e54f0d5` 的 `src/std_faster_whisper/_metadata.py:75–88,174` 不符，例子改寫成明確假設，不再假稱是外掛的行為。初稿的 IC.2 範例曾用大寫引擎名，實跑 `parse_entrypoint_name` 確認語法檢查早於正規化，已換成合法的 `my_asr/tiny`。
+
+以下三點需要另案決定。沒有變更音訊處理或協議。
+
+1. AI R7.1 規定硬性取樣率也適用於編碼輸入。`audio/conversion.py:329–374,412–414` 只在取得波形時執行 `_apply_sample_rate`。用 16 kHz WAV、引擎接受 16/24 kHz 且要求 24 kHz 測試，直接交位元組與只解開 Base64 都留下 16 kHz，先解碼成陣列或從陣列編成 WAV 時才得到 24 kHz。R3 允許原樣交付，R10 又禁止只為測時長而強制解碼。保留義務和例外，明列差異。建議先決定遇到硬性取樣率要檢查檔頭、改走解碼路徑，或由接受編碼資料的引擎保證。
+2. `audio/wire.py:106–111` 在輸入精度下計算。Python 3.13、NumPy 2.5.2 下，`pcm16_encode` 和 WAV 編碼把 `float16` 的 `[-1, 0, 1]` 轉為 `[-32768, 0, -32768]`。相同 `float32` 輸入得 `[-32767, 0, 32767]`。已提示先轉 `float32`。建議另外修正共同量化函式，加測正負滿刻度。規格的 `round_half` 未明說中點方向，現行 `np.rint` 在中點取偶，列為 Python 行為，跨語言一致性仍待決定。
+3. 基準波形為單聲道，直接陣列交付並不自動混音或截幅。雙聲道 160 幀陣列重採樣後仍有兩個聲道且有 240 幀，WAV 編碼則混為單聲道。`audio/conversion.py:600–631` 和 `audio/wav.py:87–99` 也表明這個差別。流式增量輸入只能接受符合聲明的單聲道格式。保留 AI R7 對未來流式重採樣的規定，將今天可採用的作法放在例 E 開頭。
+
+原 AI R8 談的是可採用的重採樣器和授權限制。`pyproject.toml:110–111` 實際的 `[audio]` 使用 SoundFile 和 SciPy。路徑解碼還可用標準庫，其他格式可以借助系統工具。分開列出，避免把可選依賴寫成必要條件或誤稱已安裝 soxr。
+
+## 用真實語音驗證
+
+獨立的 Python 3.13 環境從工作區安裝 `.[audio,server]`。未裝外掛時清單為空。另在暫存目錄封裝 PocketSphinx 5.1.1 隨附的英語模型，採用符合 0.2 的入口點 `voice-check/english`，不增加此專案的依賴。對照上游 `cmusphinx/pocketsphinx` 的 `test/data/goforward.raw`（SHA-256 `f15c60ec54059d8b66e410d0064945a0b0a04ea56e1ddca1958e493c0cf70e71`），以單聲道 16 kHz、16 位元小端 PCM 封裝成 WAV。外掛安裝、發現和合規檢查皆通過。原生辨識器、Standard ASR Python 和 CLI 的結果都是 `go forward ten meters`。工件隨套件安裝，所以報告 `not_applicable`。這項測試不代表 Faster Whisper 已成功下載或載入。
