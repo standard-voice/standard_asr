@@ -139,3 +139,22 @@ def test_streaming_event_tables_cover_all_types_and_fields() -> None:
             names.extend(re.findall(r"`([^`]+)`", line.split("|")[1]))
     assert len(names) == len(set(names))
     assert set(names) == set(TranscriptionEvent.model_fields)
+
+
+def test_stream_deadlines_match_the_default_session() -> None:
+    from inspect import signature
+
+    from standard_asr import StreamDeadlines, TranscriptionSession
+
+    page = (_SPEC / "streaming-sessions.md").read_text(encoding="utf-8")
+    section = page.split("{#stream-deadlines}", 1)[1].split("\n#### ", 1)[0]
+    rows = re.findall(r"^\| `([a-z_]+)` \| ([^|]+) \|", section, re.MULTILINE)
+    defaults = StreamDeadlines().model_dump()
+    assert {name for name, _ in rows} == defaults.keys()
+    for name, cell in rows:
+        value = defaults[name]
+        assert value == signature(TranscriptionSession).parameters[name].default
+        if value is None:
+            assert cell == "禁用"
+        else:
+            assert cell == f"{value:g} 秒"
