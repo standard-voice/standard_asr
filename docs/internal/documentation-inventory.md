@@ -29,7 +29,7 @@
 | `docs/content/app-developers/errors.md` | 定位失敗 | 先列類別，缺少症狀 | 按階段導向處置及完整例外參考 | 匯出例外逐項比對，十種失敗、兩種策略與 666 項測試通過 |
 | `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 原址改為串流程式。另兩頁分述畫面與會話控制 | 從 WAV 實跑，合規事件與音訊缺口測試，七個舊錨點到達新頁 |
 | `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 首個外掛留在原址。另見 batch、configuration、model-files、streaming、events、compliance 與 plugin-entry-points | 3.12 與 3.13 安裝、15 項外掛教材測試及真實串流 |
-| `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 聚焦識別、工廠與封裝，獨立驗證指南 | 待核 |
+| `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 保留宣告與打包，識別規則見 IC.2，行為測試見 compliance.md | 工廠與類別打包安裝、合規、舊錨點 |
 | `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 待核 |
 | `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按任務分流 | 待核 |
 | `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版與相依衝突 | pip、uv、加裝兩種 extra、PyPI 及 Git 查核。Windows 待原生測試 |
@@ -198,3 +198,4 @@
 | `docs/content/engine-authors/model-files.md` | 實作工件檢查與取得 | 只有鉤子名稱 | 參考頁作者說明與離線測試 | 缺檔、損毀、同時取得、重試及進度失敗 |
 | `docs/content/engine-authors/streaming.md` | 讓引擎接收即時音訊 | 整段與增量輸入的責任混淆 | 兩種輸入、同一會話類別 | 真實辨識與可控制測試，含不完整取樣 |
 | `docs/content/engine-authors/events.md` | 送出正確更新 | 穩定、替換和錯誤條件散落 | 依時間順序重排，連 ST 與應用重播 | 合規重播、讀序、終態與字元邊界 |
+| `docs/content/engine-authors/compliance.md` | 外掛行為驗證 | 原測試留白 | 舊入口點指南測試與介接指南串流斷言 | 裝好 wheel 後重播，另查終態與跳過項目 |

@@ -9,6 +9,7 @@
     "streaming",
     "events",
     "plugin-entry-points",
+    "compliance",
     "..."
   ]
 }

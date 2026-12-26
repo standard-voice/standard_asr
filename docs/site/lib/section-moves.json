@@ -162,6 +162,13 @@
     "streaming-responsibilities-what-the-base-does-vs-you": "/docs/engine-authors/events/#events",
     "sequence-invariants-the-guard-enforces-for-free": "/docs/engine-authors/events/#diagnostics",
     "declare-what-you-emit-capability--stream-consistency": "/docs/engine-authors/events/#declarations",
-    "testing-assert-invariants-not-partial-counts": "/docs/engine-authors/events/#diagnostics"
+    "testing-assert-invariants-not-partial-counts": "/docs/engine-authors/compliance/#the-full-compliance-surface"
+  },
+  "/docs/engine-authors/plugin-entry-points": {
+    "who-should-read-this": "/docs/engine-authors/plugin-entry-points/#plugin-entry-points",
+    "quick-summary": "/docs/engine-authors/plugin-entry-points/#naming-rules",
+    "cli-support": "/docs/engine-authors/plugin-entry-points/#local-testing-with-a-plugin",
+    "compliance-testing": "/docs/engine-authors/compliance/#compliance-testing",
+    "the-full-compliance-surface": "/docs/engine-authors/compliance/#the-full-compliance-surface"
   }
 }

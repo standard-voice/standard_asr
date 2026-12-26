@@ -274,3 +274,11 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 ### 零長度音訊的第二輪檢查
 
 用 `--include-bridge` 讓已安裝的外掛建立會話並立即結束輸入，合規通過，但原生解碼器在 stderr 報告找不到第一幀。直接測空陣列又觸發 PocketSphinx 的 `IndexError`。`audio/input.py:126` 允許空陣列，`compliance.py:4059` 關心的是能否結束會話，不能保證辨識器沒有抱怨。範例改為批量收到零筆取樣就給空文字、時長零；串流等到第一個非空塊才啟動解碼器。重新打包安裝後檢查空輸入、真實辨識、同步介面和 stderr，原生錯誤不再出現。
+
+## 註冊與合規
+
+原 `plugin-entry-points.md:13–40` 建議引擎 ID 與發行名稱相同，範例卻不相同。核對 IC.2、`contract/identifiers.py:25–26`、`plugins/discovery.py:94–150,917–1003`、`compliance.py:1039` 和第一方外掛。路由使用規範化過的引擎 ID，發行名稱可以不同。宣告時必須寫斜線，只有預設模型的查詢可省略。這些既有規則原先只在指南、實作與測試，集中寫入 IC.2，未改變接受範圍。
+
+原第 116–231 行的特定版本 CLI 輸出改為可執行命令與讀法。第 232–335 行用了省略號當錄音和事件，改成 `engine-authors/compliance.md` 用真實模型執行。合規報告無錯誤可能包含跳過項目，合法的終態錯誤也可能通過事件序列檢查。程式另查 `done`，並提醒比對錄音。保留 CLI 顯示的原始指南路徑及兩個 Python 檢查入口。
+
+從第一個類別改為有具體回傳註解的工廠，和兩個具名類別打入同一個 wheel。在另一個乾淨環境安裝，重跑讀取宣告、實例、檔案、錄音、`--include-bridge`、`check_transcription_result`、`check_event_sequence` 和 `pip check`。完整測試 2,944 項、行與分支 100%，`prek run --all-files` 通過。站點 53 頁通過 lint、格式、API 產生、型別、建置、投影檢查與離線連結檢查。瀏覽器逐一測試當時 156 個已遷移錨點和關閉 JavaScript 的備援。

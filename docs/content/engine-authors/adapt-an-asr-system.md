@@ -161,4 +161,4 @@ Keep this package in a test environment. Before distributing your own plugin, re
 - [Configure an engine](./configuration.md) and map request options to its native arguments.
 - [Manage model files](./model-files.md) if the engine needs separately installed files.
 - [Implement a streaming session](./streaming.md) and [send corrections](./events.md) if your recognizer streams.
-- [Test the plugin](./plugin-entry-points.md#compliance-testing) with real recordings before you [publish its entry points](./plugin-entry-points.md).
+- [Test the plugin](./compliance.md) with real recordings before you [publish its entry points](./plugin-entry-points.md).

@@ -1,0 +1,99 @@
+---
+title: Test a plugin
+description: Check installed entry points, run the behavioral tests, and validate a batch result and an event sequence from a real recording.
+---
+
+# Test a plugin {#compliance-testing}
+
+Start with a fresh environment containing the [installed wheel](./plugin-entry-points.md#local-testing-with-a-plugin). Check the presets the application can discover. Then run the engine on recordings whose results you know. The compliance suite can catch a broken segment sequence, but it cannot tell whether someone said “meters” or “years.”
+
+## Check registration and request handling {#commands}
+
+From the [first plugin](./adapt-an-asr-system.md) onward you can run these commands.
+
+```bash
+standard-asr compliance entrypoints --strict-discovery
+standard-asr compliance run my-engine/base
+```
+
+The first command reports malformed keys, collisions, and problems reading class declarations. By default it also calls factories that accept no arguments and checks those instances. Use `--no-instantiate` to inspect only the declarations. This still imports plugin code.
+
+The second command includes registration checks. It passes a foreign `provider_params` object and expects rejection. For a streaming engine, it can also try an unsupported request and check how the engine responds. Run `standard-asr compliance run` without a model key to check every installed preset.
+
+These probes rely on the engine rejecting invalid requests before inference. Use a test account for a paid service. A bug in the adapter can incur charges.
+
+### Read the warnings {#warnings}
+
+A passing report can include skipped checks. A factory with required arguments gets `factory_requires_args`. A factory that raises `ConfigurationRequiredError` for missing settings gets `factory_requires_config`. Supply the settings and test the instance yourself. Fix invalid settings separately. They fail compliance.
+
+Both commands can check [artifact declarations](./model-files.md) without running either artifact operation. Test the actual files with a temporary cache, including the case where a user must take action before acquisition.
+
+### Exercise synchronous streaming {#sync}
+
+For a [live preset](./streaming.md), you can also open a session, end input without sending audio, and verify the synchronous interface shuts down.
+
+```bash
+standard-asr compliance run my-engine/live --include-bridge --bridge-timeout 15
+```
+
+The check can open a real connection. The timeout applies separately to setup and to the synchronous run. Inspect a timeout before diagnosing a deadlock. Model initialization and cleanup can each be slow. See the [CLI reference](../specification/cli.md#bridge-check) for skips and exit codes.
+
+## Test recorded output {#recorded-output}
+
+The two checks below inspect data you supply. Neither runs as part of the CLI. The script itself runs both transcription paths using the local `LiveEnglish` example. Save it as `check_output.py` next to the same `speech.wav` and run `python -I check_output.py`.
+
+```python
+import asyncio
+
+from my_engine import LiveEnglish
+from standard_asr.compliance import (
+    assert_stable_text_invariant,
+    check_event_sequence,
+    check_transcription_result,
+)
+
+
+async def check_recording() -> None:
+    engine = LiveEnglish()
+    caps = engine.effective_capabilities
+
+    batch = await engine.transcribe_async("speech.wav")
+    batch_check = check_transcription_result(batch, capabilities=caps)
+    assert batch_check.passed, batch_check.issues
+    print("Batch", batch.text)
+
+    async with engine.start_transcription(audio="speech.wav") as session:
+        events = [event async for event in session]
+        stream_check = check_event_sequence(events, capabilities=caps)
+        assert stream_check.passed, stream_check.issues
+        assert_stable_text_invariant(events)
+        assert events[-1].type == "done", events[-1].code
+        result = session.result()
+        print("Stream", result.text)
+        for diagnostic in batch.diagnostics + session.diagnostics() + result.diagnostics:
+            print(diagnostic.level, diagnostic.code)
+
+
+asyncio.run(check_recording())
+```
+
+Compare both transcripts with the audio. A terminal error can end a valid event sequence, so the example also checks for `done`. Check the session diagnostics even if replay passes. An update rejected by the live session never reached the recording. If you can capture events before the base class sees them, check that sequence too.
+
+### What each check proves {#the-full-compliance-surface}
+
+`check_transcription_result` checks the [join and word-list rules](./batch.md#segment-text-and-whitespace) on the whole result and each channel. It reports missing lists even when the base repaired them and left a diagnostic. It also catches undeclared speaker labels. It cannot detect a wrongly placed space if both the segment texts and the transcript contain the same mistake.
+
+`check_event_sequence` checks the segment lifecycle, stability, speaker changes, the audio cursor, and termination. Pass `capabilities` to check [what the engine promised](./events.md#declarations). Use the instance's effective capabilities when the configuration disables a feature. Omitting the argument skips the capability checks.
+
+`assert_stable_text_invariant` also works on a slice without a terminal event. It stops at the first terminal event. An earlier lifecycle rejection can keep an update from reaching the stability check. This helper cannot prove that every stable prefix ends between [complete characters](./events.md#stable).
+
+## Choose checks for your test suite {#checks}
+
+Use [`check_entrypoints`](../reference/compliance.md#check_entrypoints) to inspect a registry. With a supplied registry it skips discovery. To test an instance that needs explicit settings, construct it yourself and use the individual helpers.
+
+- `check_recommended_wire_format` checks that the recommendation fits the declared inputs. Even a batch-only engine needs this method.
+- `check_provider_params_swap_safety` verifies rejection of another engine's parameters, including in best-effort mode.
+- `check_streaming_param_gating` probes streaming request handling when a suitable unsupported option exists.
+- `check_sync_bridge` takes a factory for a fresh session. Use it only when opening the session is appropriate.
+
+Each returns a `ComplianceReport`. Inspect `issues` for the model, level, code, and explanation. `passed` means the report contains no errors. For the full signatures and error codes, see the [compliance reference](../reference/compliance.md).

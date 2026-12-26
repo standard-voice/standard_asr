@@ -434,3 +434,54 @@ def test_guide_replacement_events() -> None:
             reduce_event(order, texts, event)
     assert order == ["c", "d", "b"]
     assert [s.text for s in example["reducer"].result().segments] == [texts[i] for i in order]
+
+
+def test_guide_factory_entry_point(
+    minimal_engine_namespace: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from standard_asr import discover_models
+    from standard_asr.compliance import check_entrypoints
+
+    _append_example(minimal_engine_namespace, "plugin-entry-points", "## Expose a class")
+    guide = _GUIDE.with_name("plugin-entry-points.md").read_text(encoding="utf-8")
+    key = re.search(r'`"(my-engine/base)"` to `"(.*?)"`', guide)
+    assert key
+    name, value = key.groups()
+
+    def installed(*, group: str) -> EntryPoints:
+        return EntryPoints([EntryPoint(name, value, group)])
+
+    monkeypatch.setattr(discovery, "entry_points", installed)
+    registry = discover_models(strict=True)
+    assert registry.engine_class(name) is minimal_engine_namespace["MyEngine"]
+    assert (
+        registry.create(name, default_language="auto").config.public_dump()["default_language"]
+        == "auto"
+    )
+    report = check_entrypoints(registry)
+    assert report.passed, report.issues
+    _append_example({}, "plugin-entry-points", "### Inspect the installed entry")
+    assert capsys.readouterr().out.splitlines() == [
+        "my-engine my-engine base",
+        "['my-engine/base']",
+        "my_engine:create_base",
+    ]
+
+
+def test_guide_recorded_output(
+    live_preset: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from standard_asr.compliance import check_entrypoints
+
+    assert check_entrypoints(strict_discovery=True).passed
+    script = _run_script("compliance")
+    assert script["LiveEnglish"] is live_preset["LiveEnglish"]
+    assert capsys.readouterr().out.splitlines() == [
+        "Batch 6400 meters",
+        "Stream 6400 meters",
+        "info audio_conversion",
+        "info audio_conversion",
+        "warning segment_timestamps_unavailable",
+    ]

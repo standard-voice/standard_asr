@@ -16,7 +16,15 @@ Python 配置继承基于 Pydantic v2 的 `BaseConfig`（由 `standard_asr.engin
 
 配置中的 `engine` MUST 等于模型入口点决定的 `engine_id`。先校验 `<engine_id>/<model_name>` 的左段。首字符为小写 ASCII 字母或数字，之后还可以用 `-`、`_` 和 `.`。再按 PEP 503 把连续的这些分隔符换成一个 `-`。例如，`my_asr/tiny` 对应 `my-asr`。大写字母在校验时就会被拒绝。注册表按这个标识查找引擎，插件不能另起一个路由名。插件可以独立安装，应用无需把所有配置类列进同一个 `Union`。
 
-Python 作者在配置类中把 `engine` 限定为这个值，例如 `engine: Literal["my-asr"] = "my-asr"`。`ModelRegistry.create()` 将参数传给入口点工厂，不会自动注入 `engine`。应用只需选择预设。
+### 模型键 {#model-key}
+
+注册插件时，`standard_asr.models` 入口点名称 MUST 恰好包含一个斜线。斜线后的预设名区分大小写，以 ASCII 字母或数字开头，其余字符还可以用 `.`、`_`、`+`、`%`、`:` 和 `-`。引擎的 `properties.model_id` MUST 与规范化后的完整键一致。
+
+默认预设用空名字，声明为 `my-asr/`，此时 `properties.model_name=""`。Python 记录警告，作者应说明默认预设的含义。只有查找时可以用 `my-asr` 代表 `my-asr/`，没有默认预设就查找失败。
+
+### 配置和冲突 {#engine-identity}
+
+Python 作者在配置类中把 `engine` 限定为规范化后的引擎标识，例如 `engine: Literal["my-asr"] = "my-asr"`。`ModelRegistry.create()` 将参数传给入口点工厂，不会自动注入 `engine`。应用只需选择预设。
 
 发现层 MUST 检测两个发行包使用同一规范化 `engine_id` 的情况。即使模型名不同，或重复模型键按 `on_conflict` 只保留了一项，也要检测。否则安装顺序可能改变路由。
 
