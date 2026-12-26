@@ -229,3 +229,8 @@
 | `src/standard_asr/plugins/__init__.py` | 探索匯入指引 | 舊說明沒有指明匯入名稱 | 指向 discover_models | 語法樹 |
 | `src/standard_asr/plugins/discovery.py` | 模型登錄、讀取與建立 | 工廠示範和可用性承諾錯誤 | 說明協議、具體型別、呼叫順序、回傳和錯誤 | 類別與函式工廠、衝突和未對齊的 ID |
 | `src/standard_asr/contract/identifiers.py` | 名稱格式 | 未列出完整允許字元 | 分開 ID 和預設模型名稱 | 實作規則及安裝測試 |
+| `docs/content/reference/params.md` | 按模式檢查請求 | 缺少可獨立重現的降級與失敗對照 | 同頁比較空提示與換引擎 | 234 項相關測試含參考頁 |
+| `docs/content/reference/language.md` | 選擇語言與候選清單 | 未說清楚兩種比對方式 | 示範繼承、清空、去重與忽略 | 嚴格模式範例 |
+| `src/standard_asr/contract/params.py` | Python 與傳輸欄位 | 建構和引擎拒絕混寫 | 標明驗證階段及差異 | Pydantic 實例與測試 |
+| `src/standard_asr/runtime/gating.py` | 逐項檢查引擎支援 | 未說明候選列表例外 | 交代轉換、截短及保留原物件 | 空提示與不同引擎測試 |
+| `src/standard_asr/contract/language.py` | 語言判定與輔助函式 | 宣稱有效值一定經過完整校驗 | 區別語法、正規化、選擇和子標籤查找 | 十種標籤、無可選語言與覆寫衝突 |

@@ -1,7 +1,12 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Helpers for validating, normalizing, and resolving BCP 47 language tags."""
+"""Check language tags and select the values for one request.
+
+Applications normally pass language options in
+:class:`~standard_asr.contract.params.RuntimeParams`. These helpers cover individual decisions.
+The engine also checks the selection against its declared languages.
+"""
 
 from __future__ import annotations
 
@@ -72,27 +77,20 @@ def _canonical_case_subtag(index: int, subtag: str) -> str:
 
 
 def normalize_bcp47(tag: str) -> str:
-    """Normalize a BCP 47 language tag into a consistent, canonical form.
+    """Standardize separators and case, even for a tag that would fail validation.
 
-    Trims/replaces separators, then applies BCP-47 canonical casing
-    (language lowercase, script Titlecase, region UPPERCASE) so values echoed
-    back to applications -- for example, ``detected_language`` and diagnostic
-    ``provided``/``effective`` fields -- read canonically (``zh-Hans``, not
-    ``zh-hans``). Per RFC 5646 §2.1.1 the script/region conventions apply only
-    before the first singleton (a 1-char subtag); every subtag after it --
-    extension and private-use subtags -- stays lowercase
-    (``zh-Hans-u-co-pinyin``, never ``u-CO``). Membership comparisons are
-    unaffected: both the declared set and the request are canonicalized through
-    this same function, so matching stays case-insensitive in effect.
+    Before the first one-character subtag, a four-letter script uses title case and a two-letter
+    region uses uppercase. Subsequent subtags in extensions and private use stay lowercase. For
+    example, ``"ZH_hans_cn_u_CO_pinyin"`` becomes ``"zh-Hans-CN-u-co-pinyin"``.
 
     Args:
-        tag: Input language tag.
+        tag: A language tag. Surrounding whitespace is allowed.
 
     Returns:
-        The canonicalized tag (separators normalized to ``-``, canonical casing).
+        The trimmed tag with hyphens in place of underscores and the casing described above.
 
     Raises:
-        ValueError: If ``tag`` is empty or only whitespace.
+        ValueError: The tag is empty or contains only whitespace.
     """
     normalized = tag.strip().replace("_", "-")
     if not normalized:
@@ -107,24 +105,19 @@ def normalize_bcp47(tag: str) -> str:
 
 
 def is_valid_bcp47(tag: str) -> bool:
-    """Return ``True`` if *tag* appears to be a valid BCP 47 language tag.
+    """Check the tag's shape using the library's subset of BCP 47 rules.
 
-    This validation is intentionally permissive and focuses on rejecting obvious
-    errors (empty segments, invalid characters). It supports private-use tags
-    like ``x-foo`` and the special ``und`` tag for undetermined language.
-
-    A *single-subtag* tag MUST be a plausible primary language subtag (2-4
-    alpha, per ISO 639); this rejects free-form native language names such as
-    ``"Chinese"`` or ``"English"`` loudly rather than silently accepting a
-    misconfiguration (adapters are responsible for mapping native names to
-    BCP-47; see the language design note). Multi-subtag forms (``"zh-Hans"``)
-    stay permissive because the extra structure already rules out a stray word.
+    The check accepts ``"und"``, private tags such as ``"x-local"`` and the reserved word
+    ``"auto"``. It rejects ``"English"``. A pass says nothing about registration of the tag or
+    support in a particular engine.
 
     Args:
-        tag: Candidate language tag.
+        tag: Value to check after normalizing case and separators.
 
     Returns:
-        ``True`` if the tag passes basic validation, otherwise ``False``.
+        Whether the normalized tag passes the syntax checks. A tag without a hyphen needs two to
+        four ASCII letters. Tags with hyphens start with 2 to 8 letters, ``x`` or ``i``. Each
+        following part needs one to eight ASCII letters or digits.
     """
     try:
         normalized = normalize_bcp47(tag)
@@ -144,27 +137,16 @@ def is_valid_bcp47(tag: str) -> bool:
 
 
 def validate_detected_language(value: str | None) -> str | None:
-    """Validate and canonicalize a ``detected_language`` value.
-
-    ``detected_language`` is the language an engine *resolved to*, so it must
-    be a concrete, well-formed BCP-47 tag -- never the reserved ``auto``
-    directive (a request to detect, not a detection result) and never a native
-    name like ``"English"``. The single shared implementation behind the
-    ``TranscriptionResult.detected_language`` and
-    ``TranscriptionEvent.detected_language`` field validators: the event field
-    is the reconnect-continuity mechanism (it feeds the next
-    session's ``language``), so the two sides MUST accept exactly the same
-    tags or continuity breaks.
+    """Check a language reported in a batch result or streaming event.
 
     Args:
-        value: The candidate detected-language tag, or ``None``.
+        value: Detected tag, or ``None`` if the engine reported no language.
 
     Returns:
-        The canonicalized tag, or ``None`` when not applicable.
+        The normalized tag or ``None``.
 
     Raises:
-        ValueError: If ``value`` is the reserved ``auto`` token or is not a
-            well-formed BCP-47 tag.
+        ValueError: The value fails :func:`is_valid_bcp47` or normalizes to ``"auto"``.
     """
     if value is None:
         return None
@@ -188,17 +170,18 @@ def effective_language(
     has_language_axis: bool,
     runtime_override_supported: bool,
 ) -> str | None:
-    """Resolve the language in effect for a request.
+    """Choose between a request and the engine's default, before matching tags.
 
     Args:
-        request_language: The per-request language, if any.
-        default_language: The engine's default language.
-        has_language_axis: Whether the engine exposes a language axis.
-        runtime_override_supported: Whether per-request override is supported.
+        request_language: Override supplied for this request, if any.
+        default_language: Configured language or ``"auto"`` for detection.
+        has_language_axis: Whether the engine lists any selectable languages.
+        runtime_override_supported: Whether this mode allows an override.
 
     Returns:
-        The effective language tag / ``"auto"``, or ``None`` if the engine has
-        no language axis.
+        The request value unchanged if present and supported. This check takes precedence even if
+        ``has_language_axis`` is false. Otherwise, return the default if the engine has selectable
+        languages or ``None`` if it has none.
     """
     if runtime_override_supported and request_language is not None:
         return request_language
@@ -218,54 +201,39 @@ def effective_candidate_languages(
     strict: bool,
     mode: ModeName | None = None,
 ) -> tuple[list[str] | None, list[Diagnostic]]:
-    """Resolve the candidate languages in effect for a request.
+    """Choose the languages the engine may consider during automatic detection.
+
+    Only the exact value ``"auto"`` activates the list. If this mode lacks candidate support, a
+    nonempty list produces one ``candidate_languages_ignored`` diagnostic even in strict mode. The
+    function skips individual checks in both cases where it ignores the list. Construct
+    :class:`~standard_asr.contract.params.RuntimeParams` to validate all candidates up front.
+
+    For a supported list, the function normalizes the tags, keeps the first occurrence of each,
+    checks membership and then applies the count limit. Matching requires the entire normalized
+    tag. For example, ``"en"`` alone does not cover ``"en-US"`` here.
 
     Args:
-        effective_lang: The resolved effective language.
-        request_candidates: Per-request candidate languages, if any.
-        default_candidates: The engine's default candidate languages.
-        candidate_supported: Whether candidate languages are supported.
-        detectable_languages: Languages detectable in ``auto`` mode. Tags are
-            canonicalized here (idempotent on already-canonical input; the
-            engine base passes its pre-canonicalized, ConfigError-checked set).
-        max_count: Maximum candidate count, if constrained.
-        strict: Whether to raise (vs truncate/drop + diagnostic) on violations.
-        mode: The mode being resolved (``"batch"`` / ``"streaming"``; the
-            signature enforces the closed set), or ``None`` when unknown
-            (direct callers outside the engine pipeline); carried on the
-            strict-mode
-            :class:`UnsupportedFeatureError` so the rejection reads like every
-            other strict gate rejection.
+        effective_lang: Resolved language for this request.
+        request_candidates: Per-request list. ``None`` uses the default list. An empty list clears
+            it.
+        default_candidates: List from the engine configuration.
+        candidate_supported: Whether this mode can restrict detection to a list.
+        detectable_languages: Tags the engine can detect. The function normalizes these for
+            comparison.
+        max_count: Maximum number of candidates to keep, or ``None`` for no limit.
+        strict: Raise for undetectable tags or excess candidates. With ``False``, report each tag
+            dropped and any truncation.
+        mode: Mode to include in an error, if known.
 
     Returns:
-        A ``(candidates, diagnostics)`` pair; ``candidates`` is ``None`` when not
-        applicable. A ``candidate_languages_ignored`` diagnostic is emitted only
-        when a candidate list was actually provided (per request or per the
-        engine default) but the engine/mode does not support candidate
-        languages -- never when no list was provided at all (there is nothing to
-        ignore), so an ``auto`` engine without candidate support stays
-        diagnostic-free on ordinary requests.
+        The remaining tags in order and a list of diagnostics. The first item is ``None`` when no
+        restriction applies or no tags remain.
 
     Raises:
-        ValueError: Independent of ``strict``, if a candidate is a malformed
-            BCP-47 tag or the reserved ``"auto"`` token -- once per-item
-            validation is reached: per spec §LANG R3 the unsupported-capability
-            short-circuit (step 3) runs FIRST, so when the engine/mode does not
-            support candidate languages the provided list is ignored with a
-            diagnostic and its items are never validated here. Direct callers
-            relying on unconditional malformed-item rejection get it from
-            :class:`~standard_asr.contract.params.RuntimeParams` construction, which
-            validates every candidate before any resolution runs (the engine
-            pipeline is always covered by that). Also raised if a
-            ``detectable_languages`` entry is empty/whitespace (engine paths
-            pre-validate this into a ``ConfigError``; the bare error is the
-            direct-call contract). These are caller code bugs, never policy.
-        UnsupportedFeatureError: In strict mode, on a valid-but-unreachable
-            candidate list -- a candidate not in ``detectable_languages`` or a
-            list over ``max_count``. This is the standard strict-gate rejection
-            type (spec, Runtime Parameters R2), so every transport maps it to
-            the same client-error verdict as any other strict rejection (the
-            server's 422) instead of an internal-error 500.
+        ValueError: During item checks, a candidate is malformed or normalizes to ``"auto"``, or a
+            detectable tag is blank. These checks apply under either policy.
+        UnsupportedFeatureError: In strict mode, a candidate is outside the detectable set or too
+            many candidates remain.
     """
     diagnostics: list[Diagnostic] = []
     if effective_lang != AUTO:

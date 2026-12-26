@@ -324,3 +324,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 以 Python 3.12 和 3.13 的教學外掛實測。工廠標回協議類別時，讀類別和結構描述拋 `FactoryLoadError`，均未呼叫工廠。`create` 能呼叫並得到合法實例，但 `check_entrypoints` 報 `class_metadata_unreadable`。改成具體類別後兩次查詢仍未建構實例，合規也通過。另把 `my-engine/base` 的類別登錄為 `other/different`，建立成功，實際 `properties.model_id` 仍是 `my-engine/base`。只有建構後的合規檢查報 `properties_key_mismatch`（原 `compliance.py:1039`）。建議討論是否在建立時也拒絕，以免應用程式展示與執行的模型不同。此次未更改檢查或公開介面。
 
 也用合成入口點確認 `keys_by_engine` 直接正規化篩選字串，`spec` 先驗證宣告格式，大寫引擎 ID 的結果不同。相同提供者的重複鍵在嚴格模式仍依 `on_conflict` 處置。不同提供者認領同一引擎 ID 時，即使模型名稱不同，嚴格模式仍會拒絕。新增範例不需要真的安裝假套件。
+
+## 單獨呼叫語言與參數處理函式
+
+原 `contract/language.py:184–207` 承諾沒有可選語言一律回傳 `None`。直接呼叫 `effective_language("DE", None, has_language_axis=False, runtime_override_supported=True)` 得到原字串 `"DE"`。有覆寫值且允許覆寫的分支較早。`EngineBase` 在沒有可選語言時會略過此流程，不能從這個輔助函式推論完整呼叫。參考頁按原有執行順序區分兩者。同樣地，`gate_params` 單獨使用不會處理候選清單。
+
+`is_valid_bcp47` 接受 `"English-UK"`、`"auto"` 和 `"x-LA"`，拒絕 `"English"`。這是格式初篩，無法判斷標籤是否登記。實測 `WireRuntimeParams` 接受 `language="en_US"` 時保留原字串，轉成 `RuntimeParams` 也一樣。正規化在後面的語言處理才發生。送 `provider_params=null` 仍是 `extra_forbidden`。兩個新參考頁以測試固定候選清單和引擎專用參數的例外，沒有調整協議或解析器。

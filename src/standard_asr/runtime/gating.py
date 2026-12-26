@@ -1,21 +1,10 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Capability gating for runtime parameters (spec, section "Runtime Parameters").
+"""Check a request against the capabilities of one engine mode.
 
-Given a request's :class:`~standard_asr.contract.params.RuntimeParams` and the
-engine's effective capabilities, this module enforces the standard's gating
-rules:
-
-* ``provider_params`` are validated first and errors **always raise**
-  :class:`~standard_asr.contract.exceptions.InvalidProviderParamError`, independent of the
-  strict / best_effort policy.
-* Each portable standard-set parameter is checked against its capability path;
-  unsupported parameters raise
-  :class:`~standard_asr.contract.exceptions.UnsupportedFeatureError` in strict mode, or
-  are dropped with a diagnostic in best_effort mode.
-* The ``guidance`` family supports opt-in one-way degradation of
-  ``phrase_hints`` to ``prompt``.
+The engine calls :func:`gate_params` before it resolves languages. The helper alone cannot tell
+you which language the engine uses or whether the engine can run.
 """
 
 from __future__ import annotations
@@ -196,22 +185,35 @@ def gate_params(
     strict: bool,
     expected_provider_type: type[ProviderParams] | None = None,
 ) -> tuple[RuntimeParams, list[Diagnostic]]:
-    """Validate and gate runtime parameters against engine capabilities.
+    """Check support for the supplied options and apply the requested policy.
+
+    The provider type check runs first. For portable options the checks cover language overrides,
+    timestamp units, speaker labels, prompts and phrase hints. The engine resolves the actual
+    language and candidates separately. This function leaves ``candidate_languages`` unchanged.
+
+    With ``on_unsupported="degrade_to_prompt"``, unsupported hints can become a prompt even in
+    strict mode. The combined prompt must fit the limit in strict mode. In best-effort mode the
+    runtime can shorten it, possibly losing all the hints. Inspect the diagnostics before relying
+    on the result.
 
     Args:
-        params: The request parameters.
-        capabilities: The engine's effective capabilities.
-        mode: ``"batch"`` or ``"streaming"``.
-        strict: Whether unsupported parameters raise (vs drop + diagnostic).
-        expected_provider_type: The engine's expected ``provider_params`` type,
-            or ``None`` if the engine accepts no provider params.
+        params: Validated request for this call or session.
+        capabilities: Effective capabilities of the engine instance.
+        mode: Mode to check. Supply the mode of the intended call.
+        strict: Raise on unsupported options or exceeded limits. With ``False``, drop or shorten
+            the affected values and report each change.
+        expected_provider_type: Exact class the engine accepts. Leave unset if the engine accepts
+            no provider parameters.
 
     Returns:
-        A ``(gated_params, diagnostics)`` pair.
+        The options to use and a list of diagnostics. If nothing changes, the function returns the
+        input object with that list. Updated options can share lists with the input.
 
     Raises:
-        InvalidProviderParamError: If provider params are the wrong type.
-        UnsupportedFeatureError: In strict mode, if a parameter is unsupported.
+        InvalidProviderParamError: The request supplies provider parameters of a different class
+            or the engine accepts none.
+        UnsupportedFeatureError: A strict request needs an unsupported capability or exceeds a
+            limit after any permitted conversion.
     """
     _check_provider_params(params.provider_params, expected_provider_type)
 

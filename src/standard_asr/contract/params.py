@@ -1,21 +1,10 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Per-request runtime parameters (closed portable set + escape hatch).
+"""Options for a single transcription or streaming session.
 
-:class:`RuntimeParams` is the **closed** container of per-request settings
-(spec, section "Runtime Parameters"). It carries the current portable standard set
-(``language``, ``candidate_languages``, ``word_timestamps``, ``diarization``,
-and the ``guidance`` family ``prompt`` / ``phrase_hints``) plus a single typed
-escape hatch, ``provider_params``, for engine-specific parameters. Engine authors MUST NOT
-add top-level fields (``extra="forbid"``); engine-specific parameters go through a
-:class:`ProviderParams` subclass.
-
-The ``guidance`` family uses **flat fields** directly on ``RuntimeParams`` (no
-nested sub-object) so that IDE completion surfaces every channel. Each channel
-is optional, best-effort, non-binding, positive-polarity, capability-negotiated,
-and never silently degraded. Degradation to ``prompt`` is opt-in and one-way via
-``on_unsupported="degrade_to_prompt"``.
+Pass :class:`RuntimeParams` in Python. Use :class:`WireRuntimeParams` for untyped JSON. Both check
+the shape of the request. The engine checks support in the selected mode.
 """
 
 from __future__ import annotations
@@ -31,18 +20,14 @@ from standard_asr.contract.language import AUTO, is_valid_bcp47, normalize_bcp47
 
 
 class WordTimestampGranularity(str, Enum):
-    """Granularity for requested word timestamps.
+    """Unit to time when the engine supports the requested granularity.
 
-    The member *values* are the single source of truth shared with the
-    declaration-side capability vocabulary
-    :data:`~standard_asr.contract.capabilities.WordTimestampGranularityName` (a
-    ``Literal``). A module-level assertion (below) and a drift test bind the
-    two sets so an additive change to one cannot silently desync the other.
+    Check the mode's ``word_timestamps.granularities`` before requesting a unit.
 
     Attributes:
-        WORD: Word-level timestamps.
-        SEGMENT: Segment-level timestamps.
-        CHAR: Character-level timestamps (reserved, additive).
+        WORD: Time each word.
+        SEGMENT: Time each segment.
+        CHAR: Request character timings. The protocol reserves this value.
     """
 
     WORD = "word"
@@ -62,22 +47,16 @@ assert {g.value for g in WordTimestampGranularity} == set(get_args(WordTimestamp
 
 
 class ProviderParams(BaseModel):
-    """Base class for an engine's typed, non-portable parameter model.
+    """Base class for one engine's Python options.
 
-    Engines publish a subclass (for example, ``OpenAIParams``) and declare it as their
-    expected ``provider_params`` type. Passing one engine's params model to a
-    different engine is a validation error (swap-safe), raised as
-    :class:`~standard_asr.contract.exceptions.InvalidProviderParamError` by the engine
-    layer regardless of the strict / best_effort policy.
+    Define a distinct subclass for each engine and declare that class on the engine. Applications
+    construct the subclass and pass the instance in ``RuntimeParams.provider_params``. Switching
+    engines can require a new instance of a different class.
 
-    The swap-safety match is **exact** (``type(provided) is <EngineParams>``),
-    not ``isinstance``: every engine MUST publish a distinct *terminal* params
-    type, because honoring a subclass would let one engine silently accept
-    another's params and drop the extra fields. Inheritance is
-    therefore not a way to declare cross-engine compatibility. This bare base is
-    never a valid concrete params model -- declaring it as an engine's
-    ``provider_params`` type, or passing a bare instance, is rejected (the latter
-    at :class:`RuntimeParams` construction).
+    The engine checks the exact class even in best-effort mode. It raises
+    :class:`~standard_asr.contract.exceptions.InvalidProviderParamError` for a different class,
+    including a subclass with extra fields. The base class itself cannot serve as an engine's
+    declared type or as the value in a request.
     """
 
     # Engine params subclasses may carry `model_*` fields; opt out of pydantic's
@@ -87,30 +66,14 @@ class ProviderParams(BaseModel):
 
 
 class DiarizationRequest(BaseModel):
-    """Request marker for speaker diarization ("who said what").
+    """Ask the engine to label speakers in the transcript.
 
-    Presence enables diarization: ``RuntimeParams(diarization=DiarizationRequest())``
-    (or the :data:`DIARIZE` convenience constant) requests speaker labels;
-    ``diarization=None`` (the default) means not requested. There is **no**
-    ``[]``-analog -- a "requested-but-empty" state is meaningless for an
-    on/off feature, so ``None`` vs an instance is the whole state space. On the
-    wire the marker maps three ways: ``"diarization": {}``
-    -> ``DiarizationRequest()``; ``"diarization": null`` -> ``None``; key
-    absent -> ``None``.
-
-    The model is a deliberately **empty** frozen marker in the current generation: tuning parameters
-    (``num_speakers`` / ``min``/``max`` hints, granularity selection) are
-    deferred because today's engine landscape cannot honor them portably --
-    they graduate additively onto this model once support is broad enough.
-    ``extra="forbid"`` keeps that
-    evolution honest: an unknown key (for example, a client guessing
-    ``num_speakers``) fails loudly (a 422 on the wire) instead of being
-    silently ignored. An import-time assert in
-    :mod:`standard_asr.runtime.gating` additionally forces sub-gating to be
-    written the moment a field is added here.
+    Pass :data:`DIARIZE` or a new instance to ``RuntimeParams(diarization=...)``. The request has
+    no settings for speaker count or granularity. In JSON, use ``{}`` to request labels. Omit the
+    key or send ``null`` to leave the choice to the engine.
 
     Raises:
-        ValueError: If an unknown field is supplied (``extra="forbid"``).
+        ValidationError: The object contains any field.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -122,27 +85,32 @@ DIARIZE: Final[DiarizationRequest] = DiarizationRequest()
 
 
 class RuntimeParams(BaseModel):
-    """Closed per-request parameter container.
+    """Options for one batch call or the lifetime of one streaming session.
+
+    Construct this object before calling the engine. Pydantic checks the fields even if the engine
+    would ignore an option. It preserves the spelling of valid language tags. Treat the lists as
+    read-only after construction.
 
     Attributes:
-        language: Per-request language (BCP-47 or ``"auto"``) overriding the
-            engine default. Gated by ``<mode>.language.runtime_override``.
-        candidate_languages: Candidate languages, meaningful only in ``auto``
-            mode. Gated by ``<mode>.language.candidate_languages``.
-        word_timestamps: Requested word-timestamp granularity. Gated by
-            ``<mode>.word_timestamps``.
-        diarization: Speaker-diarization request marker; presence = enable
-            (``None`` = not requested). Gated by ``<mode>.diarization``.
-        prompt: Free-text guidance prompt. Gated by ``<mode>.guidance.prompt``.
-        phrase_hints: Phrase-hint boost terms. Gated by
-            ``<mode>.guidance.phrase_hints``.
-        on_unsupported: Guidance degradation policy. ``"fail"`` (default) keeps
-            the fail-closed contract; ``"degrade_to_prompt"`` opts into the
-            one-way rich->prompt fallback (a diagnostic is emitted on degrade).
-        provider_params: Engine-specific typed parameters, or ``None``.
+        language: Override the configured language with a BCP 47 tag or ``"auto"`` for detection.
+            Leave unset to use the engine's default.
+        candidate_languages: Limit automatic detection to these languages. ``None`` inherits the
+            configured list. An empty list clears it for this request.
+        word_timestamps: Ask for timings in the specified unit.
+        diarization: Pass :data:`DIARIZE` to request speaker labels.
+        prompt: Context that may help recognition. Even an empty string requests prompt support.
+        phrase_hints: Terms the engine should listen for. An empty list makes no request. Neither
+            form of guidance guarantees that a term appears in the transcript.
+        on_unsupported: Set ``"degrade_to_prompt"`` to let the runtime append unsupported phrase
+            hints to a supported prompt. The default ``"fail"`` leaves the choice to the call's
+            strict or best-effort policy.
+        provider_params: Instance of the engine's own :class:`ProviderParams` subclass. Pass it
+            only to an engine that accepts that class.
 
     Raises:
-        ValueError: If field validation fails.
+        ValidationError: A field is unknown or invalid. Examples include malformed language tags,
+            ``"auto"`` in the candidates, a blank phrase hint, or a bare ``ProviderParams``
+            instance.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -413,38 +381,25 @@ def _validate_phrase_hints_list(value: list[str] | None) -> list[str] | None:
 
 
 class WireRuntimeParams(BaseModel):
-    """The portable runtime params accepted over an untyped wire (D5).
+    """Portable request fields accepted as JSON by the reference server.
 
-    The server (and any other transport that accepts JSON it did not type) MUST
-    accept **only** the portable standard set. The engine-specific
-    ``provider_params`` escape hatch on :class:`RuntimeParams` is **discover-only**
-    -- its JSON Schema is published for discovery / UI generation, but it cannot
-    be *constructed* from untyped wire JSON without the engine's params type, and
-    accepting a raw ``provider_params`` object would let it reach the engine
-    ambiguously (untyped, unvalidated). This model therefore carries exactly the
-    portable fields and **rejects** a ``provider_params`` key via
-    ``extra="forbid"`` (it has no such field), so a request that sends one fails
-    loudly with a clear validation error instead of silently dropping or
-    mis-routing it.
-
-    A module-level drift assertion (below) binds this model's field set to
-    ``RuntimeParams`` minus ``provider_params`` so an additive change to the
-    portable set cannot silently desync the wire view.
+    Use :meth:`to_runtime_params` to pass these options to a Python engine. A client can inspect
+    the schema for engine-specific options, but only a Python caller can supply a typed
+    ``provider_params`` instance.
 
     Attributes:
-        language: See :class:`RuntimeParams`.
-        candidate_languages: See :class:`RuntimeParams`.
-        word_timestamps: See :class:`RuntimeParams`.
-        diarization: See :class:`RuntimeParams`. On the wire, ``{}`` maps to
-            :class:`DiarizationRequest` (enable), ``null`` / an absent key map
-            to ``None``, and unknown keys inside the object are rejected.
-        prompt: See :class:`RuntimeParams`.
-        phrase_hints: See :class:`RuntimeParams`.
-        on_unsupported: See :class:`RuntimeParams`.
+        language: Language tag or ``"auto"``, as in :class:`RuntimeParams`.
+        candidate_languages: Language tags for detection. Use ``[]`` to clear the configured list.
+        word_timestamps: Value of a :class:`WordTimestampGranularity` member.
+        diarization: Send ``{}`` to request speaker labels. Omission and ``null`` mean no request.
+        prompt: Context for the engine.
+        phrase_hints: Terms to favor during recognition.
+        on_unsupported: Whether to convert unsupported hints to a prompt, as in
+            :class:`RuntimeParams`.
 
     Raises:
-        ValueError: If field validation fails, or a non-portable key (for example,
-            ``provider_params``) is supplied.
+        ValidationError: A field fails validation or the request contains an unknown key,
+            including ``provider_params`` even when its value is ``null``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -533,13 +488,11 @@ class WireRuntimeParams(BaseModel):
         return _validate_phrase_hints_list(value)
 
     def to_runtime_params(self) -> RuntimeParams:
-        """Build the internal :class:`RuntimeParams` from the validated wire set.
-
-        ``provider_params`` is necessarily ``None`` (it cannot be sent), so the
-        resulting params carry only the portable, already-validated fields.
+        """Convert a validated request to Python options.
 
         Returns:
-            The equivalent internal :class:`RuntimeParams`.
+            A new :class:`RuntimeParams` with the same portable values and
+            ``provider_params=None``.
         """
         return RuntimeParams.model_validate(self.model_dump())
 
