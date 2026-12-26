@@ -298,3 +298,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 產生器依 `MODULE_PAGES` 順序選定一份定義。其他入口改按目的頁分組列名並連過去。搜尋、網頁與 Markdown 共用同一個目標。相關模組可透過 `api_module` 陣列合併成一頁，各自保留可供查詢的模組位置。舊的類別、方法和欄位書籤由產生器建立轉往新位置的連結。使用者停用 JavaScript 時仍有實體連結可以按。
 
 第一次合併後，原來 1,213 個符號依然都能查到，重複刊出的定義少了 111 個。對照 `4a70a91` 匯出的 1,200 個內容錨點，632 個原位保留，568 個有新去向。用瀏覽器測試四個匯入路徑的搜尋與新舊書籤，在有和沒有 JavaScript 的情況下都能找到。後續新增模組會改變原位與轉移的數量。`scripts/check-export.mjs` 會在每次建置檢查所有別名及其成員的靜態連結和搜尋目的地。
+
+## 讀檔、資料 URI 和未完整的 WAV
+
+`audio/input.py` 的 `coerce_audio_input` 和 `audio/loader.py` 的 `decode_audio` 都把字串視為路徑。只有便利函式 `load_audio` 先去除兩端空白，再辨認 `data:` 開頭且含有 `;base64,` 的字串。前綴忽略大小寫，標記必須小寫。這點與裸 Base64 的處理、檔案和記憶體位元組用哪個解碼器、`max_bytes` 預設值都有關。新頁列出選擇方法，也用實際數值比較轉換型別與正規化。`max_bytes` 限制的是編碼內容，不能當成記憶體保證。`_guard_wav_nframes`、`_enforce_soundfile_info_ceiling` 和 `_load_with_ffmpeg` 檢查的是不同階段的大小。
+
+原本 `audio/loader.py:515–583` 的 `_read_wav_stdlib` 沒有攔截 `wave.open` 拋出的 `EOFError`，讀完也沒有比對宣告的音框數。以 Python 3.12.14 無音訊額外套件、3.13.5 含額外套件驗證兩種路徑，另透過第一個教學外掛呼叫 `transcribe`。空檔和只含 `RIFF` 的檔案都漏出 `EOFError`。把一秒的 16 kHz 單聲道 16 位元 WAV 刪去後半秒資料、保留原檔頭，外掛成功收到 0.5 秒，只有一般的轉換與示範診斷。疑難排解現在建議比對已知長度。值得優先討論是否把殘缺檔頭統一轉成 `AudioProcessingError`，以及明確拒絕短讀或要求診斷。此次不改解碼邏輯。

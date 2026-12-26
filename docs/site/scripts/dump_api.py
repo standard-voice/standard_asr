@@ -33,6 +33,8 @@ import griffe
 # (The site renders pages by path; this order never reaches navigation.)
 MODULE_PAGES = [
     "standard_asr.audio.format",
+    "standard_asr.audio.input",
+    "standard_asr.audio.loader",
     "standard_asr.audio.wire",
     "standard_asr.compliance",
     "standard_asr.contract.capabilities",

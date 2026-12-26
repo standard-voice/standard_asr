@@ -5,7 +5,6 @@
 # instead of a silently degraded link. One target per line, sorted;
 # blank lines and # comments are ignored.
 SECRET_MASK
-STORAGE_URI_SCHEMES
 ValueError
 _CoalescingBuffer.get
 _CoalescingBuffer.put_forced

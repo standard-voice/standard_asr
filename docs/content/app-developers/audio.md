@@ -72,7 +72,7 @@ waveform = AudioArray(samples, rate)
 print(rate, samples.shape)
 ```
 
-`decode_audio()` reads the native sample rate and mixes to mono by default. Use `target_channels=None` to keep the channels. If you need a specific output rate before calling an engine, `load_audio()` returns just the resampled array. See the [decoding options](../installation.md#audio-extra).
+`decode_audio()` reads the native sample rate and mixes to mono by default. Use `target_channels=None` to keep the channels. If you need a specific output rate before calling an engine, `load_audio()` returns just the resampled array. See the [loader comparison](../reference/audio.md) and [decoding dependencies](../installation.md#audio-extra).
 
 Pass `waveform` or the pair `(samples, rate)` to `transcribe()`. For an array without a rate, the default strict mode raises `AudioProcessingError`. In best-effort mode the library can assume 16 kHz and issue `assumed_sample_rate`. Fix the missing rate at the source.
 

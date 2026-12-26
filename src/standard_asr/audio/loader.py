@@ -2,42 +2,23 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
-"""Audio loading and normalization utilities for the Standard ASR audio contract.
+"""Read an encoded recording or convert a waveform.
 
-This module focuses on turning a wide range of audio inputs into a normalized
-NumPy array suitable for ASR models. It deliberately prefers light-weight,
-standard-library options first, then optional libraries, and finally a
-system-level FFmpeg fallback for maximum compatibility.
+Use :func:`decode_audio` to keep the file's sample rate. Use :func:`load_audio` when you need a
+specific output rate. Both return ``float32`` amplitudes in ``[-1, 1]``. Mono has shape
+``(frames,)``. Several channels have shape ``(frames, channels)``.
 
-Key points and contract:
-- Output dtype is always `np.float32`.
-- Output value range is clipped to [-1.0, 1.0].
-- Output shape is `(n_samples,)` for mono, `(n_samples, n_channels)` for multi.
-- Resampling prefers ``scipy.signal.resample_poly`` when scipy is installed
-  (the ``[audio]`` extra); when it is missing, it degrades to the built-in
-  numpy-only anti-aliasing Fourier resampler (a missing extra is never fatal)
-  -- it does NOT fall back to FFmpeg for resampling.
-- Channel handling:
-  - Downmix to mono uses arithmetic mean.
-  - Upmix replicates channels (for example, 1 -> 2).
-  - Multi->fewer channels downmix by truncation (first N channels) unless
-    loading is delegated to FFmpeg, which can provide higher-quality mixing.
-- NaN/Inf are sanitized to safe values (NaN->0.0, +Inf->1.0, -Inf->-1.0).
+For a path ending in ``.wav`` the loader first tries Python's ``wave`` reader for 8-bit or 16-bit
+PCM. It tries ``soundfile`` and then FFmpeg for other formats and for audio in memory. The
+``[audio]`` extra supplies ``soundfile`` and SciPy. Install FFmpeg and ffprobe separately if
+needed. Missing SciPy affects resampling quality, not the choice of decoder.
 
-Dependencies and fallbacks:
-1) WAV via stdlib `wave` (8/16-bit PCM)
-2) `soundfile` (if installed) for many formats and in-memory bytes
-3) FFmpeg subprocess fallback (requires ffmpeg in PATH)
-
-Decoding and resampling are independent fallbacks. A missing `scipy` only
-affects resampling quality -- the built-in numpy anti-aliasing fallback keeps
-resampling working, so the loader never falls back to FFmpeg merely
-because `scipy` is absent. FFmpeg is reached only when the earlier decoders in
-the path's ladder cannot decode the container (stdlib `wave` is tried for file
-paths only; bytes go `soundfile` then FFmpeg).
-
-All functions emit clear exceptions with actionable messages and log helpful
-warnings when quality-affecting fallbacks are used.
+Choose an explicit ``max_bytes`` for untrusted input. It limits encoded file bytes, including the
+file bytes obtained by decoding Base64. A short compressed file can still expand into a large
+waveform. The ``soundfile`` and FFmpeg paths separately check decoded output against a 2 GiB
+limit. The ``wave`` reader checks the declared PCM byte count against ``max_bytes``, or 2 GiB when
+that argument is ``None``. These checks do not bound peak memory or the size of every array after
+conversion.
 """
 
 import base64
@@ -82,40 +63,20 @@ _FFMPEG_FS_BLOCK = 4096
 
 
 def decode_base64_audio(value: str) -> bytes:
-    """Decode a base64 audio payload, optionally wrapped in a ``data:`` URI.
-
-    Single source of truth for the ``data:``-URI/base64 parse rules, shared by
-    the convenience loaders, :func:`decode_audio_from_data_uri`, and the
-    conversion layer so every entry point that parses base64 accepts and
-    rejects exactly the same forms. (:func:`decode_audio` never parses base64:
-    a bare ``str`` there is always a file path, by its no-sniffing contract.)
-
-    Rules:
-
-    * A ``data:`` URI MUST carry the explicit ``;base64,`` marker; the bytes
-      after it are base64-decoded. A ``data:`` URI without ``;base64,`` (for example, a
-      percent-encoded ``data:audio/wav,...``) is rejected rather than silently
-      treated as base64.
-    * Any other string is treated as a bare base64 payload.
-
-    The ``data:`` scheme is detected case-insensitively (``data:``, ``DATA:``,
-    ``Data:``, and so on) so this matches the case-insensitive dispatch in
-    :func:`load_audio` / :func:`decode_audio`; an upper/mixed-case ``DATA:`` URI
-    decodes correctly instead of being mis-parsed as raw base64.
-
-    Validation is strict (``validate=True``): non-base64 characters fail loudly
-    rather than being silently dropped.
+    """Decode Base64 text into the bytes of a recording.
 
     Args:
-        value: A ``data:...;base64,...`` URI (any case for the scheme) or a bare
-            base64 string.
+        value: Standard Base64 or a data URI such as ``"data:audio/wav;base64,..."``. The
+            ``data:`` prefix ignores case. The marker must be exactly ``;base64,``. Keep
+            whitespace out of the payload.
 
     Returns:
-        The decoded bytes.
+        The decoded bytes. This step neither checks the audio format nor limits the size. Use
+        :func:`decode_audio_from_data_uri` with ``max_bytes`` to limit input and decode a
+        waveform.
 
     Raises:
-        AudioProcessingError: If a ``data:`` URI lacks the ``;base64,`` marker,
-            or the payload is not valid base64.
+        AudioProcessingError: If a data URI lacks the marker or the Base64 payload is invalid.
     """
     return _decode_base64_payload(_base64_payload(value))
 
@@ -658,22 +619,22 @@ def ensure_datatype(audio: NDArray[Any], data_type: DTypeLike) -> NDArray[Any]: 
 
 
 def ensure_datatype(audio: NDArray[Any], data_type: DTypeLike = np.float32) -> NDArray[Any]:
-    """Convert a NumPy array to the specified dtype (default: ``float32``).
+    """Cast an array without changing the scale of its samples.
+
+    For example, an integer sample of 1000 becomes ``1000.0`` when cast to ``float32``. Use
+    :func:`normalize_audio` to scale integer PCM to amplitudes.
 
     Args:
-        audio: Input NumPy array of any dtype.
-        data_type: Target dtype (for example, ``"float32"``, ``np.float32``).
-            Default: ``np.float32``.
+        audio: Array to cast.
+        data_type: A dtype accepted by NumPy.
 
     Returns:
-        NumPy array with the requested dtype. Returns a view (no copy) if already matching.
+        The original array when its dtype already matches. Otherwise, an array of the requested
+        dtype.
 
     Raises:
-        TypeError: If ``data_type`` is not a valid NumPy dtype.
-
-    Example:
-        >>> audio = ensure_datatype(raw_audio)  # -> float32
-        >>> audio = ensure_datatype(raw_audio, "float64")  # -> float64
+        TypeError: If NumPy cannot interpret the dtype or perform the cast.
+        ValueError: If NumPy cannot convert a value to the requested dtype.
     """
     # Compute the target dtype for runtime comparison; helps static checkers.
     # Use np.asarray (not astype(copy=False)): copy=False is banned because its
@@ -767,48 +728,30 @@ def normalize_audio(
     target_sample_rate: int = 16000,
     target_channels: int | None = 1,
 ) -> NDArray[np.float32]:
-    """Normalize a raw waveform to the Standard ASR audio format.
+    """Convert sample values, sample rate and channel count.
 
-    **Standard ASR Audio Format:**
-
-    - **dtype:** ``np.float32``
-    - **Sample rate:** ``16000`` Hz (configurable)
-    - **Channels:** Mono ``(n_samples,)`` or multi-channel ``(n_samples, n_channels)``
-    - **Value range:** ``[-1.0, 1.0]``
+    Signed integer PCM scales by the magnitude of its minimum value. Unsigned PCM first shifts its
+    midpoint to zero. Floating-point samples already represent amplitudes. The function converts
+    to ``float32``, resamples if needed, adjusts the channels and clips to ``[-1, 1]``. It logs a
+    warning before replacing any remaining NaN with zero and infinities with the corresponding
+    endpoints.
 
     Args:
-        audio: Input waveform, 1D ``(n_samples,)`` or 2D ``(n_samples, n_channels)``.
-            Signed/unsigned PCM **integer** dtypes are rescaled to ``[-1, 1]`` by
-            their full-scale magnitude (for example, ``int16`` is divided by ``32768``,
-            ``uint8`` is centered at ``128`` then divided by ``128``); **floating**
-            dtypes are taken as already-normalized amplitudes (and clipped for
-            safety). All inputs become ``float32``.
-        original_sr: Sample rate of the input audio (Hz). Must be > 0.
-        target_sample_rate: Target sample rate. Default: ``16000`` Hz.
-        target_channels: Target channel count. ``1`` = mono (default), ``2`` = stereo,
-            ``None`` = preserve original.
+        audio: A nonempty waveform with shape ``(frames,)`` or ``(frames, channels)``.
+        original_sr: Actual input rate in Hz.
+        target_sample_rate: Desired output rate in Hz. Without SciPy, changing the rate uses the
+            built-in resampler and logs a warning.
+        target_channels: Use ``None`` to keep the channel count. Requesting mono averages the
+            channels. A higher count repeats input channels in order. Reducing to more than one
+            channel keeps the first channels and logs a warning because it drops the rest.
 
     Returns:
-        Normalized waveform: ``np.float32``, resampled to ``target_sample_rate``, with
-        ``target_channels`` channels, values clipped to ``[-1.0, 1.0]``.
+        A ``float32`` array at the requested rate. Mono has one dimension. Other outputs have a
+        column per channel.
 
     Raises:
-        AudioProcessingError: Invalid parameters or empty audio.
-
-    Note:
-        **Resampling:** Uses ``scipy.signal.resample_poly`` for high-quality
-        conversion when ``scipy`` is installed (the ``[audio]`` extra), and
-        degrades to the built-in numpy-only anti-aliasing Fourier resampler
-        otherwise (a missing extra is never fatal).
-
-        **Channel conversion:**
-
-        - Stereo → Mono: arithmetic mean of channels.
-        - Mono → Stereo: channel replication.
-        - Multi-channel downmix: takes the first N channels; it does not mix them.
-          Produce a true mix yourself if you need one.
-
-        **Invalid values:** NaN/Inf are sanitized (NaN→0.0, ±Inf→±1.0) with a warning.
+        AudioProcessingError: If the input is empty, a rate is zero or negative, or the requested
+            channel count is below one.
     """
     # Scale integer PCM to [-1, 1] by its full-scale magnitude before any
     # processing; a bare float cast + clip would corrupt integer samples
@@ -904,82 +847,36 @@ def load_audio(
     *,
     max_bytes: int | None = _DEFAULT_MAX_DECODE_BYTES,
 ) -> NDArray[np.float32]:
-    """Load audio from given source and convert to Standard ASR format.
+    """Read a recording and return samples at the requested rate.
 
-    **Accepts:** File path, ``bytes``, ``pathlib.Path``, base64 data URI, or file-like object.
-
-    **Returns:** ``np.float32`` array, 16kHz mono by default, values in ``[-1.0, 1.0]``.
-
-    Convenience loader for application code that wants a decoded array directly
-    (for example, to plot or pre-process audio). It handles format detection, decoding,
-    resampling, and channel conversion automatically, and for a ``str`` it
-    auto-detects a base64 ``data:`` URI.
-
-    This is **not** the engine input boundary. When transcribing, pass an
-    :data:`~standard_asr.audio.input.AudioInput` to ``transcribe`` and let the
-    standard negotiation layer decode/convert per the engine's ``accepted_input``
-    -- there a bare ``str`` is **always** a file path and is never sniffed (a
-    security boundary against SSRF / data-URI confusion). This helper's
-    convenience sniffing is intentional and local to it.
+    For the original rate and samples together, use :func:`decode_audio`. When you pass audio to
+    an engine directly, the engine's input rules apply instead of this function's shortcuts.
 
     Args:
-        source: Audio input. Supported types:
-
-            - ``str``: File path (``"audio.mp3"``) or base64 data URI
-              (``"data:audio/wav;base64,..."``).
-            - ``bytes`` / ``bytearray`` / ``memoryview``: Raw audio file bytes.
-            - ``pathlib.Path``: File path object.
-            - ``BinaryIO``: File-like object opened in binary mode.
-
-        target_sample_rate: Output sample rate in Hz. Default: ``16000``.
-        target_channels: Output channels. ``1`` = mono (default), ``2`` = stereo,
-            ``None`` = preserve.
-        max_bytes: Max ENCODED input size, threaded to the underlying loaders and
-            defaulting to the 2 GiB ceiling. It bounds the encoded
-            payload only -- a file via ``stat``, ``bytes`` via length, and a
-            ``BinaryIO`` stream via a capped read that aborts past the limit
-            instead of buffering the whole stream. The decoded array is bounded
-            separately by the module's fixed decoded-output ceiling, which
-            ``max_bytes`` does not change. Pass ``None`` to disable the encoded
-            cap entirely (truly unbounded); set it explicitly for untrusted
-            input.
+        source: A local path, file bytes, a binary stream or a Base64 data URI. The loader strips
+            whitespace around a string and recognizes a case-insensitive ``data:`` prefix with a
+            literal ``;base64,`` marker. It treats other strings as paths, including bare Base64.
+            A ``Path`` always means a file. A stream is read from its current position and left
+            open.
+        target_sample_rate: Output rate in Hz.
+        target_channels: Output channel count, or ``None`` to keep the source count. FFmpeg needs
+            ffprobe to determine that count.
+        max_bytes: Maximum encoded size in bytes. The default is 2 GiB. Use ``None`` to remove
+            this input limit. With a limit, the loader can read one extra byte from a stream to
+            detect overflow.
 
     Returns:
-        Waveform as ``np.float32`` array:
-
-        - Shape: ``(n_samples,)`` for mono, ``(n_samples, n_channels)`` for multi-channel.
-        - Sample rate: ``target_sample_rate`` Hz.
-        - Values: Clipped to ``[-1.0, 1.0]``.
+        A ``float32`` waveform, one-dimensional for mono or a column per channel.
 
     Raises:
-        AudioProcessingError: Invalid parameters or decoding/processing failures,
-            including missing or unreadable paths, input exceeding ``max_bytes``,
-            or a source channel count that could not be determined with
-            ``target_channels=None`` (the message says whether the source or
-            the environment is at fault).
-        FFmpegNotFoundError: FFmpeg fallback needed but not installed.
-        FFprobeNotFoundError: ``target_channels=None`` reached the FFmpeg
-            fallback, which needs ffprobe to preserve the source channel
-            layout, but ffprobe is not installed.
-        TypeError: Unsupported source type.
-
-    Example:
-        >>> audio = load_audio("speech.mp3")  # Load from file
-        >>> audio = load_audio(audio_bytes)   # Load from bytes
-        >>> audio = load_audio(Path("~/audio.wav"), target_sample_rate=8000)  # Custom sample rate
-
-    Note:
-        **Decoding priority:**
-        - File paths: stdlib ``wave`` → ``soundfile`` → FFmpeg subprocess.
-        - Bytes/data URIs/BinaryIO: ``soundfile`` → FFmpeg subprocess.
-
-        **Base64:** Only data URIs (``data:...;base64,...``) are auto-detected.
-        For raw base64 strings (for example, ``YmFT...Y0``), decode manually:
-        ``load_audio(base64.b64decode(s))``.
-
-        **BinaryIO:** Reads from the current stream position; does not seek to the beginning.
-
-        **Formats:** WAV, MP3, FLAC, OGG, and any format supported by FFmpeg.
+        TypeError: If the source type is unsupported.
+        AudioProcessingError: If a requested rate or channel count is invalid, a size limit is
+            exceeded, or the source cannot be decoded.
+        FFmpegNotFoundError: If the decoder needs FFmpeg and cannot find it.
+        FFprobeNotFoundError: If FFmpeg needs the source channel count and ffprobe is missing.
+        EOFError: If Python's WAV reader runs out of bytes in a file header.
+        OSError: If reading a supplied stream fails or the operating system cannot start a
+            decoder.
     """
     _require_positive_sample_rate("target_sample_rate", target_sample_rate)
     _require_valid_target_channels(target_channels)
@@ -1067,43 +964,28 @@ def load_audio_from_path(
     *,
     max_bytes: int | None = _DEFAULT_MAX_DECODE_BYTES,
 ) -> NDArray[np.float32]:
-    """Load audio from a file path and convert to Standard ASR format.
+    """Read a local file and convert it to the requested rate and channel count.
 
-    **Accepts:** File path as string (for example, ``"speech.mp3"``, ``"~/audio.wav"``).
-
-    **Returns:** ``np.float32`` array, resampled and channel-converted.
-
-    This is a convenience loader, **not** the engine input boundary. The
-    ``max_bytes`` cap bounds only the on-disk ENCODED file size via ``stat``;
-    the decoded array is bounded separately by the module's fixed
-    decoded-output ceiling on every decode backend. Callers handling untrusted
-    input SHOULD set ``max_bytes`` (or ``None`` to disable the default 2 GiB
-    encoded cap).
+    The loader expands a leading ``~``. For a path ending in ``.wav``, the built-in reader handles
+    8-bit and 16-bit PCM before the loader tries ``soundfile`` or FFmpeg.
 
     Args:
-        path: Path to audio file. Supports ``~`` expansion.
-        target_sample_rate: Output sample rate (Hz). Default: ``16000``.
-        target_channels: Output channels. ``1`` = mono, ``2`` = stereo, ``None`` = preserve.
-        max_bytes: Max encoded file size; defaults to the 2 GiB ceiling. Pass
-            ``None`` to disable the cap.
+        path: Path to a regular file. Authorize access to the path before calling this function.
+        target_sample_rate: Output rate in Hz.
+        target_channels: Output channel count, or ``None`` to preserve the original count.
+        max_bytes: Maximum file size in bytes. The default is 2 GiB. With ``None``, the file size
+            has no limit but the decoder still checks allocation sizes.
 
     Returns:
-        Waveform as ``np.float32``, shape ``(n_samples,)`` or ``(n_samples, n_channels)``.
+        A ``float32`` waveform, one-dimensional for mono or a column per channel. A truncated WAV
+        can yield fewer frames than its header declares.
 
     Raises:
-        AudioProcessingError: Decoding failed, including missing or unreadable
-            files, the file exceeding ``max_bytes``, or a source channel count
-            that could not be determined with ``target_channels=None`` (the
-            message says whether the source or the environment is at fault).
-        FFmpegNotFoundError: FFmpeg fallback needed but not installed.
-        FFprobeNotFoundError: ``target_channels=None`` reached the FFmpeg
-            fallback, which needs ffprobe to preserve the source channel
-            layout, but ffprobe is not installed.
-
-    Note:
-        **Decoding priority:** stdlib ``wave`` (WAV) → ``soundfile`` → FFmpeg.
-
-        For broader format support, install ``soundfile`` or ensure FFmpeg is in PATH.
+        AudioProcessingError: If the path is missing or unsuitable, a conversion parameter is
+            invalid, a size limit is exceeded, or decoding fails.
+        FFmpegNotFoundError: If the decoder needs FFmpeg and cannot find it.
+        FFprobeNotFoundError: If FFmpeg needs the source channel count and ffprobe is missing.
+        EOFError: If Python's WAV reader runs out of bytes in the header.
     """
     # Basic parameter validation
     _require_positive_sample_rate("target_sample_rate", target_sample_rate)
@@ -1171,41 +1053,26 @@ def load_audio_from_bytes(
     *,
     max_bytes: int | None = _DEFAULT_MAX_DECODE_BYTES,
 ) -> NDArray[np.float32]:
-    """Load audio from raw bytes and convert to Standard ASR format.
+    """Decode an in-memory recording and convert it to the requested rate and channel count.
 
-    **Accepts:** Audio file content as ``bytes`` (for example, from ``file.read()``, HTTP response).
-
-    **Returns:** ``np.float32`` array, resampled and channel-converted.
-
-    This is a convenience loader, **not** the engine input boundary. The
-    ``max_bytes`` cap bounds only the ENCODED ``data`` length; the
-    decoded array (which a compressed codec can expand far past it) is bounded
-    separately by the module's fixed decoded-output ceiling on every decode
-    backend. Callers handling untrusted input SHOULD set ``max_bytes`` (or
-    ``None`` to disable the default 2 GiB encoded cap).
+    Even for WAV, this function uses ``soundfile`` or FFmpeg. The built-in WAV reader takes paths
+    only.
 
     Args:
-        data: Raw bytes of an audio file (any format: WAV, MP3, FLAC, etc.).
-        target_sample_rate: Output sample rate (Hz). Default: ``16000``.
-        target_channels: Output channels. ``1`` = mono, ``2`` = stereo, ``None`` = preserve.
-        max_bytes: Max encoded payload size; defaults to the 2 GiB ceiling.
-            Pass ``None`` to disable the cap.
+        data: Complete file contents. Use :func:`pcm16_decode` for raw ``pcm_s16le`` samples.
+        target_sample_rate: Output rate in Hz.
+        target_channels: Output channel count, or ``None`` to preserve the source count.
+        max_bytes: Maximum length of ``data``. The default is 2 GiB. With ``None``, only the
+            separate decoded output limit applies.
 
     Returns:
-        Waveform as ``np.float32``, shape ``(n_samples,)`` or ``(n_samples, n_channels)``.
+        A ``float32`` waveform, one-dimensional for mono or a column per channel.
 
     Raises:
-        AudioProcessingError: Decoding failed, empty audio, ``data`` exceeding
-            ``max_bytes``, or a source channel count that could not be
-            determined with ``target_channels=None`` (the message says whether
-            the source or the environment is at fault).
-        FFmpegNotFoundError: FFmpeg fallback needed but not installed.
-        FFprobeNotFoundError: ``target_channels=None`` reached the FFmpeg
-            fallback, which needs ffprobe to preserve the source channel
-            layout, but ffprobe is not installed.
-
-    Note:
-        **Decoding priority:** ``soundfile`` → FFmpeg. Install one for format support.
+        AudioProcessingError: If a conversion parameter is invalid, a size limit is exceeded, or
+            decoding fails.
+        FFmpegNotFoundError: If ``soundfile`` cannot decode the recording and FFmpeg is missing.
+        FFprobeNotFoundError: If FFmpeg needs the source channel count and ffprobe is missing.
     """
     # Basic parameter validation
     _require_positive_sample_rate("target_sample_rate", target_sample_rate)
@@ -1230,47 +1097,30 @@ def decode_audio(
     target_channels: int | None = 1,
     max_bytes: int | None = None,
 ) -> tuple[NDArray[np.float32], int]:
-    """Decode audio to a waveform at its **native** sample rate.
-
-    Unlike :func:`load_audio`, this primitive does **not** resample: it returns
-    the decoded waveform together with the source's original sample rate, so the
-    caller can make the single authoritative resampling decision. This
-    is what the conversion layer needs to honor 8 kHz telephony and 24 kHz
-    realtime engines without a spurious round-trip through 16 kHz (the standard
-    must not upsample native-rate input).
-
-    This is the engine-input decode boundary. A bare ``str`` is **always** a
-    local file path and is **never** content-sniffed (a bare
-    ``str`` coerces to ``AudioPath``; the discriminant is the explicit type tag,
-    never string content). A string that happens to look like a ``data:`` URI is
-    therefore opened as a file (and fails "not found"), **not** decoded as
-    base64 -- decode an explicit base64/``data:`` payload with
-    :func:`decode_audio_from_data_uri`, or let the conversion layer's
-    ``AudioBase64`` path decode it to bytes first; never pass the string here.
+    """Decode a local recording and return its waveform and original rate.
 
     Args:
-        source: File path, ``pathlib.Path``, or raw bytes. A bare ``str`` is
-            always a local file path (never sniffed as a ``data:`` URI); use
-            :func:`decode_audio_from_data_uri` for base64/``data:`` payloads.
-        target_channels: Output channels. ``1`` = mono (default), ``None`` =
-            preserve the source channel layout.
-        max_bytes: Cap on the buffered ENCODED payload size. ``None``
-            (the default) means **truly unbounded** -- this primitive is driven
-            by the conversion layer, which threads the engine's declared limit
-            through verbatim (an engine with no limit -> ``None`` -> no cap).
-            Callers handling untrusted input directly SHOULD pass a positive cap.
+        source: File path or encoded file bytes. A string is always a path. The loader preserves
+            surrounding spaces, expands a leading ``~`` and requires a regular file. For a name
+            starting with a hyphen, pass an absolute path. For Base64, use
+            :func:`decode_audio_from_data_uri`.
+        target_channels: Requested channel count. Pass ``None`` to keep the original count.
+        max_bytes: Maximum file size or byte length. By default there is no limit on encoded
+            input. The decoder's separate allocation checks still apply.
 
     Returns:
-        A ``(array, native_sample_rate)`` pair. The array is ``float32`` in
-        ``[-1, 1]`` at the source's original sample rate.
+        A pair of ``float32`` samples and the sample rate in Hz. Mono gives a flat array. Other
+        outputs have a column per channel. A truncated WAV can yield fewer frames than its header
+        declares.
 
     Raises:
-        AudioProcessingError: Decoding failed, the input is missing/oversize, or
-            looks like an injected option.
-        FFmpegNotFoundError: FFmpeg fallback needed but not installed.
-        FFprobeNotFoundError: FFmpeg fallback needed but ffprobe is not
-            installed.
-        TypeError: Unsupported source type.
+        TypeError: If the source type is unsupported.
+        AudioProcessingError: If the path or channel count is invalid, a size limit is exceeded,
+            decoding fails, or the decoder cannot determine the source rate or channel count.
+        FFprobeNotFoundError: If the FFmpeg path needs ffprobe to read the source rate or channel
+            count and cannot find it.
+        FFmpegNotFoundError: If the decoder needs FFmpeg and cannot find it.
+        EOFError: If Python's WAV reader runs out of bytes in a file header.
     """
     _require_valid_target_channels(target_channels)
 
@@ -1308,36 +1158,26 @@ def decode_audio_from_data_uri(
     target_channels: int | None = 1,
     max_bytes: int | None = None,
 ) -> tuple[NDArray[np.float32], int]:
-    """Decode a base64 ``data:`` URI (or bare base64) to a native-rate waveform.
-
-    The **explicit** base64/``data:`` decode entry point. :func:`decode_audio`
-    deliberately never content-sniffs a bare ``str`` (a bare
-    ``str`` is always a local file path), so a caller that genuinely holds a
-    base64 payload routes it here -- the decision to treat the string as base64
-    is made by the call site's choice of function, not by inspecting the string's
-    contents. This mirrors the conversion layer's ``AudioBase64`` handling.
+    """Decode Base64 audio and keep the original sample rate.
 
     Args:
-        value: A ``data:...;base64,...`` URI (any case for the scheme) or a bare
-            base64 string. A ``data:`` URI MUST carry the ``;base64,`` marker.
-        target_channels: Output channels. ``1`` = mono (default), ``None`` =
-            preserve the source channel layout.
-        max_bytes: Cap on the decoded ENCODED payload size. ``None``
-            (the default) means **truly unbounded**; callers handling untrusted
-            input SHOULD pass a positive cap.
+        value: Base64 file contents or a Base64 data URI. The syntax follows
+            :func:`decode_base64_audio`. The loader uses ``soundfile`` or FFmpeg to read the
+            decoded file bytes.
+        target_channels: Output channel count, or ``None`` to keep the original count.
+        max_bytes: Maximum file size after decoding Base64. The loader checks an estimate before
+            decoding and the actual byte count afterward. The default leaves this input size
+            unlimited.
 
     Returns:
-        A ``(array, native_sample_rate)`` pair. The array is ``float32`` in
-        ``[-1, 1]`` at the source's original sample rate.
+        The same pair of waveform and rate as :func:`decode_audio`.
 
     Raises:
-        AudioProcessingError: The payload is not valid base64, a ``data:`` URI
-            lacks the ``;base64,`` marker, the decoded size exceeds ``max_bytes``,
-            or decoding failed.
-        FFmpegNotFoundError: FFmpeg fallback needed but not installed.
-        FFprobeNotFoundError: FFmpeg fallback needed but ffprobe is not
-            installed.
-        TypeError: ``value`` is not a ``str``.
+        TypeError: If ``value`` is not a string.
+        AudioProcessingError: If the Base64, audio or channel count is invalid, the input or
+            output exceeds a size limit, or the source rate or channel count cannot be determined.
+        FFprobeNotFoundError: If the FFmpeg path needs ffprobe and cannot find it.
+        FFmpegNotFoundError: If the decoder needs FFmpeg and cannot find it.
     """
     if not isinstance(value, str):  # pyright: ignore[reportUnnecessaryIsInstance]
         raise TypeError(f"decode_audio_from_data_uri requires a str, got {type(value)}")

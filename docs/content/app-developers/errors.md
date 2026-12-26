@@ -66,6 +66,12 @@ If you see `InvalidProviderParamError` after switching engines, remove the previ
 - `UnsafeAudioUrlError` is a subtype of that error. Check the HTTPS address and whether the host resolves to a public address. Keep the [URL checks](./audio.md#remote-audio) in place for user input. The error can contain the full URL, including a signature.
 - `FFmpegNotFoundError` or `FFprobeNotFoundError` means the decoder needs an external program. Install the missing tool and check `PATH` in the process running your application. See [audio dependencies](../installation.md#audio-extra).
 
+### A WAV file ends early {#short-wav}
+
+An empty file or an incomplete header can raise `EOFError` in Python's WAV reader. If the header is intact but the file ends early, the reader can return just the samples it found. Even a successful transcription can then omit the end of the recording.
+
+When you know the expected duration, [decode the file at its original rate](../reference/audio.md#decode_audio) and compare `len(samples) / rate` with that duration. If the file is short, get a complete copy before retrying.
+
 ## The engine failed during transcription {#inference}
 
 A batch engine reports inference or service failures as `TranscriptionError`. This can also happen if the engine builds an invalid result or session. Inspect `error.retriable`. A value of `True` suggests a retry might work. Check whether repeating the job could incur a second charge. `None` means the engine gave no advice. Avoid retrying automatically in that case.

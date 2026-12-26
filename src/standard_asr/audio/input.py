@@ -1,20 +1,11 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Audio input types for Standard ASR.
+"""Tell the engine where to find a recording or supply its contents.
 
-This module defines the discriminated union that applications pass to
-``transcribe`` and ``start_transcription`` as the ``audio`` argument, together
-with the closed convenience coercion from bare Python types.
-
-The discriminated union has six variants -- :class:`AudioPath`,
-:class:`AudioBytes`, :class:`AudioArray`, :class:`AudioUrl`,
-:class:`AudioBase64` and :class:`AudioStorageUri`. Discrimination is based on
-the *explicit type tag*, never
-on sniffing the content of a string. A bare ``str`` is **always** treated as a
-local file path; a URL or base64 payload MUST be wrapped explicitly in
-:class:`AudioUrl` / :class:`AudioBase64`. This removes all ambiguity and is a
-deliberate security boundary against SSRF via attacker-controlled strings.
+Use an :data:`AudioInput` object for an explicit choice. The common shortcuts in
+:data:`AudioInputLike` follow :func:`coerce_audio_input`. A string always means a local path, even
+if it looks like a URL, a storage URI or Base64 data.
 """
 
 from __future__ import annotations
@@ -32,21 +23,18 @@ if TYPE_CHECKING:
 
 
 class InputKind(str, Enum):
-    """Closed enumeration of the audio shapes an engine can accept.
+    """Identify the form in which an engine can receive a recording.
 
-    Engines declare the set of shapes they accept via
-    ``Properties.accepted_input``. The negotiation layer matches the variant an
-    application provides against this set.
+    An engine lists one or more kinds in ``properties.accepted_input``. The core can convert
+    between some kinds. Base64 has no kind of its own because the core decodes it before passing
+    the recording to the engine.
 
     Attributes:
-        ARRAY: An already-decoded waveform (NumPy array).
-        ENCODED_BYTES: Encoded audio held in memory (for example, MP3/WAV bytes).
-        ENCODED_FILE: An encoded audio file on disk.
-        FETCHABLE_URL: A URL the engine/cloud service fetches server-side.
-        STORAGE_URI: A provider cloud-storage URI (for example, ``s3://``, ``gs://``)
-            the engine resolves with its own cloud-SDK credentials. Distinct
-            from :data:`FETCHABLE_URL`: it is not an HTTPS-fetchable public URL
-            and never passes through the standard's SSRF validator.
+        ARRAY: A NumPy waveform and a sample rate.
+        ENCODED_BYTES: The contents of an encoded file in memory, such as WAV or MP3 bytes.
+        ENCODED_FILE: A path to an encoded file on the local file system.
+        FETCHABLE_URL: An HTTPS URL that the engine or its service fetches.
+        STORAGE_URI: A storage URI that the engine resolves with its own credentials.
     """
 
     ARRAY = "array"
@@ -58,12 +46,11 @@ class InputKind(str, Enum):
 
 @dataclass(frozen=True)
 class AudioPath:
-    """A local audio file on disk.
-
-    The sample rate is self-describing via the file header.
+    """Refer to a local audio file by name.
 
     Args:
-        value: Path to the audio file.
+        value: Path to a recording. Relative paths use the process's working directory. Wrapping
+            the path does not open the file.
     """
 
     value: str | os.PathLike[str]
@@ -71,13 +58,12 @@ class AudioPath:
 
 @dataclass(frozen=True)
 class AudioBytes:
-    """Encoded audio held in memory.
-
-    The sample rate is self-describing via the file header.
+    """Supply an encoded recording in memory.
 
     Args:
-        data: Encoded audio bytes (for example, the contents of an MP3/WAV file).
-        container: Optional container/format hint (for example, ``"wav"``, ``"mp3"``).
+        data: File contents, including any header. For raw samples, use :class:`AudioArray`.
+        container: Optional format hint, such as ``"wav"`` or ``"mp3"``. A hint does not convert
+            the bytes.
     """
 
     data: bytes
@@ -86,51 +72,35 @@ class AudioBytes:
 
 @dataclass(frozen=True, eq=False)
 class AudioArray:
-    """An already-decoded raw waveform.
+    """Supply a waveform and its original sample rate.
 
-    Unlike the other variants, an array does not self-describe its sample rate.
-    When ``sample_rate`` is ``None`` the global strict / best_effort policy
-    decides whether to raise or assume the canonical 16 kHz.
-
-    ``eq`` is disabled because NumPy arrays do not support scalar equality;
-    instances therefore compare by identity.
+    The wrapper keeps a reference to the array. It does not copy or normalize the samples. Two
+    wrappers compare equal only if they are the same object.
 
     Args:
-        samples: Waveform samples. Canonical form is ``float32`` mono in
-            ``[-1, 1]``; multi-channel is ``(n_samples, n_channels)``.
-        sample_rate: Sample rate in Hz, or ``None`` if unknown.
+        samples: Floating-point amplitudes. Prefer mono ``float32`` in ``[-1, 1]``. For several
+            channels, use shape ``(samples, channels)``. Convert signed 16-bit PCM with
+            ``samples.astype(np.float32) / 32768.0``.
+        sample_rate: Positive rate in Hz. With ``None``, the core rejects the input in strict
+            mode. In ``best_effort`` mode it assumes 16 kHz and reports ``assumed_sample_rate``.
+
+    Raises:
+        TypeError: If the samples have a non-floating dtype.
+        ValueError: If the supplied rate is zero or negative.
     """
 
     samples: NDArray[np.floating]
     sample_rate: int | None = None
 
     def __post_init__(self) -> None:
-        """Reject a non-floating dtype or a non-positive sample rate at construction.
+        """Check the sample dtype and rate when the wrapper is constructed.
 
-        Both downstream paths assume floating samples in ``[-1, 1]``: array
-        passthrough delivers them unscaled, and WAV encoding scales by full
-        int16 range. An integer array (for example, ``int16`` PCM) would be silently
-        mis-scaled by either path -- a wrong-audio result, the cardinal sin --
-        so it is rejected at construction with an actionable message.
-
-        A ``sample_rate`` of ``0`` or a negative value is likewise rejected here.
-        Otherwise an engine declaring ``accepted_sample_rates="any"`` would be
-        handed the bogus rate verbatim (silently, the cardinal sin), while an
-        engine declaring a concrete list would crash deep in resampling
-        (``ZeroDivisionError`` on the duration check, or a bare ``ValueError``)
-        -- the failure mode drifting with engine metadata. Failing at
-        construction makes the application bug (a unit/shape mix-up) loud and
-        engine-independent, matching ``AudioFormat.sample_rate``'s ``gt=0`` and
-        the dtype check above. ``None`` (rate unknown) stays valid: it is
-        resolved by the strict/best_effort sample-rate policy downstream. The number of
-        samples is **not** constrained here -- an empty array can be a legitimate
-        passthrough boundary input, so emptiness is handled (where it actually
-        matters) at resample time, not rejected at construction.
+        The check leaves the shape, amplitude range and handling of non-finite samples to the
+        audio processing step.
 
         Raises:
-            TypeError: If ``samples`` does not have a floating dtype.
-            ValueError: If ``sample_rate`` is not ``None`` and not strictly
-                positive.
+            TypeError: If the samples have a non-floating dtype.
+            ValueError: If the supplied rate is zero or negative.
         """
         if not np.issubdtype(self.samples.dtype, np.floating):
             raise TypeError(
@@ -150,16 +120,15 @@ class AudioArray:
 
 @dataclass(frozen=True)
 class AudioUrl:
-    """A remote URL the engine or cloud service fetches server-side.
+    """Ask the engine or its service to fetch a recording over HTTPS.
 
-    The semantics are "the server can fetch this". Security constraints
-    (HTTPS-only, private/loopback/link-local-address rejection) are enforced
-    before the URL is forwarded to an engine, by
-    :func:`standard_asr.audio.negotiation.validate_fetchable_url` at plan
-    execution. The standard never fetches the URL itself.
+    The core checks the initial URL when it prepares the request. By default it rejects hosts that
+    resolve to private or other disallowed addresses. The component that fetches the recording
+    must also check the actual connection and any redirects. See
+    :func:`standard_asr.audio.negotiation.validate_fetchable_url`.
 
     Args:
-        value: The remote URL.
+        value: An HTTPS URL. Constructing the wrapper does not validate or fetch it.
     """
 
     value: str
@@ -167,10 +136,11 @@ class AudioUrl:
 
 @dataclass(frozen=True)
 class AudioBase64:
-    """Base64-encoded (or data-URI) encoded audio.
+    """Supply the Base64 text of an encoded recording.
 
     Args:
-        value: Base64 string or ``data:`` URI.
+        value: A Base64 payload or a Base64 data URI. Use :class:`AudioBytes` if you already have
+            the decoded file bytes.
     """
 
     value: str
@@ -187,41 +157,29 @@ STORAGE_URI_SCHEMES: frozenset[str] = frozenset(
 
 @dataclass(frozen=True)
 class AudioStorageUri:
-    """A provider cloud-storage URI the engine resolves with its own credentials.
+    """Refer to a recording in cloud storage, such as ``s3://bucket/key.wav``.
 
-    Whole engine classes are addressable only by a provider-native storage URI:
-    AWS Transcribe batch requires an S3 URI (``Media.MediaFileUri``) and Google
-    STT v2 requires a ``gs://`` URI. These are **not** HTTPS-fetchable public
-    URLs: the engine resolves them with its own cloud-SDK credentials, so --
-    unlike :class:`AudioUrl` -- the standard MUST NOT run the HTTPS public-IP
-    SSRF validator over them. The standard never fetches a storage URI itself;
-    it only forwards it to an engine that declares ``"storage_uri"`` support.
-
-    Like :class:`AudioUrl` / :class:`AudioBase64`, this variant requires explicit
-    construction: a bare ``str`` always coerces to :class:`AudioPath`, never to a
-    storage URI (the same SSRF safety stance against attacker-controlled
-    strings). The scheme is validated against :data:`STORAGE_URI_SCHEMES` at
-    construction; ``file://``, ``http(s)://``, an empty value, or an unknown
-    scheme is rejected with a clear error.
+    The core forwards the URI only to engines that accept :attr:`InputKind.STORAGE_URI`. The
+    engine uses its own credentials to read the object. Restrict which objects a caller can ask
+    your engine to read.
 
     Args:
-        value: The storage URI, for example, ``"s3://bucket/key.wav"`` or
-            ``"gs://bucket/key.flac"``. The sample rate is self-describing at
-            the remote/server side once the engine resolves it.
+        value: A URI with a scheme in :data:`STORAGE_URI_SCHEMES`. The constructor compares the
+            scheme without regard to case and keeps the original text. It does not check the
+            bucket, object name, permissions or existence.
 
     Raises:
-        ValueError: If the URI is empty, has no scheme, or uses a scheme outside
-            :data:`STORAGE_URI_SCHEMES`.
+        ValueError: If the text lacks ``://`` or the scheme is missing or unsupported. Use
+            :class:`AudioUrl` for HTTPS and :class:`AudioPath` for local files.
     """
 
     value: str
 
     def __post_init__(self) -> None:
-        """Validate the URI scheme against the storage-scheme allowlist.
+        """Check the URI scheme when the wrapper is constructed.
 
         Raises:
-            ValueError: If the URI is empty, schemeless, or uses a scheme that
-                is not an allowlisted provider storage scheme.
+            ValueError: If the URI lacks a supported scheme followed by ``://``.
         """
         scheme, sep, _ = self.value.partition("://")
         if not sep or not scheme:
@@ -255,32 +213,26 @@ AudioInputLike = Union[
 
 
 def coerce_audio_input(value: AudioInputLike) -> AudioInput:
-    """Coerce a bare Python value into an explicit :data:`AudioInput` variant.
+    """Wrap a recording according to its Python type.
 
-    The coercion is a *closed* convenience mapping:
+    A string or path object becomes :class:`AudioPath`. Bytes become :class:`AudioBytes`. A NumPy
+    array becomes :class:`AudioArray` with no sample rate. Pass ``(samples, rate)`` to include the
+    rate. The rate in a pair must be a Python or NumPy integer. Exclude ``bool`` values.
 
-    =========================  ==========================================
-    Bare type                  Coerced to
-    =========================  ==========================================
-    ``str`` / ``os.PathLike``  :class:`AudioPath` (**always** a local path)
-    ``bytes``                  :class:`AudioBytes`
-    ``(ndarray, int)``         :class:`AudioArray` with the given sample rate
-    ``ndarray``                :class:`AudioArray` with ``sample_rate=None``
-    =========================  ==========================================
-
-    A bare ``str`` is never interpreted as a URL, base64 payload, or cloud
-    storage URI -- wrap those in :class:`AudioUrl` / :class:`AudioBase64` /
-    :class:`AudioStorageUri` explicitly.
+    Wrap remote references and Base64 text explicitly with :class:`AudioUrl`,
+    :class:`AudioStorageUri` or :class:`AudioBase64`. This function never examines string contents
+    to guess their meaning.
 
     Args:
-        value: Either an :data:`AudioInput` variant (returned unchanged) or a
-            bare Python value to wrap.
+        value: An input wrapper or one of the shortcuts above.
 
     Returns:
-        The corresponding :data:`AudioInput` variant.
+        The original wrapper or a new one. No file or network access occurs here.
 
     Raises:
-        TypeError: If ``value`` is not a recognized audio input type.
+        TypeError: If the value has an unsupported type, a pair has the wrong length or element
+            types, or the array has a non-floating dtype.
+        ValueError: If a rate in a pair is zero or negative.
     """
     if isinstance(
         value, (AudioPath, AudioBytes, AudioArray, AudioUrl, AudioBase64, AudioStorageUri)
@@ -305,16 +257,17 @@ def coerce_audio_input(value: AudioInputLike) -> AudioInput:
 
 
 def _coerce_array_tuple(value: Sequence[object]) -> AudioArray:
-    """Coerce a ``(ndarray, sample_rate)`` tuple into :class:`AudioArray`.
+    """Require a NumPy waveform and an integer rate in that order.
 
     Args:
-        value: A two-element sequence of ``(samples, sample_rate)``.
+        value: The tuple supplied as audio.
 
     Returns:
-        The corresponding :class:`AudioArray`.
+        The array wrapper with the rate converted to a Python integer.
 
     Raises:
-        TypeError: If the tuple shape or element types are wrong.
+        TypeError: If the tuple has the wrong length or element types.
+        ValueError: If the rate is zero or negative.
     """
     if len(value) != 2:
         raise TypeError(

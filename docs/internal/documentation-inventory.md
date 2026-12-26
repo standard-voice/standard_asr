@@ -215,3 +215,6 @@
 | `src/standard_asr/audio/format.py` | 串流欄位宣告 | 把宣告檢驗和會話接受條件混為一談 | 分開正整數限制、規格與引擎檢查 | 三個 docstring、測試與語法樹 |
 | `src/standard_asr/audio/wire.py` | PCM 轉換 | 量化、反向轉換和精度說明不完整 | 補上半精度問題、取整、位元序和空陣列 | 五個 docstring、PCM 實測與測試 |
 | `tests/test_docs_reference.py` | 參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊 | 初版四頁通過 |
+| `docs/content/reference/audio.md` | 選擇輸入包裝和解碼工具 | 無原生取樣率與指定取樣率對照 | 合併 audio.input 和 audio.loader，補型別和縮放範例 | 兩段 Python、網站與連結通過 |
+| `src/standard_asr/audio/input.py` | 六種錄音包裝 | 把包裝、驗證與存取混為一談 | 區分型別轉換、方案選擇和安全檢查 | 所有說明、43 項輸入測試及語法樹 |
+| `src/standard_asr/audio/loader.py` | 讀檔與正規化 | 輸入大小、解碼器和錯誤承諾不符 | 區分路徑與記憶體、輸入與解碼結果，標出短檔問題 | 八個公開函式和模組說明，兩個環境實測 |
