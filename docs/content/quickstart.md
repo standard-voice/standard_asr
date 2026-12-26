@@ -55,13 +55,13 @@ The plugin contains the code to run the recognizer. The `tiny` model needs [weig
 standard-asr status faster-whisper/tiny
 ```
 
-On a new machine, expect `unavailable` and a required item marked `missing`. Run `pull` to fetch the files from Hugging Face. If the status is already `ready`, skip this step.
+On a new machine, expect `unavailable` and a required item marked `missing`. Run `pull` to fetch the files from Hugging Face. If the status is already `ready`, skip this step. The example uses the plugin's default settings and asks for no API key.
 
 ```bash
 standard-asr pull faster-whisper/tiny
 ```
 
-If the download fails, check that the machine can reach Hugging Face and that your [download policy](./specification/download-policy.md#1-environment-toggle) allows transfers. If you cannot reach Hugging Face, [try PocketSphinx](./two-engines.md#english) in a separate environment.
+If the download fails, check that the machine can reach Hugging Face and that your [download policy](./specification/download-policy.md#1-environment-toggle) allows transfers. A model with restricted access can also require a [Hugging Face token](./app-developers/settings.md#example). If you cannot reach Hugging Face, [try PocketSphinx](./two-engines.md#english) in a separate environment.
 
 After a successful download, run `standard-asr status faster-whisper/tiny` again. Continue when it says `ready`.
 

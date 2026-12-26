@@ -27,7 +27,7 @@
 
 ### 既有應用的使用者
 
-原首頁的 End users 指向要寫 Python 的 Quickstart。現在[先確認應用支援與安裝位置](../content/choose-a-plugin.md)，再查硬體、帳號、錄音去向和授權。分開看套件、依賴與模型條款。依據為外掛 `LICENSE-THIRD-PARTY.md`、faster-whisper 的 `_artifacts.py` 和 `std-mlx-audio@3f5549f` 的 README。沒有 Apple 硬體。下載開關管不了上傳錄音。
+原首頁的 End users 指向要寫 Python 的 Quickstart。現在[先確認應用支援與安裝位置](../content/choose-a-plugin.md)，再查硬體、帳號、錄音去向和授權。區分應用登入、取得模型的權限和遠端服務金鑰。依據為外掛 `LICENSE-THIRD-PARTY.md`、faster-whisper 的 `_artifacts.py` 和 `_config.py:108–109`、`std-mlx-audio@3f5549f` 的 README。沒有 Apple 硬體。下載開關管不了上傳錄音，離線可用也不保證重連後沒有同步。
 
 實裝 `std-qwen3-asr@150edba`，沒有金鑰時 `status qwen3-asr/flash --require-ready` 仍回 `not_applicable` 和 0，首次轉錄才有 `ConfigError`。用本機替身確認只有指定時才送 `language=es`。沒有送到真實服務。另試 `README.md:19` 影片裡的 `standard-asr-live@339c646`，`models` 匯入舊名 `DeclaredCapabilities` 失敗。影片保留年代，未驗播放。`std_qwen3asr_ane@b7e3906` 也依賴舊型別。建議示範專案固定已測的核心修訂版。
 

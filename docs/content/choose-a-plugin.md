@@ -15,17 +15,25 @@ To transcribe a file directly from the terminal, use [First transcription](./qui
 
 Suppose you need captions for a meeting in Spanish. A recognizer that transcribes Spanish recordings may need the whole recording before it can start. For captions during the meeting, check that the app and the model both support live audio. If you want to see words as you speak, ask whether they show interim results.
 
-For a private meeting, check two things. Where does the plugin send audio for recognition? What does the app do with the recording and transcript afterward? An app can sync a transcript to the cloud even if the recognizer runs on your laptop.
+### Does my recording leave this device? {#where-audio-goes}
+
+Check where the recognizer runs. If your app uses a server, the recording has to reach that server. The plugin there may send it to another service. If the recognizer runs on your laptop, check what the app does with the recording and transcript afterward. It can still sync them to the cloud.
+
+For a private meeting, ask the app provider which services receive the audio, who keeps a copy, and how to delete it. [Turning off model downloads](./specification/download-policy.md) only controls transfers of files the recognizer needs. It cannot keep a recording on your device.
+
+### Do I need an account? {#accounts}
+
+Standard ASR has no account system. Your app may have its own sign-in. A model publisher may ask you to accept terms or sign in to download files. A recognition service can also require an API key and charge for use. If a team runs the service for you, ask the operator who supplies the key.
+
+The first use of a model can start a download. Before relying on it offline, check the app's model settings for a download option, then test with a short recording while disconnected. A successful test tells you the model can work offline. It cannot tell you what the app sends when you reconnect.
 
 ### What you might need to install {#examples}
 
-These examples illustrate the choices. Check which versions your app supports and read the plugin author's requirements before installing anything.
+Only install plugins you trust. A plugin can access the same data as the app. Check which versions the app supports and read the plugin author's requirements first.
 
-- [faster-whisper](https://github.com/standard-voice/std-faster-whisper) can recognize speech on your CPU. The `tiny` model needs files from Hugging Face, including the model weights and tokenizer. You can [download them before recording](./quickstart.md#check-what-the-model-needs-on-disk). See the [software and model licenses](https://github.com/standard-voice/std-faster-whisper/blob/main/LICENSE-THIRD-PARTY.md).
+- [faster-whisper](https://github.com/standard-voice/std-faster-whisper) can recognize speech on your CPU. The `tiny` model needs files from Hugging Face, including the model weights and tokenizer. You can [download them before recording](./quickstart.md#check-what-the-model-needs-on-disk). The plugin accepts a token for models with restricted access. See the [software and model licenses](https://github.com/standard-voice/std-faster-whisper/blob/main/LICENSE-THIRD-PARTY.md).
 - [MLX Audio](https://github.com/standard-voice/std-mlx-audio) runs on a Mac with Apple silicon and Metal. Check the memory requirements and [license for the particular model](https://github.com/standard-voice/std-mlx-audio/blob/main/LICENSE-THIRD-PARTY.md) you want.
 - [Qwen3-ASR](https://github.com/standard-voice/std-qwen3-asr) sends audio to a server. By default, the `flash` model calls DashScope, a hosted service that requires an API key. Check the service's prices and data policy. The `0.6b` and `1.7b` presets normally connect to a server you or your organization run. The [plugin license](https://github.com/standard-voice/std-qwen3-asr/blob/main/LICENSE) covers the client software. Check model and service terms separately.
-
-Only install plugins you trust. A plugin can access the same data as the app. [Turning off model downloads](./specification/download-policy.md) does not stop a plugin from sending audio to a service.
 
 ## Install it where the engine runs
 
@@ -51,4 +59,6 @@ standard-asr show faster-whisper/tiny
 standard-asr status faster-whisper/tiny
 ```
 
-If `list` does not include the model, [check the installation](./installation.md#verify). If `show` fails, [check whether the plugin loads](./app-developers/errors.md#when-each-exception-fires). If `status` reports missing files, [check how to get them](./app-developers/model-files.md#terminal). A `ready` report covers the files. You still need to try the engine.
+If `list` does not include the model, [check the installation](./installation.md#verify). If `show` fails, [check whether the plugin loads](./app-developers/errors.md#when-each-exception-fires). If `status` reports missing files, [check how to get them](./app-developers/model-files.md#terminal).
+
+A `ready` report covers the files. For [`qwen3-asr/flash`](./app-developers/model-files.md#terminal), you can see `not_applicable` because the service manages the model files. The first transcription still fails if the API key is missing.
