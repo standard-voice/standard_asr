@@ -93,4 +93,6 @@ Start with the HTTP status and the response's `detail`. For example, a 422 with 
 
 For a 400, check that the audio is valid and that the plugin accepts encoded bytes or a waveform. A path-only engine can handle a local file in Python but cannot take this upload. A 404 can mean the server has no such model. A 413 means the request is too large.
 
-For a 500 or 503, ask the operator to check the plugin, settings, and model files on the server. See the [HTTP status reference](../specification/server-api.md#37-error--http-status-mapping) for each endpoint. To stop the local server, press Ctrl+C in its terminal.
+For a 500 or 503 on an upload, ask the operator to check the plugin, settings, and model files on the server. A 500 on [`/openapi.json`](../reference/server.md#openapi-error) can have a separate cause. See the [HTTP status reference](../specification/server-api.md#37-error--http-status-mapping) for each endpoint.
+
+To stop the local server, press Ctrl+C in its terminal.

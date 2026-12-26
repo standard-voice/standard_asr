@@ -27,6 +27,8 @@ At the [protocol freeze](./protocol-version.md#version-freeze), the same release
 
 FastAPI exposes `/docs` and `/openapi.json` by default. Use the version in the URL to select the wire format. The OpenAPI document's `info.version` comes from FastAPI's app settings. It does not identify the engine protocol, wire format, or installed package.
 
+If `/openapi.json` returns 500 while `/v1/health` succeeds, see [API definition errors](../reference/server.md#openapi-error).
+
 The generated description covers the HTTP routes. It omits the WebSocket exchange and some [error responses](#37-error--http-status-mapping). Its schema for `POST /v1/transcribe:json` allows any object in `options`. The server applies a second check against the [portable options](#portable-options). For example, a generated client may let you set `options` to `{"provider_params": {}}`. The server returns 422.
 
 ## 2. Audio and options {#2-audio-is-not-pre-decoded}

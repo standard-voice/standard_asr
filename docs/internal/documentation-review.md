@@ -70,6 +70,7 @@
 
 ### 伺服器與命令列
 
+- 由 `reference/server.md` 進 `/docs`，最低相依版本會載入頁面卻無法顯示 API。FastAPI 0.133.0 的 `_compat/v2.py:52` 產生檔案上傳結構時讀取 `val_json_bytes`。在起點和只有一個 `bytes = File()` 參數的獨立服務都重現。FastAPI 0.133.0、0.133.1、0.134.0 各搭配 Pydantic 2.7.0、2.7.4、2.8.2 都失敗，改用 2.9.0、2.9.2、2.13.5 都成功。指南補上檢查方式。`test_docs_server.py` 在兩種情形都核對八條路由和 422，另查 OpenAPI，失敗時要求可獨立重現相同例外、500 和健康檢查 200。鎖定版本正常。是否調整 `[server]` 和開發組的最低版本留給維護者決定。
 - **對外和對內的錯誤。** 舊伺服器 §1 要求維運輸出刪掉未知鍵。用 `WireRuntimeParams` 和假資料驗證，`safe_exception_summary`、`config_error_from_validation` 仍保留短鍵 `optinos`、`api_key`，33 字元的鍵被遮蔽。沒看到測試值。另從 `toolchain/server.py` 的 `_metadata_or_http_error` 讀到外掛拋出的 `HTTPException` 也會直通，這點僅經程式審閱。保留 §3.7 的端點例外，另在[維運規格](../content/specification/server-safety.md)區分兩種輸出。建議按錯誤來源和收件者決定揭露範圍。
 - **容易被忽略的選項。** `POST /v1/transcribe:json` 把 `options` 打成 `optinos` 回 422，表單回 200 但套用預設。表單的空字串及 `null` 也等於省略。CLI 的 `--config ''` 當作省略，`--options ''` 卻失敗。HTTP §3.3、§3.4 和 CLI 分列實測差異，建議一致拒絕錯字與不合法的空字串。
 - **限制由哪一層執行。** 依 `create_app`、HTTP §1 和 WebSocket §4.4，實測 100 位元組及 8 MiB 上傳邊界，含分塊。超出回 413。WebSocket 單幀 128、總量 130 位元組的測試中，超限可能由 Uvicorn 先關閉（1009），應用層能處理的才有 `payload_too_large`。結束文字沒做相同檢查。設定超限也未如條文要求留下應用日誌。分開描述，建議補齊記錄。

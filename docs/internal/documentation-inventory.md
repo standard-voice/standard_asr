@@ -103,7 +103,7 @@
 | `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 區分註冊、錄製與實際呼叫。檢查指定名稱，解釋報告何時會通過 | 365 項相關測試、wheel 內三個模型、名稱錯誤和失敗終態 |
 | `docs/content/reference/engine-checks.md` | ＋已設定好的引擎 | 原頁裡測錄製和會呼叫服務的檢查混雜 | 將實例和同步會話測試與其輔助型別移入此頁 | 以 wheel 中的串流引擎和批量引擎執行 |
 | `docs/content/reference/cli.md` | ＋從 Python 使用指令與診斷 | 遺漏 CLI 和 doctor 的介面 | 新增解析、狀態和診斷讀法 | 379 項相關檢查和兩種環境 |
-| `docs/content/reference/server.md` | ＋自行部署和驗證請求 | 只有 CLI 和協議入口 | 新增嚴格發現的應用工廠與可攜選項範例 | 以 Uvicorn 啟動、上限兩側的實測和 CI |
+| `docs/content/reference/server.md` | ＋自行部署和驗證請求 | 只有 CLI 和協議入口 | 新增嚴格發現的應用工廠與可攜選項範例 | Uvicorn、上限兩側與 18 組 FastAPI 和 Pydantic 版本 |
 | `docs/content/reference/redaction.md` | ＋傳回欄位問題與記錄例外 | 容易誤傳 Pydantic 輸入 | 用拒絕欄位示範客戶端細節，連至維運差異 | 344 項相關測試含伺服器與範例 |
 
 ## 整合者及管理者查命令、網路與下載政策
@@ -111,7 +111,7 @@
 | 位置 | 用途 | 原有問題或來源 | 處理與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/cli.md` | 命令與退出狀態 | 長段落中藏有例外 | 按命令整理，另給操作流程 | 表格與解析器一致，212 項測試和 44 次 CLI 呼叫，另驗證實際伺服器 |
-| `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 保留 §1–3，§4 到 websocket.md，欄位見 wire-values.md。§1、§3.7 的維運要求到 server-safety.md | 36 次 HTTP 請求，另交叉測試十種上傳，OpenAPI 對照、建站和 6 個錨點通過 |
+| `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 保留 §1–3，§4 到 websocket.md，欄位見 wire-values.md。§1、§3.7 的維運要求到 server-safety.md | 36 次 HTTP 請求、十種上傳、八條路由與 OpenAPI 成敗分別核對，建站和 6 個錨點通過 |
 | `docs/content/specification/websocket.md` | ＋串流協議 §4（原伺服器第 146–235 行） | 握手、事件、錯誤和關閉混讀 | 按連線階段重寫，保留 §4.1–4.4 | 16 次連線，ASGI 與 Uvicorn 上限、提早結束與錯誤時序、JSON 範例 |
 | `docs/content/specification/wire-values.md` | ＋跨語言開發者解析結果和事件 | OpenAPI 未涵蓋 WebSocket，空值與預設易誤讀 | 完整訊息、詞與聲道、重連、診斷。引用 TR 和 ST，不新增協議條件 | 逐欄來回驗證、兩個 POST 與 WebSocket 九個事件 |
 | `docs/content/specification/server-safety.md` | ＋原伺服器 §1、§3.7 的存取、上限與日誌 | 混淆客戶端與維運輸出 | 保存原義務，列出已驗證的實作差異 | 八組 8 MiB 邊界實測、HTTP 與 WebSocket、日誌與例外規則 |
@@ -313,7 +313,7 @@
 | `tests/test_docs_protocol.py` | ＋協議資料表與範例 | 改寫可能漏掉欄位 | 核對輸入、能力、請求、結果、事件與期限 | 七項測試 |
 | `tests/test_docs_reference.py` | ＋參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊，對照探測使用的上限 | 27 頁 Python 範例及提示詞上限 |
 | `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 測教學區塊、已安裝範例的宣告和兩種音訊輸入 | 20 項、Pyright、原生解碼、CLI 操作與跨頁事件比對 |
-| `tests/test_docs_server.py` | ＋伺服器文件驗證 | JSON、路由、選項和限制容易過期 | 核對 HTTP、WebSocket 和應用工廠 | 六項測試，含逐欄比對 HTTP 結果和首頁首則事件 |
+| `tests/test_docs_server.py` | ＋伺服器文件驗證 | JSON、路由、選項和限制容易過期 | 核對 HTTP、WebSocket 和應用工廠 | 七項測試，含 HTTP 結果、首頁首則事件及最低版本的 OpenAPI 故障重現 |
 | `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 逐一測匯入身分、簽名和欄位，含跨模組常數與外部名稱保留 | 27 項測試、Ruff 和 Pyright |
 | `scripts/vale.sh` | 英文檢查範圍 | 拆出的中文檔誤套英文規則 | 列舉中文檔案，保留英文規格檢查 | 自我測試及全庫檢查 |
 | `.github/workflows/ci.yml` | 範例回歸 | 跨語言示例缺檢查 | 文件工作加入 Node.js 解析及事件重播 | 本機執行相同命令 |

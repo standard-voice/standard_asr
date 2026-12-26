@@ -86,16 +86,23 @@ def test_wire_examples_show_every_field_the_server_sends() -> None:
     assert partial["type"] == "partial" and partial["finality"] == "final"
 
 
+def _documented_endpoints() -> list[tuple[str, str]]:
+    page = (_SPEC / "server-api.md").read_text(encoding="utf-8")
+    return sorted(re.findall(r"^### [\d.]+ `(GET|POST) (/v1/[^`]+)`", page, re.MULTILINE))
+
+
 def test_http_endpoint_list_and_validation_response() -> None:
     pytest.importorskip("fastapi")
+    from fastapi.routing import APIRoute
     from fastapi.testclient import TestClient
 
     app = server.create_app(registry=ModelRegistry({}))
-    page = (_SPEC / "server-api.md").read_text(encoding="utf-8")
-    endpoints = re.findall(r"^### [\d.]+ `(GET|POST) (/v1/[^`]+)`", page, re.MULTILINE)
-    assert sorted(endpoints) == sorted(
-        (verb.upper(), path) for path, methods in app.openapi()["paths"].items() for verb in methods
-    )
+    registered: list[tuple[str, str]] = []
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            assert route.methods
+            registered.extend((verb, route.path_format) for verb in route.methods)
+    assert _documented_endpoints() == sorted(registered)
     _, _, request, _, invalid, _ = _examples("server-api.md")
     request["options"] = {"provider_params": {}}
     # The request body can pass the first check and still fail the portable options check.
@@ -103,6 +110,40 @@ def test_http_endpoint_list_and_validation_response() -> None:
     response = TestClient(app).post("/v1/transcribe:json", json=request)
     assert response.status_code == 422
     assert response.json() == invalid
+
+
+def test_openapi_for_file_uploads() -> None:
+    """Check both outcomes described in the HTTP client's OpenAPI notes."""
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI, File
+    from fastapi.testclient import TestClient
+    from pydantic import ConfigDict
+
+    app = server.create_app(registry=ModelRegistry({}))
+    try:
+        schema = app.openapi()
+    except AttributeError as exc:
+        # FastAPI 0.133 reads a setting introduced in Pydantic 2.9. Require the
+        # same failure on an independent upload route in the minimum-version job.
+        assert "val_json_bytes" not in ConfigDict.__annotations__
+        assert str(exc) == "Config has no attribute 'val_json_bytes'"
+        probe = FastAPI()
+
+        @probe.post("/upload")
+        def upload(file: bytes = File(...)) -> int:
+            return len(file)
+
+        with pytest.raises(AttributeError, match=f"^{exc}$"):
+            probe.openapi()
+        client = TestClient(app, raise_server_exceptions=False)
+        assert client.get("/docs").status_code == 200
+        assert client.get("/openapi.json").status_code == 500
+        assert client.get("/v1/health").status_code == 200
+    else:
+        assert _documented_endpoints() == sorted(
+            (verb.upper(), path) for path, methods in schema["paths"].items() for verb in methods
+        )
+        assert TestClient(app).get("/openapi.json").json() == schema
 
 
 def test_portable_options_and_server_limits() -> None:

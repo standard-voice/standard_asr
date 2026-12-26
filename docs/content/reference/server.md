@@ -32,6 +32,12 @@ uvicorn --factory local_server:make_app --host 127.0.0.1 --port 8000
 
 Visit `/docs` on that server to explore the HTTP requests. Before [generating a client](../specification/server-api.md#openapi), check which options and errors the schema leaves out. See the [WebSocket protocol](../specification/websocket.md) for message order.
 
+### The browser cannot load the API definition {#openapi-error}
+
+If `/docs` opens but `/openapi.json` returns 500, check `/v1/health` and the server log. FastAPI builds the schema for file uploads separately from handling those uploads. The server can still accept requests when schema generation fails.
+
+If the log says `Config has no attribute 'val_json_bytes'`, run `python -m pip show fastapi pydantic` in the server environment. FastAPI 0.133.0 with Pydantic 2.7.0 reproduces this error. Pydantic 2.9.0 works with the same FastAPI release. If your plugin needs an older Pydantic, check its [dependency constraints](../installation.md#conflicts) before upgrading. Restart the server and request `/openapi.json` again.
+
 ## Check a JSON request before sending it
 
 [`TranscribeJsonRequest`](#TranscribeJsonRequest) accepts a dictionary of options. It cannot tell you whether an option is portable. Use [`WireRuntimeParams`](./params.md#WireRuntimeParams) to check the options separately. For example, `provider_params` fails this check even when its value is `None`.
