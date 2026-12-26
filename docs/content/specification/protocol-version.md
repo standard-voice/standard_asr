@@ -26,7 +26,7 @@ lang: zh-Hans
 
 ## 选定引擎后何时检查 {#version-checks}
 
-核心用 `require_engine_protocol()` 判断能否解释某个引擎的声明。它要求 `properties` 是 `BaseProperties` 实例，再调用 `require_supported_protocol()`，不查功能表。缺失或类型错误时抛 `EngineContractError`。版本检查失败时，不继续解释引擎的声明。
+核心用 [`require_engine_protocol()`](../reference/interface.md#require_engine_protocol) 判断能否解释某个引擎的声明。它要求 `properties` 是 `BaseProperties` 实例，再调用 [`require_supported_protocol()`](../reference/protocol.md#require_supported_protocol)，不查功能表。缺失或类型错误时抛 `EngineContractError`。版本检查失败时，不继续解释引擎的声明。
 
 ### 发现和构造 {#version-create}
 
@@ -38,11 +38,11 @@ lang: zh-Hans
 
 ### 推理、能力与工件 {#version-operations}
 
-在 `EngineBase` 中，以下七个公开方法各自检查版本，并标为 `@final`。合规检查以 `public_template_overridden` 拒绝覆盖它们的子类。即使 `transcribe_async` 或 `acquire_artifacts` 会再调用其他公开方法，也要在各自入口检查，避免重写后的方法绕过检查。
+在 [`EngineBase`](../reference/engine-base.md) 中，以下七个公开方法各自检查版本，并标为 `@final`。合规检查以 `public_template_overridden` 拒绝覆盖它们的子类。即使 `transcribe_async` 或 `acquire_artifacts` 会再调用其他公开方法，也要在各自入口检查，避免重写后的方法绕过检查。
 
-- `transcribe`、`transcribe_async`、`start_transcription` 在不兼容时 MUST NOT 执行推理。
-- `supports` 和 `recommended_wire_format` 在不兼容时 MUST NOT 给出能力结论或格式建议。
-- `artifact_status` 和 `acquire_artifacts` 涉及选定引擎的工件操作。工具要在查找工件成员之前检查版本。不兼容时报告类型明确的协议错误，不能等到访问成员时抛出 `AttributeError`，也 MUST NOT 解释为 `NO_ARTIFACT_LIFECYCLE`。
+- [`transcribe`](../reference/interface.md#StandardASR.transcribe)、[`transcribe_async`](../reference/interface.md#StandardASR.transcribe_async)、[`start_transcription`](../reference/interface.md#StandardASR.start_transcription) 在不兼容时 MUST NOT 执行推理。
+- [`supports`](../reference/interface.md#StandardASR.supports) 和 [`recommended_wire_format`](../reference/interface.md#StandardASR.recommended_wire_format) 在不兼容时 MUST NOT 给出能力结论或格式建议。
+- [`artifact_status`](../reference/interface.md#StandardASR.artifact_status) 和 [`acquire_artifacts`](../reference/interface.md#StandardASR.acquire_artifacts) 涉及选定引擎的工件操作。工具要在查找工件成员之前检查版本。不兼容时报告类型明确的协议错误，不能等到访问成员时抛出 `AttributeError`，也 MUST NOT 解释为 `NO_ARTIFACT_LIFECYCLE`。
 
 ### 声明查询和合规 {#version-metadata}
 

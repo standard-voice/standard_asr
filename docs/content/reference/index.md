@@ -25,4 +25,6 @@ For live audio, check [streaming support](./capabilities.md) before opening a [s
 
 ## Find an import
 
+In search results, choose **Python API** to look up a signature. For example, [Engine interface](./interface.md#StandardASR.transcribe) gives the arguments for `StandardASR.transcribe`. [Engine base class](./engine-base.md#EngineBase._transcribe) has the plugin's `_transcribe` hook.
+
 The lists below contain every name you can import through `standard_asr` using its public exports. Follow a name for its signature, fields, and exceptions. For classes you implement in a plugin, see [engine imports](./engine.md).
