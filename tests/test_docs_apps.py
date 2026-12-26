@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import sys
 import wave
@@ -467,6 +468,50 @@ def test_caption_trace_matches_the_display_and_the_final_result(
         example["processed"], TranscriptionEvent.closed("b", ""), print, canceled.append
     )
     assert canceled == ["b"] and "b" not in example["processed"]
+
+
+def test_home_page_replays_a_correction_in_the_middle_of_a_caption() -> None:
+    from standard_asr.compliance import check_event_sequence
+    from standard_asr.runtime.streaming import StreamReducer, reduce_event
+
+    path = _PAGES.parent / "site" / "components" / "caption-steps.json"
+    steps = json.loads(path.read_text(encoding="utf-8"))
+    events = [TranscriptionEvent.model_validate(step["event"]) for step in steps]
+    supported = TraitFlagCapability(supported=True)
+    caps = Capabilities(
+        streaming_output=supported,
+        streaming=StreamingCapabilities(
+            emits_partials=supported, partial_stability=supported, re_segments=supported
+        ),
+    )
+    report = check_event_sequence(events, capabilities=caps)
+    assert report.passed, report.issues
+    assert events[0].stable_text == "Meet at "
+    order: list[str] = []
+    texts: dict[str, str] = {}
+    captions: list[str] = []
+    reducer = StreamReducer()
+    for event in events:
+        reducer.add(event)
+        if event.is_content:
+            reduce_event(order, texts, event)
+        if event.type == "supersede":
+            assert order == ["A", "D", "E", "C"]
+            assert set(texts) == {"A", "C"}
+        captions.append("".join(texts.get(key, "") for key in order))
+    assert captions == [
+        "Meet at four",
+        "Meet at five",
+        "Meet at five in room ten.",
+        "Meet at five in room ten. Bring a map.",
+        "Meet at five Bring a map.",
+        "Meet at five ten. Bring a map.",
+        "Meet at five in room ten. Bring a map.",
+        "Meet at five in room 10. Bring a map.",
+        "Meet at five in room 10. Bring a map.",
+    ]
+    assert events[-2].finality == "closed"
+    assert reducer.result().text == captions[-1]
 
 
 def test_session_controls_receive_the_same_events(recording: None) -> None:

@@ -51,6 +51,8 @@ The `supersede` withdraws `a` and puts `c` and `d` before `b`. Both positions st
 
 To port this to another language, keep the order and the text separately. On `supersede`, replace the continuous range of `old_ids` with `new_ids` in the given order. Delete all the old text and any work based on it. An empty `new_ids` simply removes the range. Use fresh state for each session.
 
+The same rule applies in the middle of a sentence. Say the order is A, B, C and the engine replaces B with D and E. Reserve A, D, E, C immediately. Even if E arrives first, it belongs before C. Appending D and E would move part of the sentence past its ending.
+
 Keep handling replacements even if today's engine declares `streaming.re_segments` unsupported. The engine you switch to may use them. See the [replacement rules](../specification/streaming-segments.md#replace-in-place).
 
 ## What can still change after a final {#finality}

@@ -1,0 +1,74 @@
+[
+  {
+    "event": {
+      "type": "partial",
+      "segment_id": "A",
+      "text": "Meet at four",
+      "stable_text": "Meet at "
+    },
+    "note": "The engine is still guessing the time. It marks “Meet at ” as stable_text. A translator can start on that prefix if it can undo the work."
+  },
+  {
+    "event": {
+      "type": "final",
+      "segment_id": "A",
+      "text": "Meet at five",
+      "stable_text": "Meet at five"
+    },
+    "note": "Five replaces four. A final settles the words against new audio. The engine can still replace the segment or make a last edit when it closes."
+  },
+  {
+    "event": {
+      "type": "final",
+      "segment_id": "B",
+      "text": " in room ten.",
+      "stable_text": " in room ten."
+    },
+    "note": "B adds a location. Keep the space at the start of its text. Adding a separator of your own would give you two spaces."
+  },
+  {
+    "event": {
+      "type": "final",
+      "segment_id": "C",
+      "text": " Bring a map.",
+      "stable_text": " Bring a map."
+    },
+    "note": "All three segments are final. Watch what happens to C when the engine splits the sentence in the middle."
+  },
+  {
+    "event": { "type": "supersede", "old_ids": ["B"], "new_ids": ["D", "E"] },
+    "note": "Remove B, including its stable text. Reserve its place for D and E. Both start empty. C still comes last."
+  },
+  {
+    "event": {
+      "type": "final",
+      "segment_id": "E",
+      "text": " ten.",
+      "stable_text": " ten."
+    },
+    "note": "E arrives before D. Put it in the position the engine reserved. D has no text to display yet."
+  },
+  {
+    "event": {
+      "type": "final",
+      "segment_id": "D",
+      "text": " in room",
+      "stable_text": " in room"
+    },
+    "note": "D fills the gap. If you appended each new segment, the room number would come after “Bring a map.”"
+  },
+  {
+    "event": {
+      "type": "final",
+      "segment_id": "E",
+      "text": " 10.",
+      "stable_text": " 10.",
+      "finality": "closed"
+    },
+    "note": "One last edit changes “ten” to “10.” E is now closed. The engine can no longer change or withdraw it."
+  },
+  {
+    "event": { "type": "done" },
+    "note": "The session ends. Every surviving segment here has a final, so the caption matches the result. In another session, unfinished guesses could drop out."
+  }
+]
