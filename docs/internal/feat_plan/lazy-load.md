@@ -1,126 +1,63 @@
-# Lazy Loading & Download Control
+<a name="lazy-loading--download-control"></a>
 
-This document defines the lazy‑loading expectations for Standard ASR plugins and
-the host runtime. The goal is to keep discovery fast, avoid surprise network
-traffic, and still allow automatic weight downloads when explicitly permitted.
+# Review when a plugin loads or downloads a model
+
+A user can browse an installed model, run a compliance check, or ask for a transcription. Only some of those operations should start work that needs a network, a GPU, or disk space. When reviewing a plugin, identify the first operation that can incur each cost.
 
 ## Scope
 
-- Applies to all `standard_asr.models` entry points (plugins and first‑party
-  engines).
-- Covers discovery, instantiation, and first inference.
-- Defines the environment toggle that governs whether a plugin may download
-  weights or other large artifacts at runtime.
+Use this note to review changes to a plugin registered under `standard_asr.models`. [Construction and warm-up](../../content/specification/init-config.md), [artifact operations](../../content/specification/artifact-lifecycle.md), and the [download policy](../../content/specification/download-policy.md) define the contract. The [artifact design record](./model-management.md) explains why checking local state and acquiring a file are separate operations.
 
-## Current vs. Target Behaviour
+<a name="current-vs-target-behaviour"></a>
 
-| Phase            | Current behaviour (Feb 2025)                                | Target lazy behaviour (this spec)                                  |
-|------------------|-------------------------------------------------------------|--------------------------------------------------------------------|
-| Discovery        | Pure metadata; no imports of heavy deps.                    | Keep as‑is.                                                        |
-| Instantiation    | Some plugins eagerly construct models (e.g., faster‑whisper) and may trigger downloads. | Must **not** load weights or hit the network. Only capture config. |
-| First inference  | Depends on plugin; may already be loaded.                   | May load weights on first use **iff** downloads are allowed.       |
-| Compliance CLI   | Default run instantiates factories, which can pull models.  | Default should skip instantiation unless user opts in.             |
+## What changed since the proposal
 
-Until the implementation matches the target behaviour, consider this a living
-specification. Keep code and docs aligned when changes land.
+The original table, labeled “Feb 2025”, described plugins that might download weights during construction. It proposed skipping construction by default in compliance checks. The project instead requires constructors to avoid file access, model loading, accelerator setup, and network use. Callers can construct an engine and inspect its requirements before deciding whether to acquire files.
 
-## Environment Toggle
+The old example checked download permission before trying to use cached files. That would reject a valid offline installation. It also used `DiscoveryError` for missing weights. See [the original draft](https://github.com/standard-voice/standard_asr/blob/4a70a91e54f23b2230e36dcab463e513631fee92/docs/internal/feat_plan/lazy-load.md) for the proposal as written.
 
-`STANDARD_ASR_ALLOW_DOWNLOAD` (string, case‑insensitive)
+## Environment toggle
 
-- `"1"`, `"true"`, `"yes"` → downloads allowed.
-- `"0"`, `"false"`, `"no"` → downloads forbidden.
-- Unset → **suggested default**: allowed in local/dev; set to `"0"` in API
-  servers or CI where surprise downloads are undesirable.
+Use `allow_downloads()` from `standard_asr.engine` before each network transfer for inference artifacts. The helper reads the environment on each call. An unset switch permits downloads. An empty value disables them with a warning. The [policy](../../content/specification/download-policy.md) lists every accepted spelling and explains which directory wins.
 
-Recommended lookup helper (implemented in `standard_asr.runtime.downloads.allow_downloads`):
+Setting `STANDARD_ASR_ALLOW_DOWNLOAD=0` leaves local work available. It cannot prevent a cloud service from receiving audio or an application from fetching a URL. A deployment that requires no outside connections needs a separate network policy.
 
-```python
-import os
+## Plugin author checklist
 
+- Listing model keys should work before importing your plugin. Importing the class to inspect its declarations should leave the model unloaded.
+- Keep `__init__` free of side effects, even for an engine that has no credentials yet. Validate settings there. Leave filesystem inspection to `artifact_status()`.
+- Inspect without acquiring or loading. If inspection would require inference or a remote query, preserve the uncertainty in the report.
+- Keep downloads in the operation that requested them. Check native library options too. A library can contact its server to resolve a mutable revision even when the weights are cached.
+- When converting an existing plugin, preserve entry point names. Document what used to happen in the constructor, what runs on the first request, and any change to installation or version requirements.
 
-def allow_downloads() -> bool:
-    value = os.getenv("STANDARD_ASR_ALLOW_DOWNLOAD")
-    if value is None:
-        return True  # default policy; override in servers/CI
-    return value.lower() in {"1", "true", "yes"}
-```
+<a name="example-pattern-pseudocode"></a>
 
-Plugins must consult this flag before initiating any download and raise a clear,
-actionable exception when downloads are disallowed.
+### Example with a local file
 
-## Plugin Author Checklist
+The [offline exercise](../../content/engine-authors/model-files.md) uses one small file. Run it with downloads disabled. The plugin can still create a local file during explicit acquisition. The example checks that the file was missing, becomes ready, and needs no further work. The temporary directory disappears when the block ends.
 
-- **Lazy constructor**: Do not create heavyweight model objects in `__init__`.
-  Defer to a private `_ensure_model_loaded()` called from `transcribe`.
-- **Respect the toggle**: Guard any download attempt with `allow_downloads()`.
-- **Clear errors**: When blocked, raise a subclass of `StandardASRError`
-  (e.g., `DiscoveryError`) with instructions: “Set STANDARD_ASR_ALLOW_DOWNLOAD=1
-  or pre‑populate cache at <path>”.
-- **Cache‑first**: Rely on the underlying library’s cache (e.g., Hugging Face
-  cache) so repeated calls stay offline when weights are present.
-- **No hidden side effects**: Avoid background threads that start downloads
-  implicitly; keep network activity bound to `transcribe`/`transcribe_async`.
+## Application developer guidance
 
-### Example Pattern (pseudo‑code)
+Run `standard-asr compliance entrypoints --no-instantiate` to skip calls to the factories. The command still imports plugin code. Drop `--no-instantiate` to include construction. There is no `--instantiate` flag. A passing report alone cannot establish offline behavior.
 
-```python
-from standard_asr.runtime.downloads import allow_downloads  # proposed helper
+For deployment, [acquire the required files](../../content/app-developers/model-files.md) under the account that runs the engine. Test with that account, configuration, and network policy. If the engine offers `prepare()`, call it in the process you want to warm up. A standalone CLI process cannot leave another process's GPU memory initialized.
 
+## Operational notes
 
-class FasterWhisperASR(StandardASR):
-    def __init__(self, config: FasterWhisperConfig) -> None:
-        self.config = config
-        self._model = None
+If a required file is missing and the engine cannot proceed with warm-up or inference, raise `ArtifactUnavailableError`. If an explicit acquisition cannot complete or an allowed implicit acquisition fails, raise `ArtifactAcquisitionError`. Before choosing a reason, check [which requirements are blocked](https://standard-voice.github.io/standard_asr/docs/specification/artifact-lifecycle/#ar-5). Keep `DiscoveryError` for problems with discovery and factory loading.
 
-    def _ensure_model_loaded(self) -> None:
-        if self._model is not None:
-            return
-        if not allow_downloads():
-            raise DiscoveryError(
-                "Weights not cached and downloads are disabled. "
-                "Set STANDARD_ASR_ALLOW_DOWNLOAD=1 or prefetch weights."
-            )
-        self._model = WhisperModel(..., download_root=self.config.download_root)
+If you log the start or end of a transfer, identify the model and operation. Keep credentials and signed URLs out of log messages. Use progress callbacks for an application that displays progress.
 
-    def transcribe(self, audio: NDArray[np.float32]) -> str:
-        self._ensure_model_loaded()
-        return self._model.transcribe(audio)[0]
-```
+## Testing expectations
 
-## Application Developer Guidance
+Use a local fixture and a simulated transfer. Start with an empty directory. Record filesystem and network calls through discovery, import, and construction. Check that inspection reports the missing file without creating it.
 
-- In API servers or batch environments, set `STANDARD_ASR_ALLOW_DOWNLOAD=0` and
-  pre‑warm caches during deployment.
-- In local notebooks or demos, leave it unset (or set to `1`) for seamless
-  first‑run downloads.
-- Use `standard-asr compliance entrypoints --no-instantiate` to avoid download
-  attempts during health checks; opt in to `--instantiate` only when caches are
-  primed.
+With downloads disabled, try using a complete cache, an incomplete cache, and a missing file that only a network request can supply. Check for a blocked transfer and confirm that the native library made no requests. Test refresh separately for a mutable source.
 
-## Operational Notes
+Then permit downloads, count the simulated transfers, and check the final report. Repeat with a transfer failure and a failed final inspection. Confirm that the application can tell which step failed.
 
-- Air‑gapped: Pre‑fetch weights into the expected cache directory; keep the env
-  flag at `0` to guarantee no network calls.
-- Observability: Plugins should log a one‑line info message when a download
-  starts and finishes; log a warning when blocked by the env toggle.
-- Backwards compatibility: Existing plugins may be eager today. When updating
-  them, keep the entry point names stable and bump plugin versions following
-  semver to signal the behavioural change.
+<a name="summary"></a>
 
-## Testing Expectations
+## Record what the user can run offline
 
-- Unit tests for plugins should:
-  - Assert no network call is made during construction.
-  - Stub the env toggle to `0` and verify a clear error is raised.
-  - Stub to `1` and ensure a missing cache triggers a download path (mocked).
-- CLI tests should keep `--no-instantiate` as the default and add a dedicated
-  test for the opt‑in `--instantiate` path.
-
-## Summary
-
-Lazy loading keeps Standard ASR composable and “zero‑surprise” for app
-developers. The env toggle gives operators control over when downloads can
-happen, while preserving the convenience of automatic weight fetching for local
-exploration. Keep implementations aligned with this contract as new engines and
-plugins are added.
+In the plugin README, name the first call that can download files and the first one that can send audio to a service. If the engine can use a local cache, explain how to populate it and how to recognize an incomplete installation.

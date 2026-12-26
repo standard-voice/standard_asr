@@ -588,3 +588,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 原型與正在使用的文件分流
 
 `2b4ed1c` 在 2026-06-10 封存八份草稿，`legacy/README.md` 卻還說 HTTP 規格待定。舊作者範例也有 `0.2.0` 字樣，不能靠版本字串區分世代。修正總表，各篇只加封存日期和現行入口，移去新增提示後八份原稿完全相同。`work_doc/` 七份草稿維持原文。舊 `misc.md` 還在問同名插件和下載目錄，對照 `plugins/discovery.py:825–882` 與下載政策 §3 補上答案。早期 `asr`、徽章和宣傳草稿保留在原語言，與可用命令分開。
+
+## 何時需要下載權限
+
+舊 `feat_plan/lazy-load.md:58–80,97–98,117–118` 讓人把缺少權重當作 `DiscoveryError`、禁用下載當成不能讀快取，還建議不存在的 `--instantiate`。按 `model-management.md:16–18` 把這份仍在維護的筆記改成檢查步驟，原稿保留永久連結。依 `runtime/downloads.py:41`、下載政策 §1 和 AR.4–5，離線時可讀快取、在本機建立檔案，刷新可變來源則須在查詢前拒絕。依 `toolchain/cli.py:418–428` 修正命令。用測試外掛實跑 `compliance entrypoints` 與 `--no-instantiate` 均成功，舊旗標退出碼為 2。禁用下載後單獨重跑建立與刷新三項測試通過。

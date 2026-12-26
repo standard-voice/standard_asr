@@ -81,7 +81,7 @@
 | `docs/internal/feat_plan/diarization-decisions.md` | 說話人決策 | 仍有 stable_until | 註明後續語義 | 待核 |
 | `docs/internal/feat_plan/diarization.md` | 說話人調查 | 證據與計畫並存 | 另指實際欄位 | 待核 |
 | `docs/internal/feat_plan/engine-metadata-surface.md` | 引擎中繼資料 | 與能力規則交錯 | 核對第四份宣告及端點 | 待核 |
-| `docs/internal/feat_plan/lazy-load.md` | 延遲載入 | 錯誤名稱已演變 | 連到下載政策 | 待核 |
+| `docs/internal/feat_plan/lazy-load.md` | 延遲載入 | 錯誤名稱已演變 | 改寫審查步驟，保留原稿連結，區分已有快取和刷新 | 舊書籤 10，CLI 三種參數，離線測試 3 |
 | `docs/internal/feat_plan/model-management.md` | 推理工件決策 | 推導不適合作為手冊 | 指向生命週期 | 待核 |
 | `docs/internal/feat_plan/release-pipeline-redesign.md` | 發行管線 | 事後分析與作業混讀 | 保留日期，連到執行手冊 | 待核 |
 | `docs/internal/feat_plan/streaming-cadence-and-tuning.md` | 串流頻率與調校 | 規劃與宣告有別 | 標示範圍和現行規則 | 待核 |
