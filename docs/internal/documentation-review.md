@@ -130,7 +130,7 @@
 ## 維護和歷史
 
 - `CONTRIBUTING.md`、PR 範本與網站指南曾列錯工具，建站後才交代 Python。按 `ci.yml`、`canary.yml`、`.pre-commit-config.yaml` 和 `package.json` 排序。在乾淨副本安裝兩種 hook，測 uv 0.11.21、Node 24.22.3、pnpm 11.15.1、開發站及靜態站。`ruff format --check` 另查 Markdown，首輪補正七頁。
-- `TERMINOLOGY.md` 的 segment 不一定有時間，詞才有。據 `contract/results.py` 修正。`STYLE.md` 與 `.vale/styles/README.md` 依 `scripts/fetch_vale.py` 補離線條件。保留 31 個詞條和 36 份規則。中文規格分章後同步 `scripts/vale.sh`，比對自測與舊錨點。
+- `TERMINOLOGY.md` 的 segment 不一定有時間，詞才有。據 `contract/results.py` 修正。`STYLE.md` 與 `.vale/styles/README.md` 依 `scripts/fetch_vale.py` 補離線條件，保留 31 個詞條。上游由 `errata-ai/Google` 搬至 `vale-cli/Google`。用 GitHub 核對 v0.7.1 標籤下 36 份規則、字表、中繼資料和根目錄授權，39 份 Git 物件識別碼都相同。中文規格分章後同步 `scripts/vale.sh`，比對自測與舊錨點。
 - `docs/compatibility-advisories.md:20` 把 [#40](https://github.com/standard-voice/standard_asr/pull/40) 的 07-05 提案當解除。依 `99a6088` 改為 2026-08-08，保留 07-15 更正。比對 Starlette 1.2.0、1.3.1 的 `testclient.py`、FastAPI 依賴和當時鎖檔。`CHANGELOG.md` 僅重寫未發行段，從已發佈版列實際變化。
 - `RELEASING.md:7–19,163–194` 高估人工核准和重跑能力。依 `release.yml` 及 `scripts/release_index.py` 區分站外保護、證明包存在和主分支換版後的恢復。兩個獨立副本模擬 `0.2.0rc1` 和後加提交，選版正確，同一版 wheel 與 sdist 各自雜湊相同。基準 `prek` 報 `GHSA-5xjx-3w67-w9x9`。兩處 PyPA 動作由 v1.14.2 固定至 v1.14.3 的 `7245906`，核對 `action.yml`，通過 actionlint 和 zizmor。沒觸發發佈或改權限。
 - `docs/internal/feat_plan/lazy-load.md` 曾建議不存在的 `--instantiate`。依 IC、AR 和 CLI 改為檢查步驟，保留舊稿入口。`legacy`、研究和提案加註日期及現況，特別指出早期 1.0/1.1 方案、語言比對、串流計時、#31、#69、#107。16 份加註稿移去導讀與基準逐位元組相同，21 份未動。

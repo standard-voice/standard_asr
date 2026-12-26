@@ -175,7 +175,7 @@ Read the relevant sections before writing. Check the result from the reader's po
 
 ## Appendix: the pinned baseline, rule by rule
 
-The repository includes [errata-ai/Google v0.7.1](.vale/styles/Google/). This package implements part of the Google developer documentation style guide. Use the pinned rules below. The online guide provides background.
+The repository includes [Google v0.7.1](.vale/styles/Google/). This Vale package implements part of the Google developer documentation style guide. Use the pinned rules below. The online guide provides background. See [the package notes](.vale/styles/README.md) for the upstream tag and update procedure.
 
 “Off” means the checker is disabled everywhere. “Off in Python only” and “minus named files” narrow that exception. Read `.vale.ini` for the reason and [the project rules](.vale/styles/StandardASR/) for additional checks.
 
