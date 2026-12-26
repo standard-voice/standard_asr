@@ -12,13 +12,13 @@ export const revalidate = false;
 // even though it renders outside the markdown pipeline; result ids match
 // the rendered anchors, so hits deep-link to the member.
 export const { staticGET: GET } = createFromSource(source, {
-  buildIndex(page) {
+  async buildIndex(page) {
     const base = {
       title: page.data.title,
       description: page.data.description,
       url: page.url,
       id: page.url,
-      structuredData: page.data.structuredData,
+      structuredData: await page.data.structuredData(),
     };
     if (!page.data.api_module) return base;
     const api = apiModulesFor(page).map(apiModuleStructuredData);

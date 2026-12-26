@@ -12,7 +12,6 @@ import { getMDXComponents } from '@/components/mdx';
 import type { Metadata } from 'next';
 import { createRelativeLink } from 'fumadocs-ui/mdx';
 import { ApiModuleDoc } from '@/components/api';
-import { ApiTarget } from '@/components/api-target';
 import { apiToc, apiMoves, apiModulesFor } from '@/lib/api';
 import { gitConfig, siteUrl } from '@/lib/shared';
 
@@ -24,25 +23,11 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const sections: Record<string, Record<string, string>> = moves;
   const modules = apiModulesFor(page);
   const targets = Object.assign({}, ...modules.map(apiMoves), sections[page.url]);
-  const MDX = page.data.body;
+  const { body: MDX, toc } = await page.data.load();
   const markdownUrl = getPageMarkdownUrl(page).url;
-  const toc = [...page.data.toc, ...modules.flatMap(apiToc)];
 
   return (
-    <DocsPage
-      toc={toc}
-      full={page.data.full}
-      tableOfContentPopover={
-        modules.length
-          ? {
-              trigger: {
-                className: 'api-contents',
-                'aria-label': `Contents of ${page.data.title}`,
-              },
-            }
-          : undefined
-      }
-    >
+    <DocsPage toc={[...toc, ...modules.flatMap(apiToc)]} full={page.data.full}>
       <div className="flex flex-row gap-2 items-center border-b pb-4">
         <MarkdownCopyButton markdownUrl={markdownUrl} />
         <ViewOptionsPopover
@@ -52,7 +37,6 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
       </div>
       {Object.keys(targets).length > 0 && <MovedSections targets={targets} />}
       <DocsBody lang={page.data.lang}>
-        {modules.length > 0 && <ApiTarget />}
         <MDX
           components={getMDXComponents({
             // Resolves `./sibling.md` and `../other/page.md` to page URLs.

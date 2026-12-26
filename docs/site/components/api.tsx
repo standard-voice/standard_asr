@@ -81,13 +81,13 @@ async function NamedItems({
         items.map(async (item, i) => {
           const id = rowId?.(item);
           return (
-            <div key={i} id={id} className="api-member scroll-mt-28 px-4 py-3">
+            <div key={i} id={id} className="scroll-mt-28 px-4 py-3 target:bg-fd-accent">
               <dt className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 {item.name ? (
                   <code className="font-semibold">
                     {id ? (
                       <a href={`#${id}`} className="hover:text-fd-primary hover:underline">
-                        <span className="api-owner">
+                        <span className="font-normal text-fd-muted-foreground">
                           {id.slice(0, id.lastIndexOf('.') + 1)}
                           <wbr />
                         </span>
@@ -286,14 +286,14 @@ function MemberHeader({
   return (
     <HeadingTag
       id={id}
-      className="api-member not-prose flex flex-wrap scroll-mt-28 items-center gap-2.5 border-b pb-2"
+      className="not-prose flex flex-wrap scroll-mt-28 items-center gap-2.5 border-b pb-2"
     >
       <a href={`#${id}`} className="group flex min-w-0 items-center gap-2.5">
         <code
           className={`[overflow-wrap:anywhere] font-mono font-semibold ${level === 2 ? 'text-lg' : 'text-base'}`}
         >
           {level === 3 ? (
-            <span className="api-owner">
+            <span className="font-normal text-fd-muted-foreground">
               {id.slice(0, -name.length)}
               <wbr />
             </span>
@@ -455,7 +455,7 @@ export async function ApiModuleDoc({ module }: { module: ApiModuleData }) {
           </h2>
           <dl className="divide-y border-y">
             {constants.map((attr) => (
-              <div key={attr.name} id={attr.name} className="api-member scroll-mt-28 py-3">
+              <div key={attr.name} id={attr.name} className="scroll-mt-28 py-3 target:bg-fd-accent">
                 <dt className="not-prose flex flex-wrap items-baseline gap-1">
                   <a href={`#${attr.name}`} className="text-sm font-medium hover:underline">
                     <code>

@@ -21,7 +21,8 @@ const docs = defineDocs({
       lang: z.string().optional(),
     }),
     postprocess: {
-      includeProcessedMarkdown: true,
+      // Every page is plain Markdown and carries its own explicit anchors.
+      includeProcessedMarkdown: { output: 'string', headingIds: false },
     },
   },
   meta: {

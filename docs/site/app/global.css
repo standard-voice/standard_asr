@@ -92,39 +92,10 @@
   background: transparent !important;
 }
 
-/* A field has a bookmark but no separate entry in the contents. When the next class
-   is in view, Fumadocs can show its name for a field in the previous class.
-   Keep the page title in the mobile trigger and the list of members inside it. */
-.api-contents > span > span:first-child {
-  opacity: 1;
-  translate: none;
-}
-
-.api-contents > span > span + span {
-  display: none;
-}
-
-.api-owner {
-  display: none;
-}
-
-/* A client-side jump can leave :target on the previous field. Only use
-   the native target when there is no current member from the router. */
-.api-member[data-api-target],
-article:not(:has([data-api-target])) .api-member:target {
-  background-color: var(--color-fd-accent);
-}
-
-.api-member[data-api-target] .api-owner,
-article:not(:has([data-api-target])) .api-member:target .api-owner {
-  display: inline;
-}
-
 /* Keep the return type visible on phones. The wrapper supplies the gutter.
    Padding on a Shiki line would indent only the first row of a wrapped signature. */
 .api-signature pre.shiki {
-  --padding-left: 0px;
-  --padding-right: 0px;
+  padding-inline: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.65;
