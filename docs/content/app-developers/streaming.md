@@ -66,12 +66,15 @@ async def main():
             raise ValueError(f"Convert the recording to {fmt.sample_rate} Hz.")
         chunks = iter(lambda: source.readframes(1600), b"")
         result, notices, lost = await captions(engine, fmt, chunks, print)
+        read_all = source.tell() == source.getnframes()
 
     for notice in notices + result.diagnostics:
         print(notice.level, notice.code)
+    if not read_all:
+        print("The session read fewer frames than the WAV header declares.")
     if lost:
         print("Some audio is missing. Review the recording before using this text.")
-    print("Result", result.text)
+    print("Incomplete" if lost or not read_all else "Result", result.text)
 
 
 if __name__ == "__main__":
@@ -81,6 +84,8 @@ if __name__ == "__main__":
 Run `python captions.py`. Each printed caption replaces the previous one. In an application, pass a function that sets your caption area's text in place of `print`. A short recording may produce only a final segment. Check `engine.supports("streaming.emits_partials")` to find out whether the engine can send interim text.
 
 For example, in one run with PocketSphinx the [first card](../two-engines.md#sample) changed from “eight of spades” to “eight of states” and back. The last caption appeared twice because the program displays both the final segment and the complete result. The warning `segment_timestamps_unavailable` means you have the words but no times for placing them in a subtitle file.
+
+If the program prints `Incomplete`, check the recording before saving the text. A file can end before the number of frames in its header, or the engine can finish before the program reads the whole file. Even when every frame was read, `done` tells you that the session ended normally. It cannot tell you how much of the recording the engine actually used.
 
 ### Convert a recording for the example {#convert}
 

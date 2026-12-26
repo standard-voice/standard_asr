@@ -40,7 +40,7 @@
 | `docs/content/app-developers/request-options.md` | ＋每次請求（原選用指南 §4、§5） | 原選定引擎無法執行整組參數 | 按實例決定候選語言與時間單位，保留不提供能力樹的路徑 | 成功與縮限測試，實測七種請求兩種策略。未取得 Whisper 權重 |
 | `docs/content/app-developers/results.md` | ＋讀取結果、輸出字幕（原選用指南 §6） | 型別複本、字幕失敗前就覆寫檔案 | 以雙人對話示範欄位和輸出 | SRT 測試及 Chromium 實際讀取兩條 WebVTT |
 | `docs/content/app-developers/errors.md` | 定位失敗 | 先列類別，缺少症狀 | 按階段導向處置及完整例外參考 | 匯出例外逐項比對，十種失敗、兩種策略與 666 項測試通過 |
-| `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 原址改為串流程式。另兩頁分述畫面與會話控制 | 從 WAV 實跑，合規事件與音訊缺口測試，七個舊錨點到達新頁 |
+| `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 原址改為串流程式。另兩頁分述畫面與會話控制 | 實跑完整與截短 WAV，重播事件、音訊缺口與過早完成。七個舊錨點可達 |
 | `docs/content/app-developers/caption-updates.md` | ＋更新顯示（原串流第 68–187 行） | 分段次序、撤銷與穩定文字混讀 | 可單獨重播的句子修訂和取消工作示範 | 同一組九項事件、精確輸出、合規、歸約、首段替換與空字串 |
 | `docs/content/app-developers/session-control.md` | ＋控制會話（原串流開頭和第 204–249 行） | 沒有處理傳送中提前結束、輸入與事件佇列 | 完整輸入、手動、同步、連線與逾時分流 | 真實整檔與即時辨識、來源失敗、TaskGroup、清單更動、提早退出及函式庫測試 |
 
@@ -51,7 +51,7 @@
 | `docs/content/tools/command-line.md` | ＋用終端機與程序腳本讀取轉寫 | 須從外掛範例和規格拼湊 | 設定、請求與退出狀態一起示範 | CLI、腳本和測試引擎均已執行 |
 | `docs/content/tools/javascript.md` | ＋非 Python 整合者上傳與接收字幕 | 原客戶端仰賴 Python 的歸約器 | 兩支完整 Node.js 程式、一次失敗示範 | 新環境兩預設。真實 HTTP、WebSocket、關閉與錯誤。另重播九步字幕及中斷 |
 | `docs/content/tools/http.md` | ＋在本機啟動服務和上傳檔案 | 欠缺可以直接使用的用戶端 | 分兩個終端機示範 curl 和 Python | 兩種上傳實際辨識、型別與錯誤測試 |
-| `docs/content/tools/websocket.md` | ＋邊上傳邊收回覆 | 容易等候不存在的確認或漏讀尾端診斷 | 完整可執行程式，分處理樣本、事件和終態 | 兩個套件版本各五條連線、四項重播 |
+| `docs/content/tools/websocket.md` | ＋邊上傳邊收回覆 | 容易等候不存在的確認或漏讀尾端診斷 | 完整可執行程式，分處理樣本、事件和終態 | 兩版套件、完整與截短錄音、伺服器過早結束、遺失音訊和尾端診斷 |
 
 ## 引擎作者製作和交付外掛
 
@@ -308,10 +308,10 @@
 | 位置 | 用途 | 原有問題或來源 | 處理與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `tests/test_config.py` | 設定類別的回歸測試 | 註解指向過期且未定義的編號 | 改說明各測試要防止的錯誤 | 剔除文件字串前後的可執行語法樹相同 |
-| `tests/test_docs_apps.py` | ＋應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 22 項，含設定、縮限、語言、首頁事件和字幕修訂 |
+| `tests/test_docs_apps.py` | ＋應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 27 項，含設定、語言、首頁事件、缺音訊、截短 WAV 與過早完成 |
 | `tests/test_docs_cli.py` | ＋CLI 參考與命令列旗標 | 漏寫或過時選項 | 由解析器反查表格 | 逐命令比對 |
 | `tests/test_docs_protocol.py` | ＋協議資料表與範例 | 改寫可能漏掉欄位 | 核對輸入、能力、請求、結果、事件與期限 | 七項測試 |
-| `tests/test_docs_reference.py` | ＋參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊，對照探測使用的上限 | 含 25 頁 Python 範例及提示詞上限 |
+| `tests/test_docs_reference.py` | ＋參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊，對照探測使用的上限 | 27 頁 Python 範例及提示詞上限 |
 | `tests/test_docs_samples.py` | 驗證引擎教學 | 只測可匯入會漏掉推理及預設差異 | 測教學區塊、已安裝範例的宣告和兩種音訊輸入 | 20 項、Pyright、原生解碼、CLI 操作與跨頁事件比對 |
 | `tests/test_docs_server.py` | ＋伺服器文件驗證 | JSON、路由、選項和限制容易過期 | 核對 HTTP、WebSocket 和應用工廠 | 六項測試，含逐欄比對 HTTP 結果和首頁首則事件 |
 | `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 逐一測匯入身分、簽名和欄位，含跨模組常數與外部名稱保留 | 27 項測試、Ruff 和 Pyright |

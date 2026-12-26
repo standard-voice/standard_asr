@@ -37,8 +37,9 @@ async def send_audio(socket, source):
             await socket.send(chunk)
             await asyncio.sleep(0)  # Let the reader run between sends.
         await socket.send("end")
+        return source.tell() == source.getnframes()
     except ConnectionClosed:
-        return  # The reader checks why the connection ended.
+        return False  # The reader checks why the connection ended.
 ```
 
 The second block checks the format before opening the connection. The reader prints each temporary caption and uses `StreamReducer` to assemble the final result. The server sends events and diagnostics. It does not send a separate final result object.
@@ -92,12 +93,13 @@ async def transcribe(filename):
         raise RuntimeError(f"Transcription failed ({failure}).")
     if not done:
         raise RuntimeError("The connection closed before transcription finished.")
-    return reducer.result(), lost
+    sent_all = not sender.cancelled() and sender.result()
+    return reducer.result(), lost or not sent_all
 
 
 if __name__ == "__main__":
-    result, lost = asyncio.run(transcribe("speech.wav"))
-    print("Incomplete" if lost else "Result", result.text)
+    result, incomplete = asyncio.run(transcribe("speech.wav"))
+    print("Incomplete" if incomplete else "Result", result.text)
     for notice in result.diagnostics:
         print(notice.level, notice.code)
 ```
@@ -111,6 +113,8 @@ Include `options` in the first message. For example, if the model accepts a lang
 ## Check how the connection ended {#end}
 
 A normal socket close alone cannot tell you whether transcription succeeded. The script waits for `done` and keeps reading until the server closes because the last diagnostics can follow the terminal event. It prints diagnostics as they arrive. When storing diagnostics, replace any previous `diagnostics_truncated` summary with the newest one.
+
+The server can finish while your client is still sending. The script prints `Incomplete` if the sender stops early, the WAV file contains fewer frames than its header declares, or the engine reports lost audio. Finishing the send confirms only what the client sent. The server does not acknowledge individual chunks.
 
 A server error has `message` and `code`. For example, `unknown_model` means the server could not find that key. An engine error event has `recoverable`. A recoverable `content_lost` means the server can continue but some audio is missing. Keep the warning with the transcript. See both [error formats](../specification/websocket.md#ws-4-2).
 

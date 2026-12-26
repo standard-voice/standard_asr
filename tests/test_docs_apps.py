@@ -548,7 +548,32 @@ def test_live_captions_distinguish_done_from_a_complete_recording(
     assert "Stream warning content_lost" in lines
     assert "warning segment_timestamps_unavailable" in lines
     assert lines[-2].startswith("Some audio is missing.")
-    assert lines[-1] == "Result Coffee now."
+    assert lines[-1] == "Incomplete Coffee now."
+    assert not any(line.startswith("Result ") for line in lines)
+
+
+@pytest.mark.parametrize("short", [False, True])
+def test_caption_program_compares_the_recording_with_its_header(
+    recording: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    short: bool,
+) -> None:
+    async def read_all(session: _CaptionSession) -> AsyncIterator[TranscriptionEvent]:
+        size = sum([len(chunk) async for chunk in session.audio_chunks()])
+        yield TranscriptionEvent.final("a", f"{size} bytes")
+
+    monkeypatch.setattr(_CaptionSession, "_produce", read_all)
+    if short:
+        clip = Path("speech.wav")
+        clip.write_bytes(clip.read_bytes()[:-3200])
+    asyncio.run(_run_guide("streaming")["main"]())
+    output = capsys.readouterr().out
+    if short:
+        assert "fewer frames" in output
+        assert output.endswith("Incomplete 28800 bytes\n")
+    else:
+        assert output.endswith("Result 32000 bytes\n")
 
 
 def test_caption_trace_matches_the_display_and_the_final_result(
@@ -791,3 +816,41 @@ def test_socket_client_reads_past_done_and_reports_lost_audio(
     result, lost = asyncio.run(namespace["transcribe"]("speech.wav"))
     assert result.text == "Coffee now" and lost
     assert capsys.readouterr().out.endswith("warning last_report\n")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="The client uses asyncio.TaskGroup.")
+@pytest.mark.parametrize("case", ["complete", "short_file", "early_done"])
+def test_socket_client_checks_that_the_sender_finished(recording: None, case: str) -> None:
+    from contextlib import asynccontextmanager
+
+    pytest.importorskip("websockets")
+    namespace: dict[str, Any] = {"__name__": "stream_client"}
+    exec("\n".join(_examples("tools/websocket.md")), namespace)
+    if case == "short_file":
+        clip = Path("speech.wav")
+        clip.write_bytes(clip.read_bytes()[:-3200])
+
+    class Replies:
+        def __init__(self) -> None:
+            self.ready = asyncio.Event()
+
+        async def send(self, message: bytes | str) -> None:
+            if case == "early_done" and isinstance(message, bytes):
+                self.ready.set()
+                await asyncio.Event().wait()  # Canceled by the reader.
+            if message == "end":
+                self.ready.set()
+
+        async def __aiter__(self) -> AsyncIterator[str]:
+            await self.ready.wait()
+            yield TranscriptionEvent.final("a", "Tea").model_dump_json()
+            yield TranscriptionEvent.done().model_dump_json()
+
+    @asynccontextmanager
+    async def connect(url: str) -> AsyncGenerator[Replies, None]:
+        yield Replies()
+
+    namespace["connect"] = connect
+    result, incomplete = asyncio.run(asyncio.wait_for(namespace["transcribe"]("speech.wav"), 5))
+    assert result.text == "Tea"
+    assert incomplete is (case != "complete")

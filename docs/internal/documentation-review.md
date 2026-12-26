@@ -642,3 +642,9 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 合規警告與實際設定
 
 第一次建立回放引擎時，單看 `config_type` 可以省略，忽略了 `EngineBase.config` 的必要性。依 `runtime/interface.py:779–803,1476–1482` 和 `compliance.py:1056–1099,2441–2466`，在 `engine-authors/compliance.md#configuration` 說明四個結果。未宣告設定類別（`missing_config_type`）仍可轉錄，無法由類別取得表單。未給實例設定（`missing_config`）會在讀取策略時觸發 `AttributeError`。類別和實例不符（`config_type_mismatch`）仍可能轉錄成功。後兩者在 `--no-instantiate` 都通過，預設 `compliance entrypoints` 都退出 1。從首個外掛教學安裝這三個變體，再重裝原作，`python -I check_plugin.py` 和 `compliance run my-engine/base` 都恢復成功。
+
+## 只收到 done 不能證明音訊完整
+
+重走 `app-developers/streaming.md` 與 `tools/websocket.md`，保留牌名 WAV 的標頭但去掉尾端 37,200 位元組。兩條路徑仍印出成功與只有前兩張牌的文字。另模擬收第一塊時對端就結束，舊程式回報音訊無缺。ST §6.2 及 `runtime/streaming.py:2582,2750` 說明引擎只在讀到輸入錯誤標記時才有機會回報。`done` 不是對所有輸入的收據。
+
+兩例都比較 `tell()` 與 `getnframes()`，網路版再檢查傳送工作。現在截短、取消或 `content_lost` 都會保留文字並顯示 `Incomplete`，完整錄音才印 `Result`。實跑相同檔案、末尾診斷和 `websockets` 12.0、17.4。新增五個案例見 `tests/test_docs_apps.py`。進度頁補 ST §6.4 合併後時間倒退的限制。

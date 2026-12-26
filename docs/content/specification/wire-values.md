@@ -129,7 +129,9 @@ On `supersede`, replace the consecutive IDs in `old_ids` with the IDs in `new_id
 
 ### Progress and failures {#progress}
 
-Any event can report `audio_processed_until`, the time in seconds up to which the engine has processed audio. It can stay the same or advance. A `progress` event can also be a heartbeat with no measured time. Keep the last non-null `detected_language` across updates.
+Any event can report `audio_processed_until`, the time in seconds up to which the engine has processed audio. The engine must keep this value steady or advance it. A `progress` event can also be a heartbeat with no measured time.
+
+When the Python server falls behind, the session can [combine pending updates](./streaming-sessions.md#partial-fields). The client may see a missing or decreasing time. Report a decrease and keep the highest value for display. A later `null` does not clear `detected_language`. The [language on the terminal event](./streaming-sessions.md#terminal-language) can also reflect an older update.
 
 A `progress` with `"reconnect": true` can mark a possible gap with `gap_start` and `gap_end`. These are times on the original recording. If the next event is `error` with `"code": "content_lost"` and `"recoverable": true`, mark the transcript incomplete and keep listening.
 

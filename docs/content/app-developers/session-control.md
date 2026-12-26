@@ -95,6 +95,8 @@ async def run_manual(session, source, on_event):
 
 If input ends first, the reader keeps listening for the last words. If the session ends first, the reader cancels the sender even when it is waiting for another chunk. The source must allow cancellation. A source or callback failure propagates from the group as an exception group.
 
+If you need a complete recording, track how much your source supplied. A session can send `done` before it consumes all queued audio. Even a source failure in `feed` can go unseen if the engine stops before it reads the failure from its queue. See [input errors](../specification/streaming-sessions.md#st-6-2).
+
 If you stop reading early, cancel and await your sender before leaving the session. The session cleans up its own tasks. A separate task you started can stay blocked on a full queue.
 
 Never mix manual sending with `feed`. Even after a managed source runs out, calling `end_audio()` would raise `InvalidSessionUseError`. In manual mode you can repeat `end_audio()` safely, but a later `send_audio()` raises `StreamClosedError`.
@@ -138,6 +140,8 @@ Read `session.diagnostics()` for settings changed on entry, reports from the eng
 - `diagnostics_truncated` summarizes repeated issues after the diagnostic limit. If the plugin built the session with `strict_lifecycle=True`, the first lifecycle violation ends it with `engine_error`. This setting is separate from request validation.
 
 Keep the reader responsive. Move slow processing off the event loop. A slow reader can see fewer partials for the same segment or a terminal `backpressure` error. See [what the buffer can combine](../specification/streaming-sessions.md#st-6-4).
+
+If you display progress from `audio_processed_until`, keep the largest value you saw and report any decrease. The Python buffer can replace a pending update in place. Updates for segments A, B, A at 1, 2, 3 seconds can reach a slow reader as A at 3 seconds followed by B at 2 seconds.
 
 ## Use a synchronous application {#synchronous-bridge}
 
