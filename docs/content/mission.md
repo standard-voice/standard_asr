@@ -1,64 +1,66 @@
 ---
 title: Mission
+description: Why Standard ASR separates applications from recognizers and how we decide what belongs in the shared interface.
 ---
 
-# Mission & philosophy
+# Why Standard ASR exists {#mission--philosophy}
 
-## Why Standard ASR?
+We want Standard ASR to become the common interface for speech recognition. People should be able to choose a recognizer that fits their language, work, and device without having to change applications.
 
-Speech recognition never got its standard interface. Every ASR library and cloud API ships its own calling convention, audio-input rules, and streaming protocol. Integrating one engine means writing an adapter; integrating five means maintaining five. In practice, most applications hard-wire two or three engines, and their users are limited to whatever languages and domains those engines cover.
+## The problem with adding one more recognizer {#why-standard-asr}
 
-Meanwhile, the model that would serve them best already exists -- as an open source checkpoint, a cloud endpoint, or a research prototype. The problem is not a lack of good ASR; it is the absence of a shared protocol that lets applications and engines meet without per-pair integration work.
+Imagine a captioning app that supports two recognizers. A third one handles a language the app has never supported. Its users have to wait for the app's developers to learn another API, convert the microphone input, and work out when a caption can change. The author of a second app has to solve the same problems.
 
-## Mission
+## A common interface for speech recognition {#mission}
 
-**Become the standard interface for ASR inference.**
+An engine author can do that work once. The author packages the integration as a plugin and describes what the engine needs and what it can do. An application that uses the protocol can discover the new model, ask for the settings it needs, and use the same calls and result types it already knows.
 
-Standard ASR defines a vendor-neutral protocol for the application-to-engine boundary. Like USB-C for physical connectors, it lets both sides implement once and interoperate with everything on the other side.
+There are limits to what the interface can promise. A recognizer that needs a complete recording cannot produce captions during a call. A cloud service may be unsuitable for a private meeting. Applications need enough information to decide whether to offer each model and to explain the choice.
 
-- Applications code against the protocol and gain every compliant engine.
-- Engines implement it once and reach every application.
-- Switching engines becomes a one-line model-key change, not another adapter.
+### Why live captions need a common language {#streaming-semantics-are-the-core-value-proposition}
 
-### Streaming semantics are the core value proposition
+One engine may send “fifteen” and change it to “fifty” when it hears the next word. Another might wait until it has heard the whole sentence. A third can change where two sentences meet after it works out who spoke.
 
-Real-time ASR is the most fragmented part of the ecosystem: some engines rewrite interim results, some never revise a token, some re-cut segments they already sent when speaker labels arrive late. Standard ASR unifies all of this under one event protocol with explicit stability guarantees -- designed against an in-repo survey of 30+ real engine APIs.
+Consider a translator that starts work when a phrase appears. Starting too early wastes work on guesses. Waiting for the whole meeting defeats the purpose of live translation.
 
-### Two layers, kept in sync
+This is where we think a shared protocol matters most. An engine can tell the translator which words have settled, when an earlier translation needs to be withdrawn, and when the transcript is complete. The translator can make those decisions the same way across engines. [Replay a correction](./app-developers/caption-updates.md) or read the [streaming rules](./specification/streaming.md).
 
-The standard has two layers that share the same capability model, result schema, and event semantics:
+### Python and other languages {#two-layers-kept-in-sync}
 
-- **In-process Python protocol** -- the zero-copy layer for local inference and the host of the plugin ecosystem.
-- **Wire protocol (HTTP / WebSocket)** -- the cross-language layer, so non-Python applications get the same capabilities via the network.
+A Python application can run a plugin in its own process. Other clients can send recordings over [HTTP](./tools/http.md) or live audio over [WebSocket](./tools/websocket.md). A client should interpret a speaker label or a caption update the same way in either case. The [wire API](./specification/server-api.md) specifies which inputs and settings can cross the network.
 
-## Philosophy
+## Who uses the protocol {#stakeholders}
 
-### Application developer first
+Application developers need to offer a choice of engines without maintaining a different transcription path for each one. Engine authors need a practical way to reach those applications. The people using the applications need to know whether a particular engine meets their needs, what it costs to run, and where their recordings go.
 
-The application developer is the one we design for first. When the three stakeholders pull in different directions, the application developer wins. An installed engine works with nothing configured on the application's side: discovery is automatic, and an engine that needs settings declares them in a typed model an application can turn into a form. The library surprises nobody and leaves nothing ambiguous. It ships the pieces that help, such as audio loading and the SRT/VTT renderers, but heavy dependencies stay optional, behind the `[audio]` and `[server]` extras.
+## How we make decisions {#philosophy}
 
-### Engine-author friendly
+### Start with the application {#application-developer-first}
 
-Getting an engine to users takes little work. Implement one interface, and you get the CLI, the reference server, and the compliance test suite for free. From then on the engine works with every Standard ASR application, without any application having to change.
+We consider all three groups. When their needs conflict, we give priority to the application developer. Discovery should require no plugin-specific code. If an engine needs settings, the application should be able to ask for them before it tries to recognize speech.
 
-### Explicit over implicit
+The core includes common tasks such as reading simple WAV files and rendering subtitles. Heavier audio libraries and server dependencies stay optional.
 
-Whatever happens, show it: no swallowed errors, no silent degradation, no fake success, no hidden data flows. Silent wrong results are the cardinal sin. When in doubt, fail loudly or emit a structured diagnostic. A warning says what can go wrong and what to do about it, in a tone that matches the real risk. Convenience never means silence: do the helpful thing and say what you guessed or lost. When nothing helpful can be done, fail loudly: an error the developer can fix beats a silent wrong transcript.
+### Let authors focus on recognition {#engine-author-friendly}
 
-### Standard-library rigor
+An engine author should be able to [wrap an existing recognizer](./engine-authors/adapt-an-asr-system.md) without changing it. Common work such as checking request options belongs in the library. The same plugin should work with the CLI, the reference server, and the compliance suite.
 
-Other people build on this for years, so it is written like the standard library: complete types, sharp boundaries, explicit error paths, no implicit behavior. You should be able to learn how something behaves from its signature and its docstring, without reading the code. Every name is a design decision.
+### Make losses and guesses visible {#explicit-over-implicit}
 
-### Long-term optimum
+If the library changes the audio or drops a requested option, the application needs to know what happened. Report a loss or assumption in a diagnostic. Explain its effect and what the caller can do. If the request cannot produce a useful result, return an error. Never conceal a failure, a data transfer, or a change to the transcript that could mislead the reader.
 
-We decide like the people who maintain this for the next ten years. Before the first stable release, we pick the design that is best for all three stakeholders over that span, even if it breaks backward compatibility. We never keep a worse design just because the better one is more work. But a design keeps its complexity forever, so that complexity counts as part of the design, and a bigger design has to justify itself against the smaller one that would also work. The optimum sets the destination, not the step size: we land the work in small, reviewable steps.
+### Make the contract precise {#standard-library-rigor}
 
-### Trust model
+Use the care you would expect from the standard library. A developer should be able to use a Python method from its name, type annotations, and documentation alone. Describe the inputs, the result, and the ways the operation can fail. The [specifications](./specification/protocol.md) define what independent implementations owe one another. Keep each rule in one place and test the examples that rely on it.
 
-Plugins are trusted code; data from outside is not. The application, the library, and every installed plugin are one party. Nothing in the library can stop a plugin that means harm, so the security layer defends against accidents, not adversaries. Data from outside is untrusted: whatever the application takes from its users, and every request the reference server receives. Authentication and rate limiting belong to the deployment. The operator is trusted, but the library never reads a safety switch such as `allow_private_urls` from an environment variable: a check turned off there is a check nobody sees. Before we add a defense, we ask who it stops and whether it is ours to stop.
+### Plan for years of use {#long-term-optimum}
 
-## Stakeholders
+Choose the design that serves all three groups over the next ten years, even if it takes more work today. Before the first stable release we can break compatibility to correct a poor design. We still have to maintain every bit of complexity we add. Start with the problem, justify the extra complexity, and make changes small enough to review.
 
-1. **Application developers** (primary) -- every ASR engine through one stable interface, no vendor lock-in, zero-config discovery.
-2. **ASR engine authors** -- a low barrier to getting an engine to users. Implement one interface, and the engine works with every Standard ASR application. Focus on models, not plumbing.
-3. **End users** -- choose the best ASR for their language, domain, and hardware. Install a plugin and use it immediately, without changing the application.
+### Know whom to trust {#trust-model}
+
+An installed plugin runs with the application's permissions. We trust the application, the operator, and the plugins. The library can help them avoid mistakes. It cannot contain a malicious plugin.
+
+Treat audio, URLs, and other data from users as untrusted. The same goes for every request to the reference server. Operators are responsible for [authentication and rate limits](./specification/server-safety.md#access). Safety settings such as `allow_private_urls` must be explicit. An environment variable cannot turn off that protection.
+
+The [project goals](./goals.md) show where these principles lead and what remains to be done.

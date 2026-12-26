@@ -11,7 +11,7 @@
 | `.github/copilot-instructions.md` | 協作工具入口 | 重述規範 | 只留專案規範與術語的路標 | 待核 |
 | `.github/pull_request_template.md` | 送審證據 | 舊命令 pre-commit，缺文件檢查 | 改用實際檢查流程 | 待核 |
 | `.vale/styles/README.md` | 維護 Vale | 未區分規則來源與工具下載 | 保留授權、版本與更新流程 | 待核 |
-| `AGENTS.md` | 協作規範 | 過度承諾互換 | 對齊 mission，保留權威層級與檢查 | 待核 |
+| `AGENTS.md` | 協作規範 | 過度承諾互換 | 對齊 mission，保留權威層級與檢查 | 逐項對照原規範、STYLE 範圍及 mission，Vale 通過 |
 | `CHANGELOG.md` | 發行變更 | 歷史記錄容易被當成現行手冊 | 保留版本、日期與事件 | 待核 |
 | `CLAUDE.md` | 工具轉介 | 只有一行轉介 | 保留 @AGENTS.md 單行指引 | 已核對 |
 | `CONTRIBUTING.md` | 提交、依賴與 CI | Node 版本錯誤，CI 清單漏項 | 分開必要步驟與政策 | 待核 |
@@ -30,10 +30,10 @@
 | `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 原址改為串流程式。另兩頁分述畫面與會話控制 | 從 WAV 實跑，合規事件與音訊缺口測試，七個舊錨點到達新頁 |
 | `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 首個外掛留在原址。另見 batch、configuration、model-files、streaming、events、compliance 與 plugin-entry-points | 3.12 與 3.13 安裝、15 項外掛教材測試及真實串流 |
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 解釋名稱、註冊與封裝差異，指出舊版和漏裝怎麼查，補上交付須知。行為測試見 compliance.md | 重建完整與缺檔的 wheel。交叉測試 pip、CLI、隔離執行和兩種轉錄 |
-| `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 待核 |
+| `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 15 項依序校對。核對 #27 路線圖、AR.1、DEP.4、CLI 及 HTTP 規格 |
 | `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 以會議錄音說明可共用的部分與換引擎的條件，直達第一次轉錄、製作及選擇外掛 | 手機和桌面各點四個入口 |
 | `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版與相依衝突 | pip、uv、加裝兩種 extra、PyPI 及 Git 查核。Windows 待原生測試 |
-| `docs/content/mission.md` | 取捨原則 | 目標寫成保證 | 以實例說明各角色責任 | 待核 |
+| `docs/content/mission.md` | 取捨原則 | 目標寫成保證 | 以實例說明各角色責任 | 核對字幕實例、三類讀者與決策原則 |
 | `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 只裝一個外掛，權重獨立檢查，另引導至選用模型及串流專頁 | 新環境安裝、實測下載失敗和替代引擎推理，從 Markdown 執行測試 |
 
 ## Python 參考

@@ -155,7 +155,7 @@ Returns the JSON Schema of the engine's `provider_params_type` or `{}` if none i
 
 Returns the JSON Schema of the engine's `config_type` or `{}` if none is declared. The schema can include declared defaults. It never reports the configuration of a running instance. Treat fields with `format: password` and `writeOnly: true` as secrets.
 
-As described in [G.3.1](../goals.md#g3-zero-config-operation), an operator can build a form from this schema before constructing an engine that requires credentials. The operator's process consumes the settings, for example with `registry.create(key, **values)`. The reference server has no endpoint for submitting them.
+As described in [G.3.1](../goals.md#g-3-1), an operator can build a form from this schema before constructing an engine that requires credentials. The operator's process consumes the settings, for example with `registry.create(key, **values)`. The reference server has no endpoint for submitting them.
 
 ### 3.7 Error responses {#37-error--http-status-mapping}
 

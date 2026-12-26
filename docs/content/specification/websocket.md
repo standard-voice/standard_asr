@@ -62,7 +62,7 @@ The server sends these fields verbatim. They can describe a change in language, 
 
 The server checks for new diagnostics after each event, including the terminal event. New diagnostics can describe suppressed updates or violations of the declared streaming capabilities. Append entries in arrival order, with one exception. The bounded session history has **one** `diagnostics_truncated` summary. A later summary MUST replace the previous one, since it carries updated counts for the same overflow. See [session diagnostics](./streaming-sessions.md#session-diagnostics).
 
-Keep reading until the socket closes, even after `done` or a terminal error event. The last frame can contain diagnostics. The server forwards the session's diagnostics, including calls to `emit_diagnostic()`, as [G.5.2](../goals.md#g5-cross-language-wire-protocol) describes. A WebSocket client does not receive a separate `TranscriptionResult` with any additional diagnostics computed while assembling that result.
+Keep reading until the socket closes, even after `done` or a terminal error event. The last frame can contain diagnostics. The server forwards the session's diagnostics, including calls to `emit_diagnostic()`, as [G.5.2](../goals.md#g-5-2) describes. A WebSocket client does not receive a separate `TranscriptionResult` with any additional diagnostics computed while assembling that result.
 
 ### 4.1.3 Send audio and end input {#ws-4-1-3}
 
