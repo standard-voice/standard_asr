@@ -1,223 +1,249 @@
 ---
 title: 流式接口与能力
-description: 流式输入和输出、会话入口、能力声明及示例。
+description: 如何开启会话、选择音频格式、收发数据，以及检查流式引擎的声明。
 lang: zh-Hans
 ---
 
 # 流式接口与能力 — NORMATIVE {#streaming}
 
-> **本节定义**：Standard ASR 引擎如何提供实时（流式）转写——应用如何开启流式会话、如何喂入和接收音频与结果、结果事件的格式与修订规则、以及连接中断时如何恢复。
-> **另见**：[§能力系统](./capabilities.md)（Capabilities 树结构）、[§结果模型](./transcription-result.md)（Segment/Word 定义）、[§音频输入](./audio-input.md)（输入类型）。
-> **组织**：概述 → 术语 → 接口与能力 → 事件模型 → 段生命周期 → 生命周期与健壮性 → 示例 → 附注与理由 → 能力清单 → 当前世代 ship vs defer。
-> **取代**：idea_docs `spec/streaming.md`。
+## 1. 先选输入方式 {#st-1}
 
-## 1. 概述（流式转写是什么、为什么复杂） {#st-1}
+麦克风一边录音一边送出音频，要求 `streaming_input`。文件已经录好，想在整份转写完成前陆续看到结果，要求 `streaming_output`。两种情况都用 `start_transcription` 开启会话。要在录音时实时显示字幕，就需要同时考虑两项能力。
 
-"流式"指**应用在说话的同时就能看到转写结果**——不用等整段录完。这在实时字幕、语音助手、电话客服等场景下是刚需。
+本页说明如何调用接口、阅读[示例](#st-7)和检查[流式能力](#st-9)。同一协议另有三节。
 
-但不同引擎的流式做法差别极大（调查覆盖了 30+ 引擎），标准要用一套接口同时覆盖它们。主要分歧：
+- [§4 事件与稳定文本](./streaming-events.md)说明每次更新会带来什么信息。
+- [§5 分段与替换](./streaming-segments.md)说明如何按阅读顺序更新字幕和撤回旧段。
+- [§6 会话与错误处理](./streaming-sessions.md)说明何时停止发送、如何处理超时和重连，以及怎样从同步代码调用。
 
-- **输入方式**：有的引擎能在说话的同时**逐块接收音频**（如 ElevenLabs、Qwen3-ASR）；有的要求**先把整段音频上传完**，再流式返回结果（如 OpenAI Audio API `stream=true`）。
-- **结果修订**：有的引擎吐出的中间结果**可能被推翻**（Google/AWS/ElevenLabs）；有的**一旦吐出就不改**（Kyutai STT、Voxtral Realtime）。
-- **分段边界**：有的引擎按语句端点自动切段；有的会**事后调整已经送出的段**——例如说话人分离的结果晚于文字到达时，把已送出的段重新切开、合并或改派说话人。
+## 2. 会话、段和事件 {#st-2}
 
-本节把这些统一为一套**事件模型 + 段生命周期 + 能力声明**。
+一次流式转写对应一个 `TranscriptionSession`。引擎把转写分成段，每段用稳定的字符串 `segment_id` 标识。先后到达的事件可能更新同一段，也可能替换几段。
 
-## 2. 术语 {#st-2}
+`partial` 给出该段目前的完整文本，覆盖上一个版本。`final` 表示引擎不会再因为新的音频改变这一段的文字。`supersede` 明确撤回旧段，把新段放在原来的位置。每个合规应用都 MUST 处理 `supersede`，即使开发时用的引擎从不发送它。
 
-| 术语 | 含义 |
-|---|---|
-| `TranscriptionSession` | 一次流式转写会话。通过 `start_transcription(...)` 开启；应用在会话上喂入音频和接收事件。 |
-| `segment` / `segment_id` | 一段连贯的转写文本（通常对应一句话或一段发言）。每段由引擎或适配器分配一个**稳定 id**（字符串），用于在事件流中追踪、更新和最终锁定该段。 |
-| `partial` 事件 | 引擎对某段的**当前最佳猜测**。partial 的文本可能随着更多音频到来而变化（下一个 partial 会携带该段的完整当前文本，覆盖之前的）。 |
-| `final` 事件 | 引擎**不再因新音频改变**该段文本。表示一个语句/段落的转写已确定。 |
-| `supersede` 事件 | 引擎用一组新段**替换**一组旧段（用于事后重新切段等场景，详见 §5）。是**核心事件**，每个 compliant 应用都 MUST 处理。 |
-| `stable_text` | 一个字符串，是 `text` 开头已经稳定的那一段（`text` 一定以它开头）；没有稳定文本时是空字符串。同一段后来的 `partial` 和非 `closed` 的 `final` 都保留这段文字，稳定范围只增不减。`supersede` 撤回旧段，连同它的稳定文本（§5.2）。段的终态事件 `closed` MAY 对同一段做一次只改变呈现形式的重述：补标点、改大小写、做 ITN（逆文本规范化，即把「twenty twenty」写成「2020」这类数字与格式转换）。简单应用可以不管它；语音助手用它判断哪些字已经可以先处理。边界规则和各阶段还允许什么变化见 §4.2：稳定文本要结束在两个字素簇（读者眼里的一个「字符」）之间，而标准层只能查出一部分违规。文字稳定了，不等于可以拿它做**不可撤销**的动作（写库、发消息、触发工具）；应用按之后还可能发生的变化和自己的用途选择行动时机，见 §4.2「应用怎么用」。 |
-| `audio_processed_until` | 浮点数，表示引擎已处理到的音频时间点（秒），原点 = 本次会话的第一个音频采样。 |
+`stable_text` 是当前文本中已稳定的前缀，尚未稳定时为 `""`。同一段的后续 `partial` 和普通 `final` 保留此前稳定的文字，稳定范围只能增长。`supersede` 撤回整个段，也撤回这项承诺。带 `finality="closed"` 的 `final` 事件 MAY 在段关闭时做一次呈现形式的修订，例如补标点、改大小写或把“twenty twenty”写成“2020”。关闭后该段不可再改。
+
+`audio_processed_until` 表示引擎已经处理到哪一时刻，单位是秒，原点为会话的第一个音频采样。它不表示这些音频的文字已经定稿。
 
 ## 3. 接口与能力 {#st-3}
 
-### 3.1 接口方法（两个转写入口 + 派生协议成员） {#st-3-1}
+### 3.1 开启会话 {#st-3-1}
 
-标准有两个**转写入口**，**返回类型恒定、不会因某个 flag 变形**（此外协议表面还含 `supports()`（[§能力系统 R5](./capabilities.md)）、`transcribe_async` 与下文的 `recommended_wire_format()`——它们是查询/派生成员，不是转写入口）：
-
-| 方法 | 何时使用 | 返回 |
-|---|---|---|
-| `transcribe(audio, params)` | 整段音频、等全部转写完 | `TranscriptionResult` |
-| `start_transcription(…)` | 任何需要"流式输出"的场景 | `TranscriptionSession` |
-
-`start_transcription` 的签名（修复验证 C-1：增量输入与整段输入共存）：
+批量入口 `transcribe(audio, params)` 返回 `TranscriptionResult`，其异步形式 `transcribe_async` 得到同一类型的结果。流式入口同步返回会话。可移植调用 MUST 按关键字传入参数。
 
 ```python
-start_transcription(
-    *,                                         # 全部 keyword-only：三个同型可选参数防位置混淆
-    audio_format: AudioFormat | None = None,   # 增量喂入时：编码 + 采样率 + 声道，会话锁定
+def start_transcription(
+    self,
+    *,
+    audio_format: AudioFormat | None = None,
     params: RuntimeParams | None = None,
-    audio: AudioInputLike | None = None,       # 整段输入时（如 OpenAI SSE）：直接传完整音频
-    deadlines: StreamDeadlines | None = None,  # 应用侧 deadline 覆盖（§6.1），逐字段可选
-) -> TranscriptionSession
+    audio: AudioInputLike | None = None,
+    deadlines: StreamDeadlines | None = None,
+) -> TranscriptionSession: ...
 ```
 
-- **keyword-only（`*`）**：`audio_format` / `params` / `audio` 三个可选参数同型易位置混淆，故签名全部 keyword-only——跨实现的可移植代码 MUST 用关键字实参调用。
-- **`audio` 接受 coercion**：`audio` 的类型是 `AudioInputLike`，与 `transcribe` 的 `audio` 同规则接受裸值强制转换（裸 `str` = 本地路径、`bytes` = 编码字节、`ndarray` / `(ndarray, sample_rate)` = 波形），由标准层 `coerce_audio_input` 归一为 `AudioInput`。
+| 传入的音频参数 | 需要的能力 | 调用方接下来做什么 |
+| --- | --- | --- |
+| `audio_format` | `streaming_input` | 按声明的格式发送裸音频帧，同时读取事件 |
+| `audio` | `streaming_output` | 读取事件，无须再发送音频或结束输入 |
+| 两者都省略 | `streaming_input` | 按适配器自己管理的格式发送音频，同时读取事件 |
 
-- **增量喂入**（ElevenLabs realtime、Qwen3 streaming）：传 `audio_format`，之后用 `send_audio(chunk)` 逐块喂裸 PCM 帧。
-- **`recommended_wire_format()`（协议成员，normative）**：每个 compliant 引擎 MUST 暴露 `recommended_wire_format() -> AudioFormat | None`——返回一个该引擎的会话建立守卫必然接受的最小裸帧 wire 格式（无可用正采样率时返回 `None`）。它是流式旅程文档化的第一步（README / quickstart / streaming 指南均以它开场），也是 CLI sync-bridge runner 与合规门控探针赖以打开会话的唯一来源，故属 `StandardASR` 协议表面而非 `EngineBase` 的私有便利。值 MUST 纯粹派生自 Properties：`sample_rate` = `required_input_sample_rate`（若设，`0` 视为未设）否则 `native_sample_rate`；`encoding` = `wire_encodings` 首项，未声明（unconstrained）时用 canonical `pcm_s16le`；`channels` = `1`。`EngineBase` 免费提供该派生；structural（非 `EngineBase`）引擎须自行实现同一派生。合规套件将其列入无条件必需方法，并校验其返回值能通过标准会话建立规则（实现：纯函数 `ensure_wire_format_supported(properties, audio_format)`，`EngineBase.ensure_stream_format_supported` 即该规则的委托——合规校验经由纯函数而非基类方法，故对 structural 引擎同样成立；自洽往返）。
-- **`deadlines`**：应用对会话终止 deadline（`done_timeout` / `max_idle` / `max_session_seconds`，语义见 §6.1）的逐字段覆盖。优先级 MUST 为：应用显式设置 > 适配器构造时选择 > 标准默认；由标准层模板在适配器构造会话**之后**统一施加（不依赖适配器转发，杜绝静默丢失）。未显式设置的字段不受影响。
-- **整段输入 + 流式输出**（OpenAI Audio SSE）：传 `audio`（一个完整的 `AudioInput`，如文件路径或编码字节），引擎一次收完后流式返回结果。
-- `audio_format` 与 `audio` **互斥**；同时传 MUST 报错。**两者皆缺是合法的**：引擎可在适配器内部自管 wire 格式（如固定协议格式的引擎），此时 `start_transcription()` 不带任何参数即开启增量会话——标准层只在两者**同时出现**时报错。**无参调用的能力门控**：无参开启的是增量（自管 wire 格式）会话，语义上即 §3.2 的 `streaming_input` 能力，故标准层 MUST 对无参调用施加与 `audio_format` 路径**相同**的 `streaming_input` 门控——仅声明 `streaming_output` 的引擎即使实现了流式钩子，无参调用也 MUST fail-closed 抛 `UnsupportedFeatureError`（缺失即不支持，[§能力系统 R1](./capabilities.md)），而非交回一个无法喂入的增量会话（实现：`EngineBase.start_transcription`）。
-- **增量 wire 输入当前仅支持单声道（mono-only）**：`audio_format.channels` MUST = `1`。与批量 `transcribe` 路径不同，标准层**不处理**增量 wire 帧（它们被直接转发给流式引擎），因此**无法**像批量那样对多声道做降混；声明 `channels != 1` 的会话 MUST 在建立时 fail-closed 报错（实现：`EngineBase.ensure_stream_format_supported`）。如需多声道，调用方 MUST 自行在客户端降混到 mono 再喂入。多声道 wire 输入是未来能力（与 §AI R7 的"标准层流式重采样"同属 deferred 路径）。
+同时给出 `audio_format` 和 `audio` 时 MUST 报错，Python 抛出 `ValueError`。两者都省略是合法的增量输入请求。标准层 MUST 做与显式指定 `audio_format` 相同的输入能力检查。只支持 `streaming_output` 的引擎即使实现了流式钩子，无参调用也 MUST 抛出 `UnsupportedFeatureError`。
 
-### 3.2 两个正交能力轴 {#st-3-2}
+`audio` 遵守[批量音频的转换规则](./audio-input.md)。`coerce_audio_input` 把裸字符串解释为本地路径，`bytes` 解释为编码后的音频，`ndarray` 或 `(ndarray, sample_rate)` 解释为波形。整段 MP3 或 WAV 通过这个参数传入。不要把文件头和压缩数据当成 PCM 帧发送。
 
-流式能力由两个**互相独立**的布尔 capability 描述：
+`params` 按[流式模式检查并锁定](./runtime-parameters.md#rt-r5)。`deadlines` 可逐项覆盖 `done_timeout`、`max_idle` 和 `max_session_seconds`。优先级 MUST 是应用显式给出的值、适配器构造会话时选的值、标准默认值。标准层在适配器构造会话之后应用覆盖值，未指定的字段保持原设置。具体计时方式见 [§6.1](./streaming-sessions.md#st-6-1)。
 
-| Capability | 含义 | 示例 |
-|---|---|---|
-| `streaming_input` | 引擎能否在说话的同时**逐块接收**音频、并据此影响转写 | ElevenLabs realtime ✓、Qwen3 vLLM ✓、OpenAI Audio API ✗ |
-| `streaming_output` | 引擎能否在**转写完成之前**就开始逐步返回结果（partial 或 final），与输入是否已全部到达无关 | 上述三个都 ✓ |
+#### 增量输入的格式 {#recommended-format}
 
-**注意一个容易搞混的点**：OpenAI Audio API 的 `stream=true` 需要先上传完整文件（`streaming_input=false`），但它**会**在转写完成前就开始返回 delta 事件（`streaming_output=true`）。
+每个合规引擎 MUST 提供 `recommended_wire_format() -> AudioFormat | None`。先用 `engine.supports("streaming_input")` 确认能开启增量会话。即使引擎只支持批量转写，这个方法也可能返回一个格式。它只回答哪种格式符合引擎的输入声明。
 
-另一个重要的子能力：**`emits_partials`**——引擎是否会发出 `partial` 事件。`streaming_output=true` 且 `emits_partials=false` 的引擎只在每段结束时发一个 `final`，不发中间结果。这覆盖了"流式 VAD 切段 + 离线识别每段"的模式（如 FireRedASR2S + SenseVoice）。
+返回值 MUST 只从 `properties` 推导，并能通过会话建立时的格式检查。
 
-### 3.3 全双工与喂入方式 {#st-3-3}
+- `sample_rate` 优先用 `required_input_sample_rate`。未设置或为 0 时用 `native_sample_rate`。如果无法取得正采样率，返回 `None`。正常构造的 Python `BaseProperties` 已要求采样率为正，不接受 0。
+- `encoding` 用 `wire_encodings` 的第一项。没有声明编码限制时用 `pcm_s16le`。声明了编码列表时，应用指定的编码应在列表中。
+- `channels` MUST 为 1。声明其他声道数时，会话 MUST 在建立时拒绝。输入有多个声道时，调用方 MUST 先混成单声道。
 
-会话是**全双工**的——喂入音频和接收结果可以**同时进行、互不阻塞**：
+标准层直接转交增量帧，不解码、混音或重采样。实际采样率要满足 `accepted_sample_rates`，还要符合引擎的硬性采样率要求。选择推荐格式不会转换麦克风的输出，也不会验证每一块字节的实际编码。
 
-```python
-async with engine.start_transcription(audio_format=mic_format) as session:
-    # 方式 A：托管喂入——session 自己管喂入的生命周期和异常
-    session.feed(microphone_source)
+`EngineBase` 提供上述推导，直接实现 `StandardASR` 的引擎自行实现。CLI 的同步会话检查和合规探测用这个方法选择格式。合规套件检查方法是否存在，并用 `ensure_wire_format_supported(properties, audio_format)` 检查非空返回值。`EngineBase.ensure_stream_format_supported` 也调用这个函数。检查能发现引擎拒绝自己推荐的格式，不能证明它严格遵循了推导顺序。
 
-    # 然后独立地接收事件
-    async for event in session:
-        if event.type == "partial":
-            show_live(event.segment_id, event.text)
-        elif event.type == "final":
-            commit_segment(event.segment_id, event.text)
-```
+### 3.2 输入、输出与中间结果 {#st-3-2}
 
-也可以手动喂入（`send_audio(chunk)` / `end_audio()`），但**二者不可混用**：
+`streaming_input` 和 `streaming_output` 是两个独立的根节点。前者表示引擎能逐块接收音频并用于识别，后者表示引擎能在整次转写完成之前陆续返回结果。
 
-- 使用 `session.feed(source)` 后，任何手动调用 `send_audio` 或 `end_audio` MUST 引发 `InvalidSessionUseError`。（`feed` 在 source 耗尽时自动调 `end_audio`。）
-- 使用手动方式后，`feed` 同样 MUST 引发 `InvalidSessionUseError`。
-- `feed()` 重复调用 MUST 引发 `InvalidSessionUseError`（一个会话至多拥有一个托管源）。
+例如，先上传整个文件、再以服务器发送事件（SSE）返回文字的接口只需要流式输出。实时语音接口则可以同时支持两者。即使有流式输出，也要另查 `streaming.emits_partials`。按静音切段、每次识别一整段的引擎可以只发 `final`，不发 `partial`。
 
-**异常类型语义**：上述混用 / 重复 feed 都是对**仍然存活**的会话的用法错误，故抛 `InvalidSessionUseError`（`StandardASRError` + `ValueError` 混入，与 `ConfigError` 同型），**而非** `StreamClosedError`——后者专指真正的生命周期关闭（`send_audio` 在 `end_audio()` 之后、或终态事件之后，见 §6.1）。调用者据此可区分「我的代码用错了会话」与「会话已结束」。
+### 3.3 同时发送音频和接收事件 {#st-3-3}
 
-**`feed()` 的输入类型**：`feed` 接受**字节块的可迭代对象**（`Iterable[bytes]` 或 `AsyncIterable[bytes]`）或单个 `bytes` / `bytearray` 块。
+会话支持全双工。发送方可以在接收方等待事件时继续送入音频。队列有上限，可能发生[背压](./streaming-sessions.md#st-6-4)。进入 `async with` 后，用一个 `async for` 消费事件，增量音频选择下列一种发送方式。
 
-- **拒绝 `str`**：`str` 满足 `Iterable[str]`，把**文件路径**误传给 `feed` 是高概率笔误；标准 MUST 在调用点抛 `TypeError`（而非逐字符消费或在适配器深处化为费解的 `engine_error`），提示「整段文件走 `start_transcription(audio=...)`（§3.1），增量输入是裸 PCM 字节块」。
-- **接受 `AsyncIterable`（非仅 `AsyncIterator`）**：只实现 `__aiter__` 的自定义异步音频源（最 Pythonic 的形态）MUST 被接受并经 `aiter()` 归一为异步迭代器消费，而非落入同步分支以 `input_source_error` 失败。
+- 托管输入。调用 `session.feed(source)`，不加 `await`。会话在后台读取音频源并在耗尽时结束输入。
+- 手动输入。在独立的异步任务里逐块 `await session.send_audio(chunk)`，发送完毕后 `await session.end_audio()`。同时消费事件，避免双方都在等待空闲缓冲空间。
 
-标准优先使用 **async**；sync 版由标准统一封装（§6.5），ASR 引擎开发者**只需实现 async 版**。
+在 `feed` 之后手动调用 `send_audio` 或 `end_audio`，MUST 抛出 `InvalidSessionUseError`。手动输入之后调用 `feed` 也 MUST 抛出同一错误。第二次调用 `feed` 时 MUST 抛出该错误。它同时属于 `StandardASRError` 和 `ValueError`。手动输入已结束或会话已终止之后继续发送，则属于 `StreamClosedError`，见 [§6.1](./streaming-sessions.md#st-6-1)。
 
-### 3.4 `segment_id` 的生成规则 {#st-3-4}
+`feed` 接受 `Iterable[bytes]`、`AsyncIterable[bytes]` 或单个 `bytes`、`bytearray` 块。传入 `str` 时 MUST 在调用处抛出 `TypeError`，提示整段文件应使用 `start_transcription(audio=...)`，增量输入需要裸音频字节。只实现 `__aiter__` 的异步可迭代对象也 MUST 通过 `aiter()` 转为异步迭代器后消费。同步迭代器不要长时间阻塞事件循环。
 
-- 引擎的原始协议如果自带 id（如 AWS `ResultId`、OpenAI diarized 的 `segment_id`），适配器 MUST 使用它。
-- 如果引擎不提供 id（如 OpenAI 非 diarized 的 SSE 只有一个连续文本流），适配器 MUST 按确定性规则合成（如 `"seg-0"`、`"seg-1"`…），保证**同一引擎的不同运行、给同样音频，产生相同的 id 序列**。
-- 一个带原生 id 的段被 `supersede` 替换后，新段 MUST 用新的 id：`new_ids` 不得复用任何已经出现过的 id（§5.2）。如果引擎给替换后的段的原生 id 没有变，适配器就从原生 id 派生一个确定的新 id，例如 `<原生 id>#<修订序号>`。
-- **段之间独立**：一个新的 `segment_id` 可以在前一个段的 `final` 或 `closed` **之后**开始发 `partial`——这是云 WebSocket 引擎的标准模式（interim→commit→新段）。
+引擎作者实现异步会话，标准层提供[同步接口](./streaming-sessions.md#st-6-5)。
+
+### 3.4 如何生成 `segment_id` {#st-3-4}
+
+原协议提供段 ID 时，适配器 MUST 使用它。没有原生 ID 时，MUST 按确定性规则生成，例如 `seg-0`、`seg-1`。同一引擎多次处理相同音频，应产生相同的 ID 序列。
+
+旧段被替换时，新段 MUST 使用从未出现过的 ID。如果上游仍然使用旧 ID，适配器可以从它派生确定的新 ID，例如 `seg-3#1`。不同段互相独立，前一段发出 `final` 或 `closed` 后，新段仍可从 `partial` 开始。
 
 ## 7. 示例 {#st-7}
 
-### 7.1 最简场景：显示实时字幕 {#st-7-1}
+### 7.1 显示实时字幕 {#st-7-1}
+
+下面的 `chunks` 已经按推荐格式编码。`display` 每次替换整个显示区的文字。`notify` 接收需要处理的错误事件，包含可恢复的 `content_lost`。最后一次显示以实际定稿的段为准。
 
 ```python
-async with engine.start_transcription(audio_format=mic_format) as session:
-    session.feed(microphone)
+from standard_asr import bind_session_capabilities
+from standard_asr.runtime.streaming import reduce_event
 
-    async for event in session:
-        if event.type == "partial":
-            update_caption(event.segment_id, event.text)
-        elif event.type == "final":
-            finalize_caption(event.segment_id, event.text)
-        elif event.type == "supersede":
-            for old_id in event.old_ids:
-                remove_caption(old_id)
+
+async def captions(engine, chunks, display, notify):
+    if not engine.supports("streaming_input"):
+        raise ValueError("Choose an engine that accepts live audio.")
+    fmt = engine.recommended_wire_format()
+    if fmt is None:
+        raise ValueError("Check the plugin's audio format requirements.")
+
+    order: list[str] = []
+    texts: dict[str, str] = {}
+    session = engine.start_transcription(audio_format=fmt)
+    bind_session_capabilities(session, engine)
+    async with session:
+        session.feed(chunks)
+        async for event in session:
+            if event.is_content:
+                reduce_event(order, texts, event)
+                display("".join(texts.get(key, "") for key in order))
+            elif event.type == "error":
+                notify(event)
+                if not event.recoverable:
+                    raise RuntimeError(event.code)
+            elif event.type == "done":
+                result = session.result()
+                display(result.text)
+                return result, session.diagnostics()
+    raise RuntimeError("The session ended without a terminal event.")
 ```
 
-### 7.2 语音助手：利用稳定文本 {#st-7-2}
+`reduce_event` 在原位置处理替换，见 [§5.2](./streaming-segments.md#st-5-2)。`result.diagnostics` 和 `session.diagnostics()` 各有用途。前者可能说明哪些定稿段没有完整时间，后者报告请求参数和事件处理中的问题。错误事件也要单独处理，尤其是提示音频丢失的可恢复错误。
+
+### 7.2 用稳定文本提前工作 {#st-7-2}
+
+语音助手可以在句子尚未结束时准备候选答案。下面的函数只处理内容事件，`acted` 是每个会话各自的空字典。`start` 和 `cancel` 是应用提供的回调。工作必须能撤销或重做。
 
 ```python
-acted: dict[str, str] = {}  # segment_id -> 已经处理过的稳定文本
+def update_work(acted, event, start, cancel):
+    if event.type == "supersede":
+        for key in event.old_ids:
+            if key in acted:
+                cancel(key)
+                del acted[key]
+        return
+    if event.type not in ("partial", "final"):
+        return
 
-async for event in session:
-    if event.type in ("partial", "final"):
-        done = acted.get(event.segment_id, "")
-        if not event.stable_text.startswith(done):
-            # 只有 closed 重述会改写已经稳定的文字：之前为这段做的工作作废，重来
-            cancel_processing(event.segment_id)
-            done = ""
-        new_text = event.stable_text[len(done) :]  # 只增不减，所以多出来的就是新文字
-        if new_text:
-            start_processing(event.segment_id, new_text)
-            acted[event.segment_id] = event.stable_text
-    elif event.type == "supersede":
-        for old_id in event.old_ids:  # 这些段被撤回，为它们做的工作作废
-            cancel_processing(old_id)
-            acted.pop(old_id, None)
+    key = event.segment_id
+    previous = acted.get(key, "")
+    stable = event.stable_text
+    if not stable.startswith(previous):
+        cancel(key)
+        previous = ""
+        acted.pop(key, None)
+    if stable != previous:
+        start(key, stable[len(previous) :])
+        acted[key] = stable
 ```
 
-`supersede` 撤回的段，连同为它们做的工作一起丢掉；替换它们的新段从头开始计。`closed` 重述如果只是重复同样的文字，这里什么都不做。如果它改写了已经处理过的文字（补标点、改数字写法），这里把这一段的工作作废，再按新文字重做。这段处理适合可以取消或重做的工作；不可撤销的动作见 §4.2「应用怎么用」。`start_processing` 每次拿到的新文字可能以半个字符开头或结尾；如果它把这段文字当作完整文本（例如交给翻译或语音合成），见 §4.2「边界规则」里标准层查不出的切法和应用能做什么。
+`closed` 只重复相同文字时不用重做。改写了已处理的前缀时，先撤销旧工作，即使新文字为空也要清除记录。`supersede` 把旧段全部撤回，不能把已处理的前缀长度沿用到新段。工作依赖说话人时，还要单独处理标签修正。
 
-> **speaker 路由警告（normative）**：partial 事件的 `speaker` 在该段有稳定文本之前是**临时的**（引擎聚类可能重排）。语音助手 MUST NOT 对这样的 partial speaker 采取不可逆行动（路由、鉴权决策）；可以作为路由键的是：受 §4.2 speaker 保护的段级 speaker（该段已有稳定文本且已接受非 `None` speaker——此后除 `closed` 终态定稿外不可再变），以及 `final` / `closed` 事件的 speaker。这里的 speaker 保护只在该段存续期间有效，并保留 `closed` 的终态修正豁免。`supersede` 会撤回整个段及其 speaker；稳定文本或普通 `final` 不足以保证这个 speaker 此后不会被修正或撤回。
+没有稳定文本时，`partial` 上的说话人标签是临时的。应用 MUST NOT 依据这种标签执行不可逆的路由或鉴权操作。有稳定文本且已接受非空段标签后，该标签受到[§4.2](./streaming-events.md#st-4-2)的保护。它和 `final`、`closed` 的标签可以用来分派工作，但普通 `final` 仍可能被撤回，`closed` 仍可做最后一次修正。说话人标签本身也不能证明身份。
 
-### 7.3 OpenAI Audio SSE（整段输入 + 流式输出） {#st-7-3}
+需要完整字符的应用还要考虑[字素簇边界](./streaming-events.md#st-4-2)。标准层查不出所有切在字符中间的情况。直接把新增的字符串交给翻译器或语音合成器，可能只送出了半个字符。
+
+### 7.3 对完整文件逐步返回结果 {#st-7-3}
+
+例如，上游使用 OpenAI Audio 的 SSE 接口，上传完成后才开始返回文字。传入完整文件，不另调用 `feed`。下面的函数用收到的每个内容事件更新进度，成功时返回整个结果，避免把可能被撤回的 `final` 直接追加到永久记录中。
 
 ```python
-async with engine.start_transcription(audio=AudioPath("meeting.mp3")) as session:
-    async for event in session:  # partial 事件在转写完成前就会到达
-        if event.type == "partial":
-            show_progress(event.text)
-        elif event.type == "final":
-            save_transcript(event.text)
+from standard_asr import bind_session_capabilities
+
+
+async def transcribe_file(engine, path, on_event):
+    if not engine.supports("streaming_output"):
+        raise ValueError("Choose an engine that streams results for a file.")
+    session = engine.start_transcription(audio=path)
+    bind_session_capabilities(session, engine)
+    async with session:
+        async for event in session:
+            on_event(event)
+            if event.type == "error" and not event.recoverable:
+                raise RuntimeError(event.code)
+            if event.type == "done":
+                return session.result(), session.diagnostics()
+    raise RuntimeError("The session ended without a terminal event.")
 ```
 
-## 8. 附注与理由 {#st-8}
+## 8. 为什么事件带完整文本 {#st-8}
 
-- **为什么 `supersede` 是核心事件而非可选？** 如果 `supersede` 只是可选的高级功能、简单应用可以忽略它，那么当简单应用切换到一个会发 `supersede` 的引擎时，它的 reduce 就是错的（旧段没被删、新段凭空出现 → 文本重复/矛盾）。把 `supersede` 设为核心意味着每个应用的 reduce 都天然能处理段替换，无论引擎是否实际使用。代价 = 应用代码约 10 行（阅读顺序列表 + 文本映射的原位 splice，见 §5.2 核心 reduce——曾经的 3 行 dict 版本在无时间戳流上会静默改变词序，是被撤回的错误设计）；收益 = 切引擎永远安全。
-- **为什么要用累积/replace 而不是 delta？** delta 更小，但只有在引擎永不修改已发文本时才有效。很多引擎（Google/AWS/ElevenLabs/Qwen3/WeNet）会修改已发文本。选累积 = 适用于所有引擎；delta 的应用可以用两次累积文本做差得到。
-- **为什么 `stable_text` 是字符串，而不是一个长度？** 长度需要单位，而各语言的字符串单位不同：Python 按 Unicode 码位计，JavaScript、Java、C# 按 UTF-16 码元计，Rust 和 Go 按字节计，Swift 按字素簇计。如果跨语言传一个数字，JavaScript、Java、C# 客户端会在 U+FFFF 以上的字符（多数 emoji、「𠮷」这样的汉字）之后切错位置，而且没有任何报错；Go 客户端会在任何非 ASCII 字符之后切错；Rust 切到字符中间时会直接 panic。前两种都是悄无声息的错误结果，也就是本项目最不能接受的那类错误（cardinal sin）。字符串没有单位：前缀比较在每种语言里都有定义。业界调查覆盖了 60 余个流式 ASR 接口，其中没有一个用字符偏移量标记稳定范围。用字符串而不是位置来区分两部分的有 Alibaba Qwen-ASR-Realtime（同一条消息里的 `text` 和 `stash`）、Azure MAI-Transcribe-2-Streaming（已经确定的 `delta` 增量，加上整段替换的 `intermediate`）等。代价是 `stable_text` 重复了 `text` 的开头，需要一条构造期不变量（`text` 以它开头）来保证两者一致。
-- **为什么标准层只检查组合字符序列和零宽连接符，而字素簇边界留给适配器？** 完整的字素簇切分（UAX #29）需要一张随 Unicode 版本更新的数据表，Python 标准库不提供；核心只依赖 pydantic 与 numpy（[§依赖与兼容 DEP.1](./dependencies.md)）。组合字符序列和紧接在零宽连接符之后的切点用标准库就能判定，能查出重音符号和多数元音符号被切开的情况。它查不出泰文、老挝文的 AM、印度系文字的合体辅音、国旗和带肤色的 emoji 等切法；完整清单、对应用的影响和各方的对策见 §4.2「边界规则」。边界落在哪里只有适配器知道（它来自引擎的词或 token），所以完整的义务在适配器，标准层的检查只是必要条件。以后加上完整的检查，只会查出更多违反同一条规则的情况，不会给引擎增加义务。这与标准不做音频解码（交给 `[audio]`）、不做 URL fetch（交给引擎）是同一个思路：标准定义语义，不承担不必要的实现。
-- **为什么 `supersede` 可以撤回稳定文本，而不是保护它？** 见 §5.2「`supersede` 是整段撤回」：协议没有旧文字到新文字的映射，跨段保护只能靠字符串比较去近似，会拒绝正确的替换，也会放行错误的替换。把 `supersede` 定为明确的撤回，稳定文本的规则就只在一个段之内，可以准确检查。会事后重新切段或改派说话人的引擎（做说话人分离的引擎常常如此）也能同时提供稳定文本。代价是：稳定文本的承诺以段的存续为界，做不可撤销动作的应用要多等一步（§4.2）。
-- **整段输入为何需要 `start_transcription` 的 `audio` 参数（验证 C-1）？** OpenAI Audio SSE 需要一次上传完整文件然后流式收结果。如果只有 `audio_format` + `send_audio(chunk)`，应用就得把 mp3 文件假装成 PCM 帧来喂——但 mp3 不是 PCM（§AI.1 明确禁止混淆编码容器与裸 PCM 帧）。增加 `audio` 参数让整段输入走正确的 `AudioInput` 路径。
+只发新增的字能节省带宽，但许多引擎会改写刚送出的词。每次发送该段的完整版本，应用总能替换旧文字。需要增量的应用可以比较前后两个版本。只用字典记最新文字仍然不够。旧段被替换时，字典的插入顺序会把新段移到末尾，所以还要维护阅读顺序。
 
-## 9. 能力清单（流式 Capabilities） {#st-9}
+稳定部分也用字符串表示。以 `𠮷` 为例，它在 Python 里占一个码位，在 JavaScript、Java 和 C# 中占两个 UTF-16 码元，在 UTF-8 中占四个字节。Swift 的字符计数还会把某些多码位序列算作一个字。直接传稳定前缀，各语言的客户端都能与原文比较，不必交换有歧义的偏移量。
 
-以下 capability 节点住在 `capabilities.streaming.*`（参见 [§能力系统](./capabilities.md)）：
+适配器负责完整的字素簇边界。完整实现 [Unicode UAX #29](https://www.unicode.org/reports/tr29/) 需要随版本更新的数据，Python 标准库只提供其中一部分。标准层检查组合字符和连接符等可判定的情况。以后加强检查不会改变已有义务。撤回旧段时，协议没有逐字对应关系，比较新旧字符串也无法证明哪些字来自哪一段。因此稳定性只在同一段内保证。
 
-| Capability 路径 | 节点类型 | 含义 |
-|---|---|---|
-| `streaming_input` | flag `{supported}` | 引擎全局；能否增量喂入 |
-| `streaming_output` | flag `{supported}` | 引擎全局；能否增量返回结果 |
-| `streaming.emits_partials` | flag `{supported}` | 是否发 partial 事件（false = 只发段末 final） |
-| `streaming.re_segments` | flag `{supported}` | 是否可能发 supersede |
-| `streaming.partial_stability` | flag `{supported}` | `partial` 事件是否可能携带非空 `stable_text`（`final` 不受此能力约束：它在每个引擎上都是整段稳定） |
-| `streaming.diarization` | bounded `{supported, always_on: {supported}, constraints: {max_speakers?}}` | 流式说话人分离（与 batch 分别声明；`always_on` 语义见 [§能力系统 3.2](./capabilities.md)，结果/事件语义见 [§结果模型 TR.5](./transcription-result.md) 与 §4.1/§4.2） |
-| `streaming.reconnect` | enum `{mode: seamless\|lossy\|unsupported}` | 重连能力 |
-| `streaming.finality_level` | enum `{mode: final\|closed}` | 能保证到哪级终态。`final`：不保证每个段都会收到 `closed`，也不禁止 `closed`；`closed`：每个到达 `final` 且没有被 `supersede` 撤回的段，都在会话以 `done` 结束之前到达 `closed`（§4.2「各阶段还允许什么变化」） |
-| `streaming.timestamps` | enum `{mode: native_frame_aligned\|post_align\|none}` | 流式时间戳来源 |
-| `streaming.guidance.*` | 同 §R.4 | 流式引导（约束可与 batch 不同） |
-| `streaming.language.*` | 同 §LANG.3 | 流式语言能力（可与 batch 不同） |
+## 9. 流式能力与事件检查 {#st-9}
 
-**事件流超出能力声明时（normative）**：下面七种情况，表示事件流用到了引擎不支持的能力，或者没有做到引擎声明的终态级别。会话按引擎的生效能力判断，合规套件按传给它的能力声明判断。括号里是对应的 code：
+### 声明位置 {#streaming-paths}
 
-- 引擎发了 `partial`，而 `streaming.emits_partials` 不支持（`stream_exceeds_emits_partials`）；
-- `partial` 带着非空 `stable_text`，而 `streaming.partial_stability` 不支持（`stream_exceeds_partial_stability`）；
-- 引擎发了 `supersede`，而 `streaming.re_segments` 不支持（`stream_exceeds_re_segments`）；
-- 事件带着 `audio_processed_until`，而 `streaming.timestamps` 的 `mode` 是 `none`（`stream_exceeds_timestamps`）；
-- 事件带着非空的 `words` 列表，而 `streaming.word_timestamps` 不支持（`stream_exceeds_word_timestamps`）；
-- 事件本身或其中某个词带着 speaker，而 `streaming.diarization` 不支持（`stream_exceeds_diarization`）；
-- `streaming.finality_level` 的 `mode` 是 `closed`，会话以 `done` 结束时，却还有段停在 `final`：它既没有到达 `closed`，也没有被 `supersede` 撤回（`finality_level_not_reached`，见 §4.2「各阶段还允许什么变化」）。
+[§3.2](#st-3-2) 的 `streaming_input` 和 `streaming_output` 在能力树根部。下列路径都位于 `streaming` 下，查询时要加上这个前缀，例如 `engine.supports("streaming.re_segments")`。
 
-标准层在会话里拿引擎的生效能力（`effective_capabilities`；引擎没有这个属性时用 `declared_capabilities`）检查它转发的每个事件。它按引擎发来的样子判断事件，不按修补以后的样子：边界修补把一个 `partial` 的稳定文本清空了，这个 `partial` 仍然算带着非空 `stable_text`。标准层因为别的原因抑制的事件，不做这项检查。遇到上面的情况，标准层 MUST 照常投递这个事件（第七种情况投递的是 `done`），并记一条 warning 级 diagnostic。标准层 MUST NOT 因为这项检查删掉事件里的字段，也 MUST NOT 因为这项检查丢掉事件。原因是：丢掉 `supersede` 会让被撤回的段留在结果里，替换它们的新段又带来一遍文字，造成重复；删掉字段则会把引擎的错误藏起来。同一种情况在一个会话里只记一条 diagnostic。strict 模式（`strict_lifecycle=True`）例外：第一次出现这种情况时，会话不投递这个事件，而是以 code 为 `engine_error` 的终态 `error` 事件结束。
+| 相对路径 | 声明的含义 |
+| --- | --- |
+| `emits_partials` | 可能发出 `partial` |
+| `re_segments` | 可能发出 `supersede` |
+| `partial_stability` | `partial` 可以带非空 `stable_text`。`final` 总是整段稳定 |
+| `diarization` | 支持说话人分离。还有 `always_on.supported` 和 `constraints.max_speakers`，见 [TR.5](./transcription-result.md#tr-5) |
+| `word_timestamps` | 支持哪些时间戳粒度，见 [TR.3](./transcription-result.md#tr-3) |
+| `reconnect` | `mode` 为 `seamless`、`lossy` 或 `unsupported`，见 [§6.3](./streaming-sessions.md#st-6-3) |
+| `finality_level` | `mode="final"` 不保证也不禁止关闭段。`closed` 保证正常结束前关闭所有未撤回的定稿段 |
+| `timestamps` | `mode` 标明时间戳来源，取值为 `native_frame_aligned`、`post_align` 或 `none` |
+| `guidance` | 提示能力和限制，见 [RT §3.3](./runtime-parameters.md#rt-3-3) |
+| `language` | 语言覆盖和候选语言，见 [LANG §3](./language-selection.md#lang-3) |
 
-经 `EngineBase.start_transcription` 打开的会话总会拿到引擎的生效能力。引擎实现了协议、却不是从 `EngineBase` 派生的，就不会把能力交给会话。参考服务器对它打开的每个会话调用 `bind_session_capabilities(session, engine)`，把能力交给会话；其他调用方也可以这样做。经这样的引擎打开、又没有拿到能力的会话不做这项检查；直接构造的会话（例如测试里的会话）也一样。合规套件的 `check_event_sequence` 在拿到能力声明时用同一段代码检查，把每种情况报告为一个 error，code 与上面相同，每种只报告一次。传给合规套件的能力树没有 `streaming` 域时，它按默认的域检查：在默认的域里，`emits_partials`、`partial_stability`、`re_segments`、`timestamps`、`word_timestamps`、`diarization` 这六项都不支持，`finality_level` 的 `mode` 是 `final`。
+引导、语言、说话人和时间戳可以与批量声明不同。前三个标志查 `supported`。枚举的具体值读节点的 `mode` 字段，例如 `caps.node_at("streaming.reconnect").mode`，前提是该节点存在。完整节点类型见[能力树](./capabilities.md#c-3-2)。
 
-## 10. 当前世代 ship vs defer {#st-10}
+### 哪些事件违反声明 {#streaming-violations}
 
-**当前世代包含**：`partial`/`final`/`supersede`/`progress`/`done`/`error` + 稳定 `segment_id` + 保守 `stable_text`（字符串；MUST 结束在字素簇边界；标准层只检查其中组合字符序列和零宽连接符这一部分，查不出的切法见 §4.2） + `end_audio` + 两级终态标志 + 正交 input/output 能力 + `reconnect(lossy,gap)` + session 拥有 pump + 标准 sync 桥 + 音频时间游标。验证可驱动三个基准（OpenAI SSE / ElevenLabs realtime / Qwen3 vLLM）。
+| 收到的事件或结束状态 | 与声明的冲突 | 诊断码 |
+| --- | --- | --- |
+| `partial` | 不支持 `emits_partials` | `stream_exceeds_emits_partials` |
+| `partial` 带非空 `stable_text` | 不支持 `partial_stability` | `stream_exceeds_partial_stability` |
+| `supersede` | 不支持 `re_segments` | `stream_exceeds_re_segments` |
+| 事件带 `audio_processed_until` | `timestamps.mode` 为 `none` | `stream_exceeds_timestamps` |
+| 事件带非空 `words` | 不支持 `word_timestamps` | `stream_exceeds_word_timestamps` |
+| 事件或其中的词带说话人标签 | 不支持 `diarization` | `stream_exceeds_diarization` |
+| `done` 时还有未关闭且未撤回的普通 `final` 段 | `finality_level.mode` 为 `closed` | `finality_level_not_reached` |
 
-**defer（additive-later）**：运行时 `target_latency` 调整（当前仅构造期固定；流式节奏与延迟调优已有已定案设计——见 `docs/internal/feat_plan/streaming-cadence-and-tuning.md` D1–D7，实现落地时将其规范文本与 rationale 并入本 spec）；`update_guidance()` 中途改引导（当前保留 `mutable_mid_stream` 能力标志但不承诺方法）；revision 的 edit-ops/diff；标准层对 `stable_text` 的完整字素簇边界检查（UAX #29，§4.2）；无缝 DSM 重连（当前声明 lossy）；多通道流式展开。
+只检查通过段生命周期检查的事件。检查依据是原事件。例如，标准层把 `partial` 上切在字符中间的稳定前缀缩短为空，原事件仍算带有稳定文本。
+
+默认情况下，标准层 MUST 继续投递事件并记录 `warning`，同一会话内每种诊断码只报告一次。最后一项仍投递 `done`。标准层 MUST NOT 因为能力违规删去字段，也 MUST NOT 因此丢掉事件。丢弃 `supersede` 会让新旧段同时留在画面上。若会话启用 `strict_lifecycle=True`，第一次违规就停止投递该事件，改以 `code="engine_error"` 的终态 `error` 结束。这个选项与控制请求参数的 `BaseConfig.strict` 分开。
+
+### 会话从哪里取得声明 {#streaming-binding}
+
+`EngineBase.start_transcription` 把实例生效的流式能力交给会话。其他实现可使用 `bind_session_capabilities(session, engine)`。它优先读取 `effective_capabilities`，没有可用的能力树时用 `declared_capabilities`。对 `EngineBase` 调用该函数不重复绑定。参考服务器对每个新会话调用它。未绑定的会话不检查能力，例如直接构造而没有提供能力的测试会话。
+
+`check_event_sequence` 收到能力树时用同一套检查，每种情况只报告一个同码错误。树中没有 `streaming` 域时使用默认域。默认不支持表中前六项，`finality_level.mode` 为 `final`。
+
+## 10. 当前范围与后续设计 {#st-10}
+
+当前协议有六种事件、稳定的段 ID、两级定稿、音频时间游标、结束输入、重连时的缺口通知、会话托管输入和同步接口。`stable_text` MUST 结束在字素簇边界，即使标准层暂时只能检查其中一部分。
+
+协议暂不提供运行时调整 `target_latency`、会话中调用 `update_guidance()`、逐项编辑差异、有状态本地模型的无缝重连、多声道增量输入或完整的 UAX #29 检查。流式节奏的设计选择记录在仓库的 `docs/internal/feat_plan/streaming-cadence-and-tuning.md`（D1–D7）。现有的 `mutable_mid_stream` 标志不保证存在更新方法。

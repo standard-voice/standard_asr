@@ -110,3 +110,13 @@ def test_result_fields_and_examples_match_tr() -> None:
         assert isinstance(result, TranscriptionResult)
         assert not finalize_result(result).diagnostics
         assert bool(result.channels) == (anchor == "channel-views")
+
+
+def test_streaming_capability_checks_cover_every_diagnostic_code() -> None:
+    from standard_asr.runtime.streaming import CAPABILITY_DIAGNOSTIC_CODES
+
+    page = (_SPEC / "streaming.md").read_text(encoding="utf-8")
+    section = page.split("{#streaming-violations}", 1)[1].split("\n### ", 1)[0]
+    codes = re.findall(r"\| `([a-z_]+)` \|$", section, re.MULTILINE)
+    assert len(codes) == len(set(codes))
+    assert set(codes) == CAPABILITY_DIAGNOSTIC_CODES
