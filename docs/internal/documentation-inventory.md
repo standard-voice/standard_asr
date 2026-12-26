@@ -42,7 +42,7 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/reference/artifacts.md` | 推理工件 | 三種讀者混雜 | 保留報告參考，操作移至 app-developers/model-files.md，作者義務連 AR。對照必需與選用檔案 | 報告範例、未來狀態碼與自動產生的欄位通過 |
 | `docs/content/reference/capabilities.md` | 能力型別 | 缺少查詢選擇 | 對照開啟識別、支援與可請求，說明依呼叫時機選查詢 | 505 項含合規、路徑與能力測試 |
-| `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 按檢查時機列輸入 | 待核 |
+| `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 區分註冊、錄製與實際呼叫。檢查指定名稱，解釋報告何時會通過 | 365 項相關測試、wheel 內三個模型、名稱錯誤和失敗終態 |
 | `docs/content/reference/engine.md` | 作者匯入 | 常數淹沒基底類別 | 依實作工作導向方法 | 待核 |
 | `docs/content/reference/exceptions.md` | 領域例外 | 驗證錯誤界線模糊 | 說明攔截順序，示範缺漏與無效值，連到各介面 | 重播三種設定輸入，核對 23 個匯出名稱和回應型別 |
 | `docs/content/reference/index.md` | 公開匯入 | 別名重複，缺任務索引 | 分清匯入與定義 | 待核 |
@@ -219,7 +219,7 @@
 | --- | --- | --- | --- | --- |
 | `src/standard_asr/audio/format.py` | 串流欄位宣告 | 把宣告檢驗和會話接受條件混為一談 | 分開正整數限制、規格與引擎檢查 | 三個 docstring、測試與語法樹 |
 | `src/standard_asr/audio/wire.py` | PCM 轉換 | 量化、反向轉換和精度說明不完整 | 補上半精度問題、取整、位元序和空陣列 | 五個 docstring、PCM 實測與測試 |
-| `tests/test_docs_reference.py` | 參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊 | 初版四頁通過 |
+| `tests/test_docs_reference.py` | 參考頁範例 | 無法確定匯入或範例能執行 | 循序執行各頁 Python 區塊，對照探測使用的上限 | 含 25 頁 Python 範例及提示詞上限 |
 | `docs/content/reference/audio.md` | 選擇輸入包裝和解碼工具 | 無原生取樣率與指定取樣率對照 | 合併 audio.input 和 audio.loader，補型別和縮放範例 | 兩段 Python、網站與連結通過 |
 | `src/standard_asr/audio/input.py` | 六種錄音包裝 | 把包裝、驗證與存取混為一談 | 區分型別轉換、方案選擇和安全檢查 | 所有說明、43 項輸入測試及語法樹 |
 | `src/standard_asr/audio/loader.py` | 讀檔與正規化 | 輸入大小、解碼器和錯誤承諾不符 | 區分路徑與記憶體、輸入與解碼結果，標出短檔問題 | 八個公開函式和模組說明，兩個環境實測 |
@@ -265,3 +265,5 @@
 | `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 新增欄位、外掛方法、常數、換行和真實簽名檢查 | 在完整開發環境執行 |
 | `src/standard_asr/runtime/streaming.py` | 事件、非同步會話、同步橋接 | 將顯示和重播說成完整校驗，未區分會話與引擎限制 | 事件、歸約、時限、來源和同步包裝，分清引擎與應用生命週期 | 51 個 docstring、共享案例、非同步和同步實測與語法樹 |
 | `docs/content/reference/sync.md` | 阻塞式串流 | 關閉和超時語義埋在事件列表內 | 移入 SyncSession，解釋執行緒和讀取者限制，示範空錄音 | 439 項相關測試及手機書籤 |
+| `src/standard_asr/compliance.py` | 合規檢查 | 混淆報告、跳過和可拋出的例外 | 改寫 19 個公開說明與方法，列明影響結果的條件 | 語法樹、實例、例外與交叉引用 |
+| `docs/content/reference/engine-checks.md` | 已設定好的引擎 | 原頁裡測錄製和會呼叫服務的檢查混雜 | 將實例和同步會話測試與其輔助型別移入此頁 | 以 wheel 中的串流引擎和批量引擎執行 |

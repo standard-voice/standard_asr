@@ -4,6 +4,3 @@
 # a rename, or a newly documented symbol surfaces as a build error
 # instead of a silently degraded link. One target per line, sorted;
 # blank lines and # comments are ignored.
-_check_prepare_hook
-_pick_sub_constraint_probe
-standard_asr.runtime.streaming._LifecycleGuard

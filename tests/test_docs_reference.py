@@ -24,3 +24,12 @@ def test_reference_examples(page: Path, tmp_path: Path, monkeypatch: pytest.Monk
     namespace: dict[str, Any] = {}
     for block in code:
         exec(compile(block, str(page), "exec", dont_inherit=True), namespace)
+
+
+def test_documented_prompt_probe_limit() -> None:
+    """Keep the advertised cutoff for testing a prompt budget in sync with the check."""
+    from standard_asr import compliance
+
+    limit = compliance._SUB_CONSTRAINT_PROBE_MAX_TOKENS  # pyright: ignore[reportPrivateUsage]
+    doc = compliance.check_streaming_param_gating.__doc__
+    assert doc and f"{limit:,} tokens" in " ".join(doc.split())

@@ -1,7 +1,16 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Compliance helpers for Standard ASR plugin authors."""
+"""Check installed plugins, exercise an engine or review output from a recording.
+
+Start with :func:`check_entrypoints`. It can import and construct engines. The checks that take an
+engine or session factory can also run plugin code. Use a test account for services that charge
+per call.
+
+To test output without running an engine, pass saved events to :func:`check_event_sequence` or a
+batch result to :func:`check_transcription_result`. Inspect the issues even on a passing report.
+Warnings can mean a check could not run.
+"""
 
 from __future__ import annotations
 
@@ -233,23 +242,17 @@ def _is_closed_model(model: type[BaseModel]) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class ComplianceIssue:
-    """Single compliance issue detected during validation.
-
-    Mirrors the runtime :class:`~standard_asr.contract.results.Diagnostic` shape: every
-    issue carries a stable, machine-readable :attr:`code` so a CI pipeline can
-    assert against (or whitelist) a specific category without string-matching the
-    human-readable :attr:`message` -- the message is for humans and MAY be
-    reworded, the code is the programmatic contract (the same reasoning that
-    gives ``Diagnostic`` a ``code``).
+    """One finding from a compliance check.
 
     Attributes:
-        level: Issue severity (``"error"`` or ``"warning"``).
-        code: Stable machine-readable category identifier (for example,
-            ``"entrypoint_factory_failed"``, ``"streaming_invariant:<guard_code>"``). Safe to
-            match in CI; never reworded within a major version.
-        message: Human-readable description (for display; MAY be reworded).
-        model: The model key the issue is attributed to, or ``None`` for
-            registry-/environment-level issues.
+        level: An ``"error"`` fails the report. A ``"warning"`` can mean a check needs
+            configuration or does not apply.
+        code: Stable category to match in tests, such as ``"entrypoint_factory_failed"``. Codes
+            keep their meaning within a major version.
+        message: Explanation for the person investigating the problem. Wording can change.
+        model: Usually the affected model key. Some checks report only an engine ID, for example
+            when two distributions claim it. Issues about the environment or a recording can have
+            no model.
     """
 
     level: Literal["error", "warning"]
@@ -260,14 +263,13 @@ class ComplianceIssue:
 
 @dataclass(frozen=True, slots=True)
 class ComplianceReport:
-    """Aggregate result returned by the compliance check functions.
+    """Findings from one check, including reasons it skipped work.
 
     Attributes:
-        registry: Model registry the entry-point check ran against. The
-            behavioral checks (:func:`check_event_sequence`,
-            :func:`check_streaming_param_gating`, :func:`check_recommended_wire_format`,
-            :func:`check_sync_bridge`) do not operate on a registry and pass ``None``.
-        issues: Collected compliance issues.
+        registry: The registry used by :func:`check_entrypoints`. Checks of an engine, a session
+            or recorded output return ``None`` here.
+        issues: Errors and warnings from the check. An empty list can mean there was no suitable
+            request to test.
     """
 
     registry: ModelRegistry | None
@@ -275,21 +277,22 @@ class ComplianceReport:
 
     @property
     def passed(self) -> bool:
-        """Return ``True`` when no errors were encountered.
+        """Whether the report contains no errors.
 
-        Returns:
-            ``True`` when no error-level issues exist.
+        Warnings do not fail a report. In particular, a factory that needs arguments can pass the
+        class checks without the suite ever creating an engine.
         """
         return not any(issue.level == "error" for issue in self.issues)
 
     def iter_level(self, level: Literal["error", "warning"]) -> Iterable[ComplianceIssue]:
-        """Yield issues matching *level*.
+        """Select issues of one severity in report order.
 
         Args:
-            level: Severity level to filter.
+            level: Use ``"error"`` for failures or ``"warning"`` for findings to review
+                separately.
 
-        Returns:
-            Iterable of matching issues.
+        Yields:
+            Each issue at that level.
         """
         for issue in self.issues:
             if issue.level == level:
@@ -330,55 +333,37 @@ def check_entrypoints(
     instantiate: bool = True,
     names: Iterable[str] | None = None,
 ) -> ComplianceReport:
-    """Validate that discovered entry points conform to expectations.
+    """Check installed model registrations and the engines their factories return.
 
-    Environment-level invariants are reported as issues alongside per-engine
-    ones -- never as raised exceptions -- so a single command yields one report
-    even when discovery itself found problems:
+    The check imports selected plugins even with ``instantiate=False``. It inspects class
+    declarations, including the protocol version, capabilities, metadata declared by the plugin,
+    artifact requirements and method signatures. It checks the required :class:`EngineBase`
+    overrides without calling the artifact operations or ``prepare()``.
 
-    * **Engine-identity collisions** (an ``engine_id`` provided by more than
-      one distribution, making ``config.engine`` routing ambiguous) are reported
-      as **errors** here. The discovery layer only *marks* them
-      (``registry.shadowed_engine_ids``); the compliance suite is the fail-loud
-      layer the standard mandates for them, so a collision is a compliance
-      failure even on a default (non-strict) run rather than a log line.
-    * **Invalid entry-point names** surface as an error too. When
-      ``strict_discovery`` is ``True``, ``discover_models`` would normally *raise*
-      on them; this function catches that and converts it into an error issue (so
-      its ``Raises: None`` contract holds and a report is always returned), then
-      re-discovers leniently so the valid engines are still checked.
+    When a factory has a declared class, its instance must have that exact type. Instance checks
+    cover configuration, properties, capability queries, required methods and the recommended
+    audio format. For an engine with neither streaming capability the check also calls
+    ``start_transcription()`` and expects :class:`UnsupportedFeatureError`. It never enters a
+    returned session. A factory or a faulty engine can still load a model or incur charges.
 
     Args:
-        registry: Optional pre-discovered registry. When provided, discovery is
-            skipped and ``strict_discovery`` is ignored (collisions are still
-            reported from ``registry.shadowed_engine_ids``).
-        strict_discovery: Treat invalid entry-point names as a hard discovery
-            error (reported as an error issue here, never raised). Default
-            ``False``. Engine-identity collisions are reported as errors regardless.
-        instantiate: If ``True``, instantiate zero-arg factories and verify
-            the instance surface -- including one BEHAVIORAL probe: on an
-            engine declaring no streaming axis, ``start_transcription()`` is
-            called once with no arguments and MUST raise
-            ``UnsupportedFeatureError`` (a compliant engine refuses at the
-            capability gate before constructing anything; a returned session
-            is never entered, but a non-compliant implementation may still
-            run arbitrary author code in the method body). ``False`` skips
-            instantiation and the probe with it.
-        names: Restrict the PER-ENGINE checks to these model keys; ``None``
-            checks every discovered engine. The registry-global invariants
-            (RuntimeParams closedness, engine-identity collisions,
-            no-entry-points) always evaluate the whole environment -- they
-            are environment facts, not per-engine verdicts. Pass the user's
-            named subset here rather than filtering the report afterward:
-            the instance checks EXECUTE engine code (construction, a
-            ``supports()`` sweep, the ``start_transcription()`` refusal
-            probe -- a model load, for a cloud engine potentially a billable
-            call), a side effect that must not be paid on a co-installed
-            plugin the caller never named, for a verdict they are never
-            shown.
+        registry: An existing registry. Supplying it skips discovery, including any checks of
+            names already discarded.
+        strict_discovery: During discovery, turn ``EntrypointValidationError`` into an
+            ``entrypoint_invalid`` issue and retry in lenient mode. The default logs and skips
+            malformed names. This option has no effect with a supplied registry.
+        instantiate: Call factories that accept no arguments and check their instances. A factory
+            that requires arguments or raises :class:`ConfigurationRequiredError` produces a
+            warning and skips instance checks. Invalid configuration is an error.
+        names: Restrict plugin checks to an iterable of exact keys from
+            :meth:`ModelRegistry.names`. Omit to check all. Unknown keys are ignored. An empty
+            iterable runs only the checks that apply to the whole registry.
 
     Returns:
-        Compliance report summarizing findings.
+        A :class:`ComplianceReport` that includes the registry. An empty registry, an engine ID
+        claimed by several distributions and a ``RuntimeParams`` model that allows unknown fields
+        are errors regardless of the selected keys. An exception during a plugin check can become
+        an issue so the next plugin can still be checked.
     """
     issues: list[ComplianceIssue] = []
 
@@ -1676,25 +1661,16 @@ def _check_batch_only_streaming_refusal(
 
 
 def prepare_requires_arguments(prepare: Callable[..., object]) -> bool:
-    """Return whether a ``prepare()`` warm-up hook needs caller-supplied arguments.
-
-    A warm-up hook MUST be invocable with no arguments. A parameter
-    makes the hook non-conforming only when it is *required*: it has no default
-    and is positional-or-keyword, positional-only, or keyword-only. ``*args`` and
-    ``**kwargs`` impose no required argument, and a bound method's ``self`` is
-    already supplied, so neither counts.
-
-    This is the single definition of the zero-argument half of the contract,
-    shared by :func:`_check_prepare_hook` and the ``standard-asr prepare``
-    CLI command so the compliance verdict and the runtime behavior cannot drift.
+    """Check whether calling a warm-up hook with no arguments would omit a required value.
 
     Args:
-        prepare: An engine's ``prepare`` attribute, already confirmed callable.
+        prepare: A callable taken from an engine instance. Pass the bound method so ``self`` is
+            already supplied.
 
     Returns:
-        ``True`` when calling ``prepare()`` with no arguments would fail because a
-        required parameter is unfilled; ``False`` for a valid zero-argument hook
-        (or one whose signature cannot be introspected).
+        ``True`` if any positional or keyword parameter requires a value. Parameters with
+        defaults, ``*args`` and ``**kwargs`` do not count. Returns ``False`` if Python cannot
+        inspect the signature. The check never calls the hook.
     """
     try:
         signature = inspect.signature(prepare)
@@ -2545,90 +2521,39 @@ def check_event_sequence(
     allow_empty: bool = False,
     capabilities: Capabilities | None = None,
 ) -> ComplianceReport:
-    """Validate a *recorded* streaming event sequence against the invariants.
+    """Replay one recording and report event sequence violations without calling an engine.
 
-    Behavioral check for streaming engines that is **pure**: it replays an
-    already-captured event stream through the standard lifecycle guard
-    and reports every violation its checks find, without ever instantiating or
-    calling an engine. (Behavioral checks that would require *running* a model --
-    strict sample-rate, the input-conversion matrix, language membership -- are
-    deliberately left to unit tests, because invoking a cloud engine from a
-    compliance run would be a billable side effect; this one only inspects data
-    the author already produced.)
+    Supply events as the engine emitted them when possible. A session can repair an update,
+    suppress it or combine partials before the application sees them. Replay cannot reconstruct
+    the updates it never received.
 
-    Detected violations (each an error): an illegal lifecycle transition
-    (``partial``/``final`` after a segment is finalized/superseded; a non-closed
-    ``final`` after ``final``; superseding a ``closed`` segment), stable text
-    that is rewritten, shrinks, or ends inside a combining character
-    sequence or right after a zero width joiner, a segment that has stable
-    text and is still open at ``done``,
-    a decreasing ``audio_processed_until``, a locked speaker that changes or
-    is retracted, the ``supersede`` invariants -- ``old_ids`` that were never
-    announced or do not form one contiguous block of the reading order, a
-    ``new_id`` that reintroduces an already-known segment, a ``supersede``
-    that retires segments carrying two or more different speakers into at
-    least one but fewer replacement segments than there are speakers -- an
-    event stream that never reaches a terminal (``done`` / non-recoverable
-    ``error``) event, **an empty sequence** (unless ``allow_empty=True``), and
-    **any event emitted after the session-terminal** event (a terminal MUST be
-    the last event).
+    A complete stream ends in ``done`` or an error with ``recoverable=False``. Either satisfies
+    this check. Check the terminal event separately to tell whether transcription succeeded. An
+    event after the terminal produces ``event_after_terminal`` and does not affect segment state.
 
-    The per-segment lifecycle / stable-text / supersede checks, and the
-    capability check described under ``capabilities``, are obtained by
-    replaying the events through the same
-    :class:`~standard_asr.runtime.streaming._LifecycleGuard` the runtime uses, so the
-    compliance verdict cannot drift from the runtime's enforcement. Events after
-    the session-terminal are flagged and **not** replayed (they do not exist in a
-    well-formed stream, so they MUST NOT mutate segment state).
-
-    The checks have limits. The stable-text checks compare a ``partial`` or
-    plain ``final`` with the segment's earlier stable text: a ``closed``
-    final is exempt from that comparison, and an event the guard rejects for
-    another reason first, such as a lifecycle violation, is reported for
-    that reason only. The cross-speaker check is the limited check the
-    specification describes: it catches a merge only when fewer replacement
-    segments arrive than there are different speakers, so another merge of
-    different speakers, such as an equal-count reshuffle, passes. Some
-    obligations are the engine's and no replay can prove them: that a
-    ``closed`` final changes how the text is written and not what was said,
-    and that stable text is conservative, marking only text the engine knows
-    does not change.
-
-    A passing report does not prove that every stable text ends between two
-    user-perceived characters, as the protocol requires. The boundary check
-    catches only stable text that ends inside a combining character sequence
-    or right after a zero width joiner, and
-    :func:`~standard_asr.runtime.streaming.validate_stable_text` lists the
-    cuts it misses. Placing the boundary correctly stays the engine's
-    obligation.
+    The replay checks segment transitions, stable text, locked speaker labels, replacements and
+    the audio cursor. For example, it rejects a replacement that skips a live segment. It can
+    detect too few replacements for the distinct speakers involved, but it cannot verify which
+    words belong to whom. An event rejected on one rule can skip later checks.
 
     Args:
-        events: The recorded events to validate, in emission order.
-        allow_empty: When ``True``, an empty sequence is accepted (the rare
-            intentional case). Default ``False`` -- an empty sequence is a
-            violation, because a real session always emits at least a terminal
-            event.
-        capabilities: When provided, also check the events against the
-            engine's declared streaming capabilities. A stream MUST NOT
-            *exceed* what the engine declares. This is the check a session
-            runs while it is open, and
-            :func:`~standard_asr.bind_session_capabilities` states its rules
-            and the seven codes it reports: the six ``stream_exceeds_*``
-            codes and ``finality_level_not_reached``. Here each of these
-            codes is reported once, as an error under its own name (not
-            under ``streaming_invariant:``), however many events break the
-            declaration. A tree that declares no streaming domain is
-            checked against the all-default domain, in which
-            ``emits_partials``, ``partial_stability``, ``re_segments``,
-            ``timestamps``, ``word_timestamps``, and ``diarization`` are
-            unsupported and ``finality_level`` mode is ``final``. Pass
-            ``engine.declared_capabilities`` to catch a declaration that
-            disagrees with the engine's actual output. ``None`` skips this
-            check.
+        events: Events from one session in emission order. The check consumes the iterable once,
+            including anything after the terminal.
+        allow_empty: Accept a recording with no events. A nonempty recording still needs a
+            terminal event.
+        capabilities: Pass the effective capabilities for the session, or the declared tree to
+            test the published claims. Omit to skip these checks. A supplied tree with no
+            streaming section uses the defaults in :class:`StreamingCapabilities`.
 
     Returns:
-        A :class:`ComplianceReport`; ``passed`` is ``True`` when no check
-        described above finds a violation.
+        A :class:`ComplianceReport`. Missing events produce ``empty_event_sequence`` or
+        ``missing_terminal_event``. Session violations use ``streaming_invariant:`` followed by
+        the diagnostic code. The seven capability checks in :func:`bind_session_capabilities` each
+        report their own code at most once, without the prefix. All these issues are errors.
+
+        A passing report cannot prove every stable prefix ends between complete characters. See
+        :func:`validate_stable_text` for known gaps. Only the engine can ensure that a closed
+        final preserves what the speaker said.
     """
     # No diagnostic cap: once the guard's list is full, later violations exist
     # only as counts inside its overflow summary, and a caller that matches
@@ -2730,61 +2655,25 @@ _STABLE_TEXT_INVARIANT_CODES: frozenset[str] = frozenset(
 
 
 def assert_stable_text_invariant(events: Iterable[TranscriptionEvent]) -> None:
-    """Assert that a recorded stream keeps the stable-text rules.
+    """Fail a test if an event breaks an earlier promise about stable text.
 
-    Test helper for engine authors. Partials are **lossy under backpressure**: the
-    base coalesces pending partials when the consumer is slow, so the
-    partial *count* is non-deterministic -- the same engine may surface five
-    partials or none purely by consumer timing. Asserting a count is therefore
-    flaky; assert the **invariant** instead.
+    Use this when the number of partials varies with reader speed. A later partial or ordinary
+    final must preserve the previous stable prefix, including its character boundary. A partial
+    cannot shorten that prefix. The check also detects an open segment with stable text when
+    ``done`` arrives.
 
-    The helper replays the events through the same
-    :class:`~standard_asr.runtime.streaming._LifecycleGuard` the runtime
-    uses, so the assertion cannot drift from enforcement, and raises for the
-    stable-text diagnostics that replay produces. They cover a ``partial``
-    or plain ``final`` whose text drops or changes the segment's earlier
-    stable text, or adds a combining mark, a zero width joiner, or a zero
-    width non-joiner right after it; a
-    ``partial`` whose stable text shrinks, or ends inside a combining
-    character sequence or right after a zero width joiner; and a segment
-    that still has stable text and is
-    open when ``done`` arrives. The check works across however many partials
-    survived coalescing.
-
-    The helper does not report:
-
-    * a ``closed`` final that changes how the stable text is written, which
-      the protocol allows once;
-    * the boundary of a ``final``'s own stable text, which is its whole text;
-    * an event the guard rejects for another reason first, such as a
-      lifecycle or speaker violation: the stable-text rules never judge it.
-
-    The helper checks one session or a slice of one. Unlike
-    :func:`check_event_sequence`, it does NOT require a terminal event, so
-    it also applies to a mid-stream slice. It stops at the first ``done`` or
-    non-recoverable ``error`` and ignores the events after it. For a full
-    check of the sequence, including an event the guard rejects for another
-    reason and the events after the terminal, use
-    :func:`check_event_sequence`.
-
-    Passing does not prove that every stable text ends between two
-    user-perceived characters, as the protocol requires. The boundary check
-    catches only stable text that ends inside a combining character sequence
-    or right after a zero width joiner, and
-    :func:`~standard_asr.runtime.streaming.validate_stable_text` lists the
-    cuts it misses, such as a cut before Thai SARA AM or inside a Devanagari
-    conjunct consonant. Placing the boundary correctly is the engine's
-    obligation. For example, end stable text at a word boundary, or move it
-    back to a grapheme cluster boundary with a grapheme segmentation library
-    before emitting it.
+    The check permits one change of presentation on a closed final and withdrawal by replacement.
+    It skips events rejected earlier for other reasons and does not check the boundary of a
+    final's own text. See :func:`validate_stable_text` for cuts it cannot detect.
 
     Args:
-        events: The recorded events, in emission order.
+        events: One session or a slice in delivery order. An empty slice passes. Replay stops at
+            the first terminal event and does not require one. For a whole recording use
+            :func:`check_event_sequence` as well.
 
     Raises:
-        AssertionError: If replaying the events through the lifecycle guard
-            records a stable-text diagnostic: ``stable_text_rewritten``,
-            ``stable_text_clamped``, or ``stable_text_abandoned``.
+        AssertionError: Replay recorded ``stable_text_rewritten``, ``stable_text_clamped`` or
+            ``stable_text_abandoned``.
     """
     # No diagnostic cap: once the guard's list is full, later violations exist
     # only as counts in its overflow summary, and a filter by code would miss
@@ -2880,70 +2769,32 @@ def check_transcription_result(
     *,
     capabilities: Capabilities,
 ) -> ComplianceReport:
-    """Cross-check a *recorded* batch result against the declared capabilities.
+    """Check the combined transcript and each channel of a saved batch result.
 
-    Behavioral check for batch engines that is **pure**, mirroring
-    :func:`check_event_sequence`: it inspects a result the author already
-    produced -- it never instantiates or calls an engine (invoking a cloud
-    engine from a compliance run would be a billable side effect). It runs
-    three checks.
+    The check compares text with the segment texts joined in order, without a separator, whenever
+    a segment list is present. It also requires a word list for the whole view if any of its
+    segments supplies one. Even an empty list counts.
 
-    The TR.1 text equality: when a view's ``segments`` is a list, the engine
-    MUST build its ``text`` as the segment texts concatenated in list order,
-    in the top-level view and in each ``channels[i]``.
-    ``EngineBase.transcribe()`` delivers a result that breaks it, with a
-    ``text_segments_mismatch`` warning diagnostic (see
-    :func:`~standard_asr.contract.results.text_segments_diagnostics`). This
-    check reports each such view as an error with code
-    ``result_invariant:text_segments_mismatch``, so a test that passes a
-    recorded result to it fails, while an application that receives the
-    same result gets only the warning diagnostic.
+    The check inspects both the data and any ``flat_words_missing`` diagnostics. This catches an
+    omission even after :func:`finalize_result` filled the list. Equal diagnostics count once. Two
+    different messages for the same omission can produce two errors.
 
-    The TR.4 words rule: when a segment of a view carries a ``words`` list,
-    even ``[]``, the engine MUST also set the view's own ``words``.
-    ``EngineBase.transcribe()`` fills a missing ``words`` from the segments
-    where it can and attaches a ``flat_words_missing`` warning diagnostic
-    (see :func:`~standard_asr.runtime.interface.finalize_result`). After the
-    fill, the data no longer shows the defect. So this check reports each
-    ``flat_words_missing`` diagnostic the result carries, and each view that
-    :func:`~standard_asr.contract.results.missing_words_diagnostics` still
-    finds in the data, as an error with code
-    ``result_invariant:flat_words_missing``. Two equal diagnostics count
-    once; a view whose carried diagnostic differs from the detector's, as
-    when an engine attached the detector's diagnostic itself and
-    ``transcribe()`` then filled the view, is reported for each. A test
-    therefore fails whether it passes the result of ``transcribe()`` or the
-    one ``_transcribe`` returned, for example a result recorded straight
-    from the engine. The
-    text equality needs no such step: the standard layer delivers ``text``
-    and the segment texts unchanged, so the data still shows a mismatch.
-
-    The diarization couple: a result carrying speaker labels anywhere
-    (top-level ``segments[]`` / ``words[]``, a segment's ``words``, or any
-    ``channels[i]`` view) while ``batch.diarization`` is unsupported (or the
-    ``batch`` domain is absent -- fail-closed) is a capability⇄result desync,
-    reported as an error with code ``result_exceeds_diarization``.
-
-    **Honest scoping note:** this is the only diarization coverage the suite
-    can offer. *Positive* diarization behavior -- labels present when
-    requested, correctly attributed, consistent across views -- is unverifiable
-    without multi-speaker audio fixtures, and the standard probes feed silence.
-    The check is therefore an opportunistic *negative* cross-check an author
-    runs over their own recorded results; an ``always_on`` engine necessarily
-    declares ``supported=True`` (the model validator forbids the contradictory
-    pair) and is never flagged here.
+    Speaker labels on segments or words require batch diarization support. That includes words
+    nested in segments. The check cannot establish that requested labels appeared, that labels
+    agree across views or that they identify the right speakers. Use recordings with known
+    speakers for those tests.
 
     Args:
-        result: The recorded result to validate.
-        capabilities: The engine's declared capabilities (pass
-            ``engine.declared_capabilities``).
+        result: Output from the engine or its public batch method. The check neither calls an
+            engine nor modifies the result.
+        capabilities: Use the engine's declared tree to test its published capabilities, or the
+            effective tree for that instance. An absent batch section gives no diarization
+            support.
 
     Returns:
-        A :class:`ComplianceReport`; ``passed`` is ``True`` when every view
-        keeps the text equality and the result carries no speaker label
-        beyond the declared ``batch.diarization`` capability. It also
-        requires that the result carries no ``flat_words_missing``
-        diagnostic and that no view's ``words`` is missing.
+        A :class:`ComplianceReport` with errors for ``result_invariant:text_segments_mismatch``,
+        ``result_invariant:flat_words_missing`` or ``result_exceeds_diarization``. Supplying an
+        incorrect word list can still pass. The check looks for the list's presence.
     """
     issues: list[ComplianceIssue] = []
     carried = [d for d in result.diagnostics if d.code == DIAG_FLAT_WORDS_MISSING]
@@ -2991,71 +2842,35 @@ def _safe_engine_id(engine: object) -> str | None:
 
 
 def check_streaming_param_gating(engine: StandardASR) -> ComplianceReport:
-    """Assert a streaming engine gates an unsupported standard parameter.
+    """Try one streaming request that the engine cannot honor as written.
 
-    Closes the streaming-gating bypass gap as a *compliance* failure rather
-    than a silent one: the base
-    :meth:`~standard_asr.runtime.interface.EngineBase.start_transcription`
-    template runs ``gate_params(mode="streaming")`` for every engine, so a
-    "forgot to gate" engine (one that bypassed the template) must show up here.
+    The check tries word timestamps, a prompt and diarization in that order. It selects the first
+    unsupported feature. If all three are supported, it tries to exceed a declared prompt
+    limit below 4,096 tokens or request a timestamp granularity the engine excludes. The check
+    reads limits from the effective capability tree if available, otherwise the declared tree.
 
-    The check establishes a streaming session (via ``start_transcription``,
-    which constructs the session but does **not** enter its context, so no wire
-    connection is opened) for the first standard parameter the engine does
-    **not** support in ``streaming`` mode and asserts the standard contract:
+    For incremental input the check supplies the engine's recommended wire format. A missing
+    format fails with ``gating_probe_context_unbuildable``. For an engine that streams only the
+    output, the strict check passes one silent sample. In best-effort mode this could start
+    inference, so the check issues ``gating_probe_skipped_billable`` and skips the call.
 
-    * **strict** policy -- the call MUST raise
-      :class:`~standard_asr.contract.exceptions.UnsupportedFeatureError` whose ``param``
-      identifies the gated field;
-    * **best_effort** policy -- the call MUST succeed, drop (or degrade) the
-      parameter, and surface the probe's expected diagnostic (for example,
-      ``unsupported_parameter_ignored``) via ``session.diagnostics()``.
-
-    When the engine supports every probed parameter at the feature level, the
-    check falls back to violating a declared **sub-constraint** of a supported
-    feature (a prompt over its ``max_tokens`` budget, or a word-timestamp
-    granularity outside the declared ``granularities``; see
-    :func:`_pick_sub_constraint_probe`) and asserts the same strict-raise /
-    best_effort-diagnose contract.
-
-    **Legal session context.** A ``streaming_input`` engine is probed with a
-    valid wire :class:`AudioFormat` taken from the engine's own
-    :meth:`~standard_asr.runtime.interface.StandardASR.recommended_wire_format`
-    (guarded like every other sync-member call), so an engine that legitimately
-    fail-louds on a missing ``audio_format`` is not misjudged as
-    non-compliant for obeying the standard. A ``streaming_output``-only engine is
-    probed with a one-sample silent ``audio`` input, but **only under the strict
-    policy**: strict gating raises *before* the audio is decoded or the model is
-    touched (gate order: params first, then audio), so the probe is free of the
-    billable side effect a best_effort probe would incur by reaching the engine.
-    A best_effort ``streaming_output``-only engine is therefore reported as a
-    ``warning`` skip (inconclusive) rather than driven into real inference.
-
-    **Distinguishing a gating raise from "streaming unsupported".** The strict
-    contract is satisfied only by an ``UnsupportedFeatureError`` whose ``param``
-    equals the probed field. An engine that *declares* a streaming axis but never
-    implements the hook raises an ``UnsupportedFeatureError`` with no (or a
-    different) ``param``; that is a capability lie, not a gating success, and is
-    recorded as a distinct error instead of being mistaken for a clean pass.
-
-    An engine that declared streaming support yet accepts the violating
-    parameter -- the "forgot to gate" engine that bypassed the base template --
-    is a compliance **failure** here, so the gap is loud rather than silent. An
-    engine that raises anything *other* than ``UnsupportedFeatureError`` from the
-    probe is likewise recorded as a compliance error (never re-raised), so one
-    crashing engine cannot abort the run.
-
-    Engines that declare no streaming support, or that support every probed
-    parameter and declare no violable sub-constraint, yield a clean (no-op)
-    pass -- there is nothing to gate.
+    The check calls ``start_transcription`` without entering the session. Use test credentials. An
+    engine that starts work too early can still incur charges. Exceptions from opening the
+    session become issues. An exception while reading the engine's configuration to select a
+    policy can still reach the caller.
 
     Args:
-        engine: The engine instance to exercise. Its ``config.strict`` selects
-            which branch (strict raise / best_effort drop) is asserted.
+        engine: The configured instance. In strict mode it must raise
+            :class:`UnsupportedFeatureError` with ``param`` set to the tested field. In
+            best-effort mode it must return a session and disclose what changed in its
+            diagnostics.
 
     Returns:
-        A :class:`ComplianceReport`; ``passed`` is ``True`` when the engine gated
-        the unsupported parameter per its policy (or had nothing to gate).
+        A :class:`ComplianceReport`. A missing diagnostic, acceptance in strict mode or rejection
+        for the wrong reason is an error. In best-effort mode the check looks for the diagnostic
+        code. It cannot verify what the engine would send upstream. If neither streaming
+        capability is available or no suitable request exists, the report can pass with no issues
+        and no session.
     """
     issues: list[ComplianceIssue] = []
     model = _safe_engine_id(engine)
@@ -3358,34 +3173,20 @@ class _ForeignProviderParams(ProviderParams):
 
 
 def check_provider_params_swap_safety(engine: StandardASR) -> ComplianceReport:
-    """Assert an engine always rejects another engine's ``provider_params``.
+    """Test whether a batch call rejects another engine's parameters.
 
-    The standard makes ``provider_params`` swap-safety an unconditional MUST:
-    a wrong-typed ``provider_params`` (the classic "switched engines, forgot to
-    change the params model" bug) MUST raise
-    :class:`~standard_asr.contract.exceptions.InvalidProviderParamError` **independent of
-    strict / best_effort** -- it is a code bug, not a capability negotiation, so
-    it is never silently dropped. The :class:`EngineBase` template enforces this
-    in ``gate_params`` *before* any audio is decoded or the model is touched, so
-    an engine that bypassed the template and forgot the check is the gap this
-    probe closes -- the same "bypassed the template must show up here" reasoning
-    behind :func:`check_streaming_param_gating`.
-
-    The probe calls the engine's public
-    :meth:`~standard_asr.runtime.interface.EngineBase.transcribe`
-    with a foreign :class:`ProviderParams` subclass private to this module (so it
-    can never be the engine's own declared type) and a one-sample silent input.
-    Because provider-params validation precedes audio decoding and inference, the
-    probe incurs no billable side effect under either policy. The contract is the
-    same for a strict and a best_effort engine: it MUST raise
-    ``InvalidProviderParamError``.
+    The check calls ``transcribe`` with a single silent sample and a foreign ``provider_params``
+    type. Both strict and best-effort engines must raise :class:`InvalidProviderParamError` before
+    inference. A defective engine can make a billable call. Use test credentials.
 
     Args:
-        engine: The engine instance to exercise (any policy).
+        engine: The configured instance to test. Run separately for each policy you offer.
 
     Returns:
-        A :class:`ComplianceReport`; ``passed`` is ``True`` when the engine raised
-        ``InvalidProviderParamError`` for the foreign provider params.
+        A :class:`ComplianceReport`. Accepting the parameters produces
+        ``provider_params_swap_accepted``. A configuration or engine contract error leaves the
+        check inconclusive and fails it with ``provider_params_swap_unverifiable``. Other
+        unexpected exceptions produce ``provider_params_swap_not_enforced``.
     """
     issues: list[ComplianceIssue] = []
     model = _safe_engine_id(engine)
@@ -3471,25 +3272,23 @@ def check_provider_params_swap_safety(engine: StandardASR) -> ComplianceReport:
 
 
 class SupportsWireRecommendation(Protocol):
-    """The two-member surface :func:`check_recommended_wire_format` needs.
+    """Engine members needed by :func:`check_recommended_wire_format`.
 
-    A deliberately minimal protocol instead of ``EngineBase``: the check's
-    subjects include structural (non-``EngineBase``) engines -- the standard's
-    own promise -- and the previous ``EngineBase``-typed signature invited
-    calling ``EngineBase``-only members on them (the check once called
-    ``ensure_stream_format_supported``, not a ``StandardASR`` member, so a
-    fully compliant structural engine failed with a false
-    ``recommended_wire_format_self_inconsistent`` verdict on an
-    ``AttributeError``).
+    An engine can implement this protocol without inheriting from :class:`EngineBase`.
+
+    Attributes:
+        properties: The input requirements declared for the preset. The check compares the
+            recommendation against these properties.
     """
 
     properties: ClassVar[BaseProperties]
 
     def recommended_wire_format(self) -> AudioFormat | None:
-        """Return the engine's recommended minimal wire format.
+        """Recommend a format for incremental audio from the properties of this preset.
 
         Returns:
-            The recommended format, or ``None`` when none is derivable.
+            An audio format, or ``None`` if the engine cannot derive one. A recommendation alone
+            says nothing about streaming support.
         """
         ...
 
@@ -3497,42 +3296,20 @@ class SupportsWireRecommendation(Protocol):
 def check_recommended_wire_format(
     engine: SupportsWireRecommendation, *, model: str | None = None
 ) -> ComplianceReport:
-    """Assert an engine's recommended wire format is one it would itself accept.
+    """Check whether the engine's own properties allow its recommended format.
 
-    :meth:`~standard_asr.runtime.interface.EngineBase.recommended_wire_format` is the
-    single source of truth for the minimal wire :class:`AudioFormat` the standard
-    layer opens a ``streaming_input`` session with when the application chose none
-    -- the CLI sync-bridge runner and the streaming gating probe both rely on it.
-    A self-inconsistent engine, whose recommended format the standard
-    session-establishment rule rejects for its own declared Properties, would
-    make those paths fail-loud on a format the standard layer chose rather
-    than the application -- a silent-looking compliance trap. This closes that
-    loop: when a format is recommended it MUST pass
-    :func:`~standard_asr.runtime.interface.ensure_wire_format_supported` -- the
-    pure ``(Properties, AudioFormat)`` rule that
-    :meth:`~standard_asr.runtime.interface.EngineBase.ensure_stream_format_supported`
-    itself implements. Validating via the pure rule (never the ``EngineBase``
-    method) keeps the verdict correct for structural engines, which have no
-    such method.
+    The check calls ``recommended_wire_format()`` and tests a returned format with
+    :func:`ensure_wire_format_supported`. It opens no session. :func:`check_entrypoints` includes
+    this check even for batch engines.
 
     Args:
-        engine: The engine under test. Deliberately NOT required to declare
-            ``streaming_input`` (or any capability): the recommendation is
-            Properties-pure and capability-blind (see
-            :meth:`~standard_asr.runtime.interface.EngineBase.recommended_wire_format`),
-            so the self-consistency round-trip holds for every engine — the
-            protocol member is unconditionally required (spec §3.1) and the
-            entrypoint-layer instance checks run this round-trip for EVERY
-            successfully constructed engine (batch-only included; an
-            output-only engine passes trivially).
-        model: The model key (``engine/model``) to attribute issues to, or
-            ``None`` for a single-engine run. In a multi-model run an
-            unattributed issue renders as ``<registry>`` and the user cannot
-            tell which engine failed.
+        engine: The instance providing the recommendation and properties.
+        model: Model key to associate with any issues, useful when checking several presets.
 
     Returns:
-        A :class:`ComplianceReport`. ``passed`` is ``True`` when no format is
-        recommended, or the recommended format is accepted by the engine.
+        A :class:`ComplianceReport`. A raised exception, a return value of the wrong type or a
+        format the engine's properties reject fails the check. Returning ``None`` passes this
+        check. The streaming parameter check can still require a format for incremental input.
     """
     return ComplianceReport(
         registry=None, issues=_wire_format_round_trip_issues(engine, model=model)
@@ -3607,25 +3384,20 @@ def _wire_format_round_trip_issues(
 
 
 class SupportsCapabilities(Protocol):
-    """The one-method surface :func:`check_sync_bridge` needs from an engine.
+    """The capability query used to interpret a refused session in :func:`check_sync_bridge`.
 
-    A deliberately minimal protocol instead of ``StandardASR``: the check
-    consults nothing but ``supports()``, and demanding the full surface would
-    force every caller with a partial test double (or a wrapper) to fake
-    members the check never touches. (``StandardASR`` itself is now
-    strict-assignable from real plugins -- ``config`` is a read-only protocol
-    property -- so this narrowing is about least-surface, not a typing
-    workaround.)
+    An engine, a wrapper or a test double with this method can answer the query.
     """
 
     def supports(self, dot_path: str) -> bool:
-        """Return whether the capability at ``dot_path`` is supported.
+        """Report whether the engine supports a capability.
 
         Args:
-            dot_path: A capability dot-path.
+            dot_path: Capability path. The bridge check asks for ``"streaming_input"``.
 
         Returns:
-            ``True`` if supported.
+            ``True`` when the capability is supported. The check requires a synchronous Boolean
+            result.
         """
         ...
 
@@ -3636,28 +3408,17 @@ DEFAULT_SYNC_BRIDGE_TIMEOUT = 5.0
 
 
 def validate_bridge_timeout(timeout: float) -> float:
-    """Validate a sync-bridge timeout: MUST be finite and strictly positive.
-
-    The single owner of the rule, shared by :func:`check_sync_bridge` and the
-    CLI's ``--bridge-timeout`` parser (which wraps the ``ValueError`` into an
-    argparse usage error) so the two layers can never drift: ``<= 0`` yields
-    an instant false "did not terminate" verdict against a compliant engine,
-    ``inf``/``nan`` hangs the check on the very deadlock it diagnoses, and a
-    finite value above ``threading.TIMEOUT_MAX`` would blow up as an
-    ``OverflowError`` out of ``Thread.join`` / ``Future.result`` mid-check --
-    a validated timeout MUST be one the bridge's waits can actually take. No
-    clamping: silently shortening a caller's timeout would be an implicit
-    rewrite of an explicit value.
+    """Check the wait for each phase of :func:`check_sync_bridge`.
 
     Args:
-        timeout: The candidate timeout in seconds.
+        timeout: Positive seconds. The operating system limits how long a thread can wait.
 
     Returns:
-        ``timeout`` unchanged.
+        The original value, unchanged.
 
     Raises:
-        ValueError: If ``timeout`` is not finite, not strictly positive, or
-            exceeds this platform's ``threading.TIMEOUT_MAX``.
+        ValueError: The duration is zero, negative, infinite, ``NaN`` or greater than
+            ``threading.TIMEOUT_MAX`` on this platform.
     """
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError(
@@ -3684,83 +3445,36 @@ def check_sync_bridge(
     model: str | None = None,
     engine: SupportsCapabilities | None = None,
 ) -> ComplianceReport:
-    """Drive an async engine's :class:`SyncSession` from an external thread.
+    """Check that a synchronous session can terminate on empty input and stop its thread.
 
-    Implements the standard's sync-bridge mandate: a no-deadlock / no-leak
-    test. A fresh session is created and driven synchronously from a *different*
-    thread than the one that built it, feeding no audio and immediately ending
-    input. The test asserts the session terminates (emits a terminal event and
-    tears down) within ``timeout`` -- a deadlock or a leaked background loop/
-    thread shows up as a timeout.
+    First the check calls the factory in a worker thread. Then a separate worker wraps the session
+    in :class:`SyncSession`, enters it, ends input without sending audio, reads all events and
+    exits. This can open a real connection or incur charges. A timeout can leave plugin code
+    running in the background.
+
+    A terminal error satisfies the termination check. To verify successful recognition, send a
+    recording separately and check for ``done`` and the expected text.
 
     Args:
-        session_factory: A zero-argument callable returning a fresh async
-            :class:`TranscriptionSession` (for example, ``engine.start_transcription``
-            bound with its arguments). The return crosses the same sync-call
-            boundary as every protocol member: a factory handing back an
-            awaitable (an ``async def`` ``start_transcription`` behind the
-            CLI's canonical factory) or any non-``TranscriptionSession``
-            object is reported as ``sync_bridge_invalid_session`` -- with a
-            stray coroutine closed -- instead of being driven into
-            :class:`SyncSession` and misreported as a bridge lifecycle fault.
-        timeout: Seconds granted to EACH phase of the check independently:
-            session establishment (``session_factory()`` plus, on an
-            unsupported refusal, the ``supports()`` classification probe) and
-            the bridged drive (open, end-of-audio, drain, close combined --
-            also each bridged lifecycle call's ``submit_timeout``). Both
-            phases run under bounded daemon workers, so a hanging
-            ``start_transcription`` or ``supports()`` is reported instead of
-            hanging the check; worst case the check takes about twice this
-            value. Per-phase (not a shared total) so a slow-but-successful
-            establishment can never starve the drive join into a false
-            "did not terminate" verdict. MUST be finite and
-            strictly positive: ``<= 0`` would make the wait return immediately
-            (a false "did not terminate" verdict against a compliant engine)
-            and ``inf``/``nan`` would hang the check on the very deadlock it
-            exists to diagnose, so both are rejected loudly (the same rule the
-            CLI's ``--bridge-timeout`` enforces at parse time). It also caps
-            each bridged lifecycle call (forwarded as the ``SyncSession``
-            ``submit_timeout``), so granting a larger budget genuinely extends
-            slow-but-compliant ``_open``/``_close`` phases. This
-            MUST exceed the engine's real ``_open`` + ``_close`` cost: a slow but
-            compliant engine (a cloud session doing a real network handshake) is
-            *not* a deadlock, so when a run reports a timeout, re-run with a larger
-            value to tell "slow" from "stuck". The driver thread is a daemon, so a
-            false positive (or a real deadlock) never blocks interpreter exit --
-            the process is not held hostage by the fault this check diagnoses.
-        model: The model key (``engine/model``) to attribute issues to, or
-            ``None`` for a single-engine run (a multi-model run needs the
-            attribution to name the failing engine).
-        engine: The engine the factory drives, if available (anything with a
-            ``supports()`` method -- see :class:`SupportsCapabilities`; the
-            full ``StandardASR`` protocol is deliberately not required, so a
-            real plugin passes without casts). Used for exactly
-            one thing: classifying an ``UnsupportedFeatureError`` raised by
-            ``session_factory()`` itself (session establishment). Only an
-            engine that does NOT declare ``streaming_input`` earns the passing
-            ``sync_bridge_not_applicable`` verdict -- the bridge feeds bare
-            frames, which such an engine genuinely cannot accept. An engine
-            that DECLARES ``streaming_input`` yet refuses establishment is a
-            capability lie (a declared-but-unimplemented hook, or a
-            recommended wire format its own guard rejects) and FAILS. Without
-            ``engine`` the classification is fail-closed: an establishment
-            refusal is reported as a failure, with a hint to pass ``engine=``
-            when the engine is genuinely output-only.
+        session_factory: A synchronous callable with no required arguments. Each call must return
+            a fresh, unopened :class:`TranscriptionSession` suitable for manual input.
+        timeout: Seconds allowed separately for setup and for the synchronous run. The wrapper
+            uses the same value for each submission. The total check can take longer than this
+            value.
+        model: Model key to associate with findings.
+        engine: Used only if the factory raises :class:`UnsupportedFeatureError`. If
+            ``engine.supports("streaming_input")`` returns ``False``, the check records a
+            ``sync_bridge_not_applicable`` warning. Without that evidence, refusal fails the
+            check. Refusal after the factory returns always fails.
 
     Returns:
-        A :class:`ComplianceReport`. ``passed`` is ``True`` when the bridge
-        terminated cleanly with no leaked background loop thread, or when the
-        check is not applicable (session establishment refused as unsupported
-        by an engine KNOWN not to declare ``streaming_input``; reported as a
-        ``sync_bridge_not_applicable`` warning, never as an engine failure).
-        An ``UnsupportedFeatureError`` from anywhere PAST establishment (the
-        engine's ``_open``, ``end_audio``, event drain, close) is always a
-        failing ``sync_bridge_raised`` -- the not-applicable carve-out is
-        scoped to the factory call alone.
+        A :class:`ComplianceReport`. Errors distinguish an invalid session, a raised exception,
+        failure to finish in time, a missing terminal event and a thread still running after
+        shutdown. A timeout alone cannot distinguish a deadlock from slow initialization or
+        cleanup.
 
     Raises:
-        ValueError: If ``timeout`` is not finite or not strictly positive (a
-            caller code bug, rejected independent of any policy).
+        ValueError: The timeout fails :func:`validate_bridge_timeout`.
     """
     validate_bridge_timeout(timeout)
     issues: list[ComplianceIssue] = []

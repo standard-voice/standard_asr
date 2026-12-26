@@ -38,7 +38,7 @@ For a [live preset](./streaming.md), you can also open a session, end input with
 standard-asr compliance run my-engine/live --include-bridge --bridge-timeout 15
 ```
 
-The check can open a real connection. The timeout applies separately to setup and to the synchronous run. Inspect a timeout before diagnosing a deadlock. Model initialization and cleanup can each be slow. See the [CLI reference](../specification/cli.md#bridge-check) for skips and exit codes.
+The check can open a real connection. The timeout applies separately to setup and to the synchronous run. A terminal error counts as termination. Test a real recording separately. Inspect a timeout before diagnosing a deadlock. Model initialization and cleanup can each be slow. See the [CLI reference](../specification/cli.md#bridge-check) for skips and exit codes.
 
 ## Test recorded output {#recorded-output}
 
@@ -93,9 +93,9 @@ Compare both transcripts with the audio. A terminal error can end a valid event 
 
 Use [`check_entrypoints`](../reference/compliance.md#check_entrypoints) to inspect a registry. With a supplied registry it skips discovery. To test an instance that needs explicit settings, construct it yourself and use the individual helpers.
 
-- `check_recommended_wire_format` checks that the recommendation fits the declared inputs. Even a batch-only engine needs this method.
-- `check_provider_params_swap_safety` verifies rejection of another engine's parameters, including in best-effort mode.
-- `check_streaming_param_gating` probes streaming request handling when a suitable unsupported option exists.
-- `check_sync_bridge` takes a factory for a fresh session. Use it only when opening the session is appropriate.
+- [`check_recommended_wire_format`](../reference/engine-checks.md#check_recommended_wire_format) checks that the recommendation fits the declared inputs. Even a batch-only engine needs this method.
+- [`check_provider_params_swap_safety`](../reference/engine-checks.md#check_provider_params_swap_safety) verifies rejection of another engine's parameters, including in best-effort mode.
+- [`check_streaming_param_gating`](../reference/engine-checks.md#check_streaming_param_gating) probes streaming request handling when a suitable unsupported option exists.
+- [`check_sync_bridge`](../reference/engine-checks.md#check_sync_bridge) takes a factory for a fresh session. Use it only when opening the session is appropriate.
 
-Each returns a `ComplianceReport`. Inspect `issues` for the model, level, code, and explanation. `passed` means the report contains no errors. For the full signatures and error codes, see the [compliance reference](../reference/compliance.md).
+Each returns a `ComplianceReport`. Inspect `issues` for the model, level, code, and explanation. `passed` means the report contains no errors. See [compliance reports and recordings](../reference/compliance.md) to distinguish passing a check from completing a transcription.
