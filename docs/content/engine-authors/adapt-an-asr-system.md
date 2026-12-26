@@ -1,93 +1,157 @@
 ---
-title: Adapt an ASR System
+title: Your first engine plugin
+description: Package a test engine in two files, discover it from a clean Python environment, and check its contract.
 ---
 
-# Adapting an ASR system to Standard ASR (engine authors)
+# Build your first engine plugin {#adapting-an-asr-system-to-standard-asr-engine-authors}
 
-> Authoritative reference: [`docs/content/specification/protocol.md`](../specification/protocol.md). Entry-point rules: [`plugin-entry-points.md`](./plugin-entry-points.md).
+Start by connecting a test engine to the registry. It returns `hello` for every recording and adds a warning to the result. This lets you test installation, request validation, and discovery before you bring in a model.
 
-You implement **one** class. The standard layer gives you audio-input negotiation, conversion, resampling, parameter gating, diagnostics, the CLI, the reference server, and the compliance suite — for free.
+Create an empty directory with two files, `pyproject.toml` and `my_engine.py`. Use Python 3.12 or 3.13 and Git for the steps below.
 
-## The contract
+## Register one preset {#the-contract}
 
-Subclass `EngineBase` and provide:
+Put this in `pyproject.toml`.
 
-1. `properties: ClassVar[BaseProperties]` — static identity and I/O boundaries (`accepted_input`, `native_sample_rate`, `accepted_sample_rates`, `selectable_languages`, …). Pin `protocol_version` to the protocol the engine implements, never to the installed `standard-asr` version (spec AR.1). Bump it only after the engine fully implements the newer contract. It is not a package requirement either: declare the `standard-asr` version range your code imports from in your project metadata, because the two move independently.
-2. `declared_capabilities: ClassVar[Capabilities]` — what you support, per mode (`batch` / `streaming`). Omit what you do not support (fail-closed). Each standard capability node states its `role`, which says what the node is for, and its class fixes the value, so you never need to set it. The role is `requestable` for a feature an application asks for in a request through one `RuntimeParams` field, such as `diarization` or `word_timestamps`. It is `trait` for a property, a behavior, or a promise of your engine that no standard `RuntimeParams` field requests, such as `streaming_input` (you accept incremental audio), `self_resamples` (you resample audio internally), `streaming.emits_partials` (you send interim results), `streaming.finality_level` (a promise about `final` events), or `diarization.always_on` (you apply diarization to every request). Each `constraints` submodel has the role `constraints`: it holds the machine-checkable bounds of one requestable feature. Under each mode, those are `language.candidate_languages.constraints.max` (how many candidate languages a request may list); `guidance.prompt.constraints.max_tokens` (the most tokens a prompt may have, checked against an estimated count); `max_terms`, `max_chars_per_term`, and `max_words_per_term` in `guidance.phrase_hints.constraints`; and `diarization.constraints.max_speakers`. Use the node class the field is typed with. `language.runtime_override` takes `LanguageOverrideCapability`: a `TraitFlagCapability` there fails validation, because `TraitFlagCapability` fixes its role to `trait`. A capability that the protocol does not define has no node class, so you write its `role` yourself. Declare it as a plain dict under a key of the form `x_<vendor>_<feature>`, as in `BatchCapabilities(x_acme_denoise={"supported": True, "role": "requestable"})`. The library reads `role` only when the dict is a capability node (it carries `supported` or `mode`) and the value is exactly `requestable`, `trait`, or `constraints`. Otherwise the dict states no role: `role_at()` returns `None`, and `can_request()`, which answers whether an application can ask for the feature, returns `False`. An application asks for a requestable `x_*` feature through `provider_params`, the `RuntimeParams` field that carries your `ProviderParams` subclass.
-3. `declared_metadata: ClassVar[DeclaredEngineMetadata]` — static metadata for the model preset. The protocol requires an authored `artifacts` section. Use `NO_ARTIFACT_LIFECYCLE` only when no supported context has an inference-artifact lifecycle.
-4. `provider_params_type: ClassVar[type[ProviderParams] | None]` — your typed escape-hatch model, or `None`. Publish your own **terminal** subclass: the bare `ProviderParams` base, a non-subclass, or a model that is not closed (`extra="forbid"`) is a compliance error (`provider_params_type_is_bare_base`, `provider_params_type_not_subclass`, or `provider_params_type_not_closed`).
-5. `__init__` — capture config only. **Keep it pure**: no filesystem, GPU, or network (spec IC.9). Load weights lazily, in a method of your own; the first-party plugins call theirs `_ensure_model_loaded`.
-6. `_transcribe(prepared, params) -> TranscriptionResult` — run your model on already-negotiated audio (`prepared.kind` is one of your `accepted_input`).
-7. (Streaming) override `_start_transcription(*, gated_params, audio_format, prepared_audio)` returning a `TranscriptionSession` subclass.
-8. `config_type: ClassVar[type[BaseConfig]]` — your config class. It is read from the class, so a settings UI can render the schema without constructing the engine. Without it, `registry.config_schema()` returns `None`, `GET /v1/config-schema/{model}` returns an empty schema, `standard-asr show` reports no init config, and compliance warns (`missing_config_type`).
-9. If your `properties` declare `selectable_languages`, your config MUST carry a usable `default_language` (spec IC.6). Inherit `LanguageConfigMixin` to get the field. Without it, every `transcribe()` raises `EngineContractError` and compliance reports the error `language_config_invalid`.
-10. If you set `effective_capabilities`, it MUST narrow `declared_capabilities`, never widen it. Compliance reports a widening as the error `effective_widens_declared`.
-11. If `declared_metadata.artifacts.applicable` is `True`, implement `_artifact_requirements()`; if `supports_explicit_acquisition` is also `True`, implement `_acquire_artifacts()`. Compliance reports a missing hook as the error `artifact_requirements_hook_missing` or `artifact_acquisition_hook_missing`. Keep this work separate from `prepare()`, which remains an optional process-local warm-up hook. See [Inference artifacts](../reference/artifacts.md).
+```toml
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "std-my-engine"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = ["standard-asr>=0.2.0.dev0,<0.3"]
+
+[project.entry-points."standard_asr.models"]
+"my-engine/base" = "my_engine:MyEngine"
+
+[tool.setuptools]
+py-modules = ["my_engine"]
+```
+
+The installed package is `std-my-engine`. An application selects the model key `my-engine/base`. When it needs the engine, the registry imports `MyEngine` from `my_engine.py`. The entry point connects those names.
 
 ## Minimal batch engine
 
+Save this entire block as `my_engine.py`.
+
 ```python
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
+
+from standard_asr import EngineContractError
 from standard_asr.engine import (
+    NO_ARTIFACT_LIFECYCLE,
     BaseConfig,
     BaseProperties,
     BatchCapabilities,
     Capabilities,
     DeclaredEngineMetadata,
+    Diagnostic,
     EngineBase,
     InputKind,
     LanguageCapabilities,
     LanguageConfigMixin,
-    NO_ARTIFACT_LIFECYCLE,
-    PreparedAudio,
     LanguageOverrideCapability,
+    PreparedAudio,
     RuntimeParams,
+    SampleRateRange,
     TranscriptionResult,
 )
 
 
 class MyConfig(LanguageConfigMixin, BaseConfig[Literal["my-engine"]]):
     engine: Literal["my-engine"] = "my-engine"
-    default_language: str = "en"  # IC.6: required once you declare a language axis
+    default_language: str | None = "en"
 
 
 class MyProps(BaseProperties):
     engine_id: str = "my-engine"
     model_name: str = "base"
-    protocol_version: str = "0.2.0"  # AR.1: the protocol this engine implements
+    protocol_version: str = "0.2.0"
     accepted_input: set[InputKind] = {InputKind.ARRAY}
     native_sample_rate: int = 16000
-    accepted_sample_rates: list[int] = [16000]
+    accepted_sample_rates: list[int] | SampleRateRange | Literal["any"] = [16000]
     selectable_languages: list[str] = ["en", "auto"]
     detectable_languages: list[str] = ["en"]
 
 
 class MyEngine(EngineBase):
     properties: ClassVar[BaseProperties] = MyProps()
-    config_type: ClassVar[type[BaseConfig]] = MyConfig  # schema without instantiation
+    config_type: ClassVar[type[BaseConfig[str]] | None] = MyConfig
     declared_capabilities: ClassVar[Capabilities] = Capabilities(
         batch=BatchCapabilities(
             language=LanguageCapabilities(
                 runtime_override=LanguageOverrideCapability(supported=True)
-            ),
+            )
         )
     )
     declared_metadata: ClassVar[DeclaredEngineMetadata] = DeclaredEngineMetadata(
-        artifacts=NO_ARTIFACT_LIFECYCLE,
+        artifacts=NO_ARTIFACT_LIFECYCLE
     )
 
-    def __init__(self, **kw: object) -> None:
-        self.config = MyConfig(**kw)  # extra="forbid": a mistyped option fails loudly
-        self._model = None
+    def __init__(self, **settings: Any) -> None:
+        defaults = MyConfig.env_overrides("my-engine")
+        self.config = MyConfig.model_validate(defaults | settings)
 
     def _transcribe(self, prepared: PreparedAudio, params: RuntimeParams) -> TranscriptionResult:
-        audio = prepared.array  # 16 kHz float32 mono, per Properties
-        text = my_model_infer(audio)  # your code
-        # Report what the recognizer actually decided. Never echo
-        # params.language: with "auto" selectable it can be the reserved
-        # "auto", which detected_language rejects.
-        return TranscriptionResult(text=text, detected_language="en")
+        if prepared.array is None or prepared.sample_rate != 16000:
+            raise EngineContractError("Expected a 16 kHz waveform.")
+        return TranscriptionResult(
+            text="hello",
+            duration=prepared.array.shape[0] / prepared.sample_rate,
+            detected_language="en" if params.language == "auto" else None,
+            diagnostics=[
+                Diagnostic(
+                    level="warning",
+                    code="example_fixed_text",
+                    message="This test plugin always returns hello. No speech was recognized.",
+                )
+            ],
+        )
 ```
+
+Applications can inspect these four class attributes before they create an engine. `properties` names the preset and describes its inputs. `config_type` supplies the settings schema. `declared_capabilities` says the engine accepts recordings and lets the caller choose the language. `declared_metadata` says there are no separate model files to acquire.
+
+The registry checks `protocol_version` against the core. This is the protocol the plugin implements. Keep it separate from your package version and the range of core versions in `dependencies`. Don't read the installed core's version into this field.
+
+The constructor reads settings without loading a model. This example has no aliases or credentials. Explicit settings take precedence over environment variables. For a production plugin, use [`from_env` and secret fields](#credentials--environment-fallback-ic4).
+
+`EngineBase.transcribe()` checks the request and prepares the waveform. Your `_transcribe` method receives the effective language. Even in a test, `"auto"` is an instruction to detect a language. Report a real language code or leave `detected_language` unset.
+
+## Install and check the plugin {#install-plugin}
+
+From the directory containing the two files, create and activate a [new virtual environment](../quickstart.md#install). Install the development version of the core and the current directory together.
+
+```bash
+python -m pip install "standard-asr @ git+https://github.com/standard-voice/standard_asr.git@main" .
+standard-asr list
+standard-asr show my-engine/base
+standard-asr compliance entrypoints --strict-discovery
+standard-asr compliance run my-engine/base
+```
+
+Look for `my-engine/base` in the list, then check that `show` reports your settings and capabilities. The two compliance commands check registration and behavior. Neither can tell you whether the recognizer got a word right. If the key is missing, check the [entry point](./plugin-entry-points.md#naming-rules) and reinstall after changing `pyproject.toml`.
+
+## Call it from an application {#smoke-test}
+
+Save this as `check_plugin.py`. It passes one second of silence, so you need no recording.
+
+```python
+import numpy as np
+
+from standard_asr import RuntimeParams, discover_models
+
+engine = discover_models(strict=True).create("my-engine/base")
+audio = (np.zeros(16000, dtype=np.float32), 16000)
+result = engine.transcribe(audio, RuntimeParams(language="auto"))
+print(result.text)
+for notice in result.diagnostics:
+    print(notice.code, notice.message)
+```
+
+Run `python -I check_plugin.py`. Isolated mode keeps the script directory off the import path. This checks that Python can import the installed module even if the source file happens to sit beside the script. Expect `hello` and the `example_fixed_text` warning.
 
 ## Segment text and whitespace
 

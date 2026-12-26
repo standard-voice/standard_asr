@@ -76,6 +76,8 @@ standard-asr doctor
 
 `list` shows registered model keys. `compliance entrypoints` checks whether the declarations load. `doctor` looks for dependency conflicts. None of these commands proves that the model files are present. For that, use [`status`](./specification/cli.md#standard-asr-status-enginemodel).
 
+If `doctor` says it cannot finish the analysis, read the note below the report. For example, a fresh environment can lack the optional `packaging` library. Run `python -m pip install "packaging>=26.1"` in that environment and try again. Both an incomplete analysis and a confirmed conflict [give exit code 1](./specification/cli.md#standard-asr-doctor).
+
 If `python -m venv .venv` fails because `ensurepip` is missing, install your system's virtual environment package for that Python version (for example, `python3-venv` on Debian), then create the environment again.
 
 If `standard-asr` is missing or the list is empty, check which interpreter, command, and packages your shell sees.

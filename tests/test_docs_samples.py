@@ -1,25 +1,21 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Executable checks for the code samples in the engine-author guide.
-
-The guide's "Minimal batch engine" block is the first code an engine author
-copies. A sample that does not run is the most expensive documentation defect
-this repo can ship, and prose review cannot catch it -- only execution can. These
-tests extract the sample from the Markdown and run it, so the guide cannot
-drift away from the library without a red test.
-"""
+"""Run the plugin an engine author copies from the tutorial."""
 
 from __future__ import annotations
 
 import re
 import sys
 import types
+from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+
+from standard_asr.plugins import discovery
 
 _GUIDE = (
     Path(__file__).resolve().parent.parent
@@ -65,19 +61,11 @@ def minimal_engine_namespace(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         _GUIDE.read_text(encoding="utf-8"), "## Minimal batch engine"
     )
 
-    # The sample calls a placeholder for the author's own inference code.
-    # The sample runs in a real module registered in sys.modules, the way a
-    # reader runs it. __name__ lets pydantic resolve the sample's annotations,
-    # and pydantic looks that name up in sys.modules when it parameterizes a
-    # generic model such as BaseConfig[Literal["my-engine"]]. dont_inherit keeps
-    # this module's `from __future__ import annotations` out of the sample -- an
-    # author who copies the block does not get it.
-    def my_model_infer(audio: object) -> str:
-        return "hello"
-
-    module = types.ModuleType("guide_sample")
-    module.__dict__["my_model_infer"] = my_model_infer
-    monkeypatch.setitem(sys.modules, "guide_sample", module)
+    # Use an importable module so Pydantic can resolve the config type.
+    # Keep the test file's postponed annotations out of the sample.
+    module = types.ModuleType("my_engine")
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    monkeypatch.delenv("STANDARD_ASR_MY_ENGINE__DEFAULT_LANGUAGE", raising=False)
     exec(  # noqa: S102
         compile(source, str(_GUIDE), "exec", dont_inherit=True),
         module.__dict__,
@@ -93,6 +81,42 @@ def test_guide_minimal_engine_transcribes(minimal_engine_namespace: dict[str, An
     result = engine.transcribe((np.zeros(16000, dtype=np.float32), 16000))
 
     assert result.text == "hello"
+    assert result.duration == 1
+    assert result.detected_language is None
+    assert [(d.level, d.code) for d in result.diagnostics] == [("warning", "example_fixed_text")]
+
+
+def test_guide_plugin_installation(
+    minimal_engine_namespace: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    guide = _GUIDE.read_text(encoding="utf-8")
+    entry = re.search(r'\[project\.entry-points\."(.*?)"\]\n"(.*?)" = "(.*?)"', guide)
+    assert entry
+    group_name, name, target = entry.groups()
+
+    def installed(*, group: str) -> EntryPoints:
+        assert group == group_name
+        return EntryPoints([EntryPoint(name, target, group)])
+
+    monkeypatch.setattr(discovery, "entry_points", installed)
+    program = _python_block_under_heading(guide, "## Call it from an application")
+    exec(compile(program, "check_plugin.py", "exec", dont_inherit=True), {})
+    assert target.endswith(":" + minimal_engine_namespace["MyEngine"].__name__)
+    assert capsys.readouterr().out.splitlines() == [
+        "hello",
+        "example_fixed_text This test plugin always returns hello. No speech was recognized.",
+    ]
+
+
+def test_guide_settings_override_environment(
+    minimal_engine_namespace: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("STANDARD_ASR_MY_ENGINE__DEFAULT_LANGUAGE", "auto")
+    engine = minimal_engine_namespace["MyEngine"]
+    assert engine().config.default_language == "auto"
+    assert engine(default_language="en").config.default_language == "en"
 
 
 def test_guide_minimal_engine_survives_auto_language(

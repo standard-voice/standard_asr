@@ -235,3 +235,11 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 - 從 Markdown 擷取命令與 Python，在真實外掛驗證發現、宣告、檔案狀態、禁下載及程序退出碼。只換模型鍵後，本機語音引擎的 CLI、Bash 與 Python 呼叫、curl 表單和 JSON 上傳都讀回「go forward ten meters」。該本機引擎不提供分段時間，時間戳命令使用測試引擎跑成功路徑。
 - 實際執行兩個版本的 WebSocket 用戶端，Python 3.12 的 `websockets==12.0` 和 Python 3.13 的 `17.4`。各跑有無初始診斷、找不到模型、不支援串流、設定無效五條真實連線。另各重播四種情境，涵蓋替換、未定稿刪除、音訊遺失、沒有終態就關閉、終態後的診斷、伺服器與引擎兩種錯誤。實際 WAV 有 `LIST` 區段，音訊從第 78 個位元組偏移開始。驗證時改用原始 `goforward.raw` 核對所有 89,160 個位元組，指南補上不能直接略過 44 位元組的理由。
 - 回歸測試執行命令、檢查 HTTP 本文與回應型別、讀取 WebSocket 傳出的取樣和最後一則診斷。相關測試共 388 項通過，建置與連結檢查通過。
+
+## 從空目錄建立第一個外掛
+
+原 `engine-authors/adapt-an-asr-system.md:27–91` 呼叫沒有定義的 `my_model_infer`。`tests/test_docs_samples.py` 在測試前塞入實作，掩蓋了讀者複製原文會遇到的 `NameError`。新教學只要 `pyproject.toml` 和 `my_engine.py`。刻意用固定字串隔離封裝問題，每次呼叫都回報 `example_fixed_text` 警告，不能把它當成辨識結果。對照 IC.2、IC.4、IC.6、IC.9 和 AR.1，明訂協議版本、註冊名稱、讀取設定與不必另行取得工件的前提。第一頁只在無別名與無憑據的設定下合併環境值，讓直接呼叫建構函式仍能測得原本要求的 Pydantic `ValidationError`。另頁說明正式外掛的 `from_env`。
+
+- 從文件取出兩個檔案，在乾淨的 Python 3.12.14 和 3.13 環境用 pip 安裝 Git 的核心與本機套件。執行 `list`、`show`、嚴格發現、指定模型的 `compliance run` 和 `pip check`。用 `python -I check_plugin.py` 排除原始目錄後，仍能得到一秒結果和警告。
+- 測試不再代寫推理函式。保留語言、未知選項、設定 schema 和固定協議版本斷言，新增警告、時長、環境值優先序及依原文入口點跑應用程式的檢查。
+- 在這個最小環境中，`doctor` 可能因為缺少 `packaging` 而回傳 1，不能據此判定套件衝突。對照 `specification/cli.md` 的 `doctor` 與 DEP.5，安裝頁補上報告讀法。在 3.12 加裝 `packaging` 26.4 後，重試回傳 0。
