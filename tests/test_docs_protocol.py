@@ -90,3 +90,23 @@ def test_portable_parameter_table_matches_the_wire_fields_and_gates() -> None:
         assert paths[name] == suffix
     assert {paths["candidate_languages"]} == _SEPARATELY_GATED_REQUESTABLE_SUFFIXES
     assert "`" not in paths["on_unsupported"]
+
+
+def test_result_fields_and_examples_match_tr() -> None:
+    from standard_asr import TranscriptionResult, finalize_result
+
+    page = (_SPEC / "transcription-result.md").read_text(encoding="utf-8")
+    fields = page.split("{#result-fields}", 1)[1].split("\n### ", 1)[0]
+    names = re.findall(r"^\| `([a-z_]+)` \|", fields, re.MULTILINE)
+    assert len(names) == len(set(names))
+    assert set(names) == set(TranscriptionResult.model_fields)
+    for anchor in ("channel-views", "cue-escaping"):
+        section = page.split("{#" + anchor + "}", 1)[1].split("\n##", 1)[0]
+        code = re.search(r"```python\n(.*?)```", section, re.DOTALL)
+        assert code
+        namespace: dict[str, object] = {}
+        exec(code.group(1), namespace)
+        result = namespace["result"]
+        assert isinstance(result, TranscriptionResult)
+        assert not finalize_result(result).diagnostics
+        assert bool(result.channels) == (anchor == "channel-views")

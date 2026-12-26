@@ -141,7 +141,7 @@
 | `docs/content/specification/language-selection.md` | 语言选择 | 原第 209–298 行 | 分開說明請求的逐級比對與精確比對，修正步驟和例子 | 已核對 R1–R4，保留實作差異 |
 | `docs/content/specification/capabilities.md` | 能力系统 | 原第 302–487 行 | 按查詢情境解釋模式、用途和限制。補上擴充節點的差異 | 已核對 C R1–7、實跑範例和查詢表測試 |
 | `docs/content/specification/runtime-parameters.md` | 请求参数 | 原第 491–672 行 | 分清選項、轉換與錯誤，標出 Unicode 與截短差異 | 已核對七欄、四段 Python、兩份 JSON 及 498 項測試 |
-| `docs/content/specification/transcription-result.md` | 转写结果 | 原第 676–811 行 | 文本、分段、词、时间戳、声道、说话人和字幕的关系。 | 已拆頁，待核 |
+| `docs/content/specification/transcription-result.md` | 转写结果 | 原第 676–811 行 | 區分建構、交付、合規檢查與顯示，保留 TR.1–7 | 已核對九個欄位、兩段程式、字幕解析與 962 項測試 |
 | `docs/content/specification/dependencies.md` | 依赖与兼容性 | 原第 815–856 行 | 區分隔離設計和已有功能，補齊分析未完成的結果 | 已核對 DEP.1–5 與 CI |
 | `docs/content/specification/init-config.md` | 引擎配置 | 原第 860–910 行 | 依輸入、輸出和日誌拆解 IC.3，補上欄位選擇與預熱生命週期 | 已核對 IC.1–11 與假憑據實驗 |
 | `docs/content/specification/artifact-lifecycle.md` | 推理工件与协议版本 | 原第 914–989 行 | AR.1 移至 protocol-version.md，按宣告、狀態、取得、錯誤和安全整理 | 已核對 AR.2–10，工件測試 159 項通過 |
