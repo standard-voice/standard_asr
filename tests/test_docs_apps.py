@@ -364,7 +364,7 @@ def test_picker_discovers_new_presets_without_an_application_edit(
     run("my-engine/english")
     assert capsys.readouterr().out.splitlines() == [
         "Live captions: False",
-        "Language choice per recording: False",
+        "Offer Spanish: False",
     ]
     with pytest.raises(SystemExit, match="available model keys"):
         run("faster-whisper/tiny")
@@ -377,7 +377,7 @@ def test_picker_discovers_new_presets_without_an_application_edit(
     output = capsys.readouterr()
     assert output.out.splitlines() == [
         "Live captions: True",
-        "Language choice per recording: True",
+        "Offer Spanish: True",
         "Decoded 16000 samples",
     ]
     assert "audio_conversion" in output.err

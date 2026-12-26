@@ -45,7 +45,7 @@ standard-asr list
 
 Look for `faster-whisper/tiny`. This is a **model key**. The part before the slash names the engine. The rest selects a preset. The plugin registers several presets, so you only need to install it once.
 
-If you don't see that key, [check the installation](./installation.md#verify) before continuing.
+If the key is missing, [check the installation](./installation.md#verify) before continuing.
 
 ## Download the files {#check-what-the-model-needs-on-disk}
 

@@ -7,13 +7,13 @@ description: Install an English recognizer, run a small model picker, then add f
 
 Suppose you ship a recorder with a small English recognizer. Someone wants to use it for interviews in Spanish. Can they add a multilingual engine without waiting for you to release a new version?
 
-Try it with two plugins. You'll transcribe a short clip with PocketSphinx, then add faster-whisper. You can check what changes in the application before you download a second model. Both recognizers run locally.
+Transcribe a short clip with PocketSphinx, then add faster-whisper. You can check what changes in the application before you download a second model. Both recognizers run locally.
 
 ## Install the English example {#english}
 
-Use an empty directory, Git, and CPython 3.13. You'll need internet access for installation. The [PocketSphinx 5.1.1 wheel](https://pypi.org/project/pocketsphinx/5.1.1/#files) includes its American English model. Check for a wheel for your platform first. These steps work on Linux x86-64. If you have no matching wheel, [try faster-whisper on its own](./quickstart.md).
+Use an empty directory, Git, and CPython 3.13. You need internet access for installation. The [PocketSphinx 5.1.1 wheel](https://pypi.org/project/pocketsphinx/5.1.1/#files) includes its American English model. Check for a wheel for your platform first. These steps work on Linux x86-64. If you have no matching wheel, [try faster-whisper on its own](./quickstart.md).
 
-Create a virtual environment. Use `python3.13` or `py -3.13` if that's how you run Python 3.13.
+Create a virtual environment. Replace `python` with `python3.13` or `py -3.13` if necessary.
 
 ```bash
 python -m venv .venv
@@ -70,8 +70,9 @@ if len(sys.argv) > 3 or sys.argv[1] not in keys:
 
 engine = registry.create(sys.argv[1])
 live = engine.supports("streaming_input") and engine.supports("streaming_output")
+choose_language = engine.supports("batch.language.runtime_override")
 print("Live captions:", live)
-print("Language choice per recording:", engine.supports("batch.language.runtime_override"))
+print("Offer Spanish:", choose_language and "es" in engine.properties.selectable_languages)
 
 if len(sys.argv) == 3:
     if not engine.supports("batch"):
@@ -108,7 +109,9 @@ python pick.py
 python pick.py faster-whisper/tiny
 ```
 
-The original two entries are still there. New keys start with `faster-whisper/`. For `faster-whisper/tiny` the two answers are `True`. You can now offer a [language setting](./app-developers/request-options.md#language) for each recording, including Spanish. Listing the models and reading their capabilities hasn't downloaded the weights.
+The original two entries are still there. New keys start with `faster-whisper/`. For `faster-whisper/tiny` the two answers are `True`. It allows a language choice on each recording and lists `es` as a choice. Your recorder can now [request Spanish](./app-developers/request-options.md#language) with `RuntimeParams(language="es")`. The program itself still transcribes with the default language.
+
+If you also see `faster-whisper/distil-large-v3`, try it without a filename. It accepts a language option but leaves Spanish out of its list. That is why the picker checks both the capability and the list. Neither check requires the weights.
 
 To compare the two transcripts, [download the tiny model](./quickstart.md#check-what-the-model-needs-on-disk) from Hugging Face, then run the same program with the new key.
 
