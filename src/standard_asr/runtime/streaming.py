@@ -1,34 +1,15 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Full-duplex streaming transcription protocol (spec, section "Streaming").
+"""Full-duplex streaming transcription protocol.
 
-This module defines the streaming event model and session machinery:
+An application sends audio and reads events concurrently through a :class:`TranscriptionSession`.
+An engine author implements the session's producer. For callers that need blocking methods,
+:class:`SyncSession` runs the session on another thread.
 
-* :class:`TranscriptionEvent` -- the 6-type event (``partial`` / ``final`` /
-  ``supersede`` / ``progress`` / ``done`` / ``error``) carrying a stable
-  ``segment_id``, cumulative ``text``, the segment's ``stable_text``, and an
-  ``audio_processed_until`` cursor. The stable text is the start of
-  ``text`` that a later ``partial`` or plain ``final`` of the segment keeps
-  and extends; a ``supersede`` withdraws it with the segment, and a
-  ``closed`` final may reformat it once.
-* :func:`validate_stable_text` -- checks that a stable text is a prefix of the
-  segment text and does not end inside a combining character sequence or
-  right after a zero width joiner. This is part of the protocol's boundary
-  rule, not all of it.
-* :func:`reduce_event` / :class:`StreamReducer` -- the canonical application-side
-  reduce (including the core ``supersede`` handling) and reduction of a session
-  to a :class:`~standard_asr.contract.results.TranscriptionResult`.
-* :class:`TranscriptionSession` -- an async-first, full-duplex session base.
-  Authors implement the async ``_open`` / ``_produce`` / ``_close`` hooks; the
-  base provides ``feed`` vs manual ``send_audio`` / ``end_audio`` single
-  ownership, bounded backpressure-aware iteration, lifecycle enforcement, a
-  bounded rolling audio buffer + reconnect scaffolding, three termination
-  deadlines (a pipeline-inactivity backstop plus opt-in idle and wall-clock
-  caps), and result reduction.
-* :class:`SyncSession` -- the standard sync bridge (one background event loop in
-  a thread, owned by the session), so authors only ever write async. Lifecycle
-  submits carry a timeout so a hanging engine can never deadlock the caller.
+To display a live caption, apply :func:`reduce_event` to each :class:`TranscriptionEvent`. For a
+transcript of the final segments, call :meth:`TranscriptionSession.result` or replay saved events
+through a :class:`StreamReducer`.
 """
 
 from __future__ import annotations
@@ -245,78 +226,45 @@ async def _cancel_all_tasks() -> None:
 
 
 def validate_stable_text(text: str, stable_text: str) -> bool:
-    """Return whether ``stable_text`` passes the standard layer's stable-text check.
+    """Check a proposed stable prefix for a mismatch or a cut inside a combining sequence.
 
-    The check has two parts. First, ``text`` starts with ``stable_text``,
-    compared character for character: no case folding, no trimming, and no
-    Unicode normalization. Second, ``stable_text`` does not end inside a
-    combining character sequence, which is a base character followed by the
-    marks and joiners that belong to it (Unicode definition D56): the
-    character of ``text`` right after ``stable_text`` is not a combining mark
-    (general category ``Mn``, ``Mc``, or ``Me``), not U+200C (zero width
-    non-joiner), and not U+200D (zero width joiner). The check also reports
-    a ``stable_text`` that ends with U+200D, although that cut does not split
-    a combining character sequence: the joiner binds the character after it
-    to the one before it, as in an emoji built from several code points. The
-    check catches a cut between a letter and its accent, before a vowel sign
-    or a tone mark that Unicode classes as a mark, before the sign U+094D or
-    its equivalent in another Indic script, before a variation selector or
-    the enclosing mark U+20E3, and on either side of a zero width joiner.
-
-    ``True`` means "no violation found", not "valid". The protocol requires
-    more than this function checks: an engine MUST end its stable text
-    between two user-perceived characters, that is, between two extended
-    grapheme clusters as Unicode Standard Annex #29 defines them. A
-    user-perceived character is what a reader sees as one character, such as
-    a letter with its accent or an emoji built from several code points. The
-    standard library has no grapheme segmentation, and these cuts inside one
-    user-perceived character are the misses known today, each returning
-    ``True``:
-
-    * before Thai SARA AM (U+0E33), also when a tone mark stands between it
-      and its consonant, and before Lao AM (U+0EB3);
-    * inside a conjunct consonant, after the sign U+094D or its equivalent,
-      in Devanagari, Bengali, Gujarati, Odia, Telugu, and Malayalam; under
-      the grapheme segmentation of the ICU library (International Components
-      for Unicode) also inside Khmer and Myanmar stacked consonants;
-    * between the conjoining jamo of a Hangul syllable written as separate
-      letters (a syllable stored as one code point cannot be cut);
-    * between the two regional indicator letters of a flag;
-    * before an emoji skin-tone modifier;
-    * before a tag character in an emoji tag sequence, such as the flag of
-      Scotland;
-    * before the voiced sound mark U+FF9E that follows a half-width
-      katakana letter;
-    * between CR and LF.
-
-    The list records what this version misses, not a promise to keep
-    passing these cuts: a later version may reject more cuts that break the
-    same rule.
-
-    The Unicode data is the running Python's: ``unicodedata`` carries the
-    Unicode version of the Python build. A mark added to Unicode after that
-    version is an unassigned code point there, so a cut before it returns
-    ``True``.
-
-    The function judges one pair of ``text`` and ``stable_text``. The rule
-    that spans events is the session's to enforce: within a segment, a later
-    ``partial`` or plain ``final`` keeps and extends the stable text. Two
-    events end that promise: a ``supersede`` withdraws the segment, and a
-    ``closed`` final may reformat its text once. The session does not apply
-    this function to a ``final``'s own stable text: it is the whole text,
-    so no boundary lies inside it. The function still reports what it is
-    given: for a ``text`` that ends with U+200D, passed as both arguments,
-    it returns ``False``.
+    For example, a letter alone fails if the next code point is its accent. The same letter with
+    the accent included can pass. Compare the strings exactly as the engine sent them. Trimming,
+    changing case or normalizing Unicode can change the answer.
 
     Args:
-        text: The segment text.
-        stable_text: The proposed stable text. The empty string always
-            passes.
+        text: The current text of one segment.
+        stable_text: The part the engine proposes to keep. An empty string always passes.
 
     Returns:
-        ``True`` if ``text`` starts with ``stable_text``, the character of
-        ``text`` right after it is not a combining mark, U+200C, or U+200D,
-        and ``stable_text`` does not end with U+200D.
+        ``False`` if the prefix differs, the next code point is a mark (Unicode category ``Mn``,
+        ``Mc`` or ``Me``) or a joiner (U+200C or U+200D), or the prefix ends in U+200D. Otherwise
+        ``True``.
+
+    The protocol requires the prefix to end between user-perceived characters (extended grapheme
+    clusters in Unicode Standard Annex #29). This check covers combining character sequences
+    (Unicode D56) and both sides of a zero width joiner. It catches cuts before vowel signs and
+    tone marks classified as marks, the mark U+094D and its equivalents, variation selectors and
+    the enclosing mark U+20E3. It uses the Unicode data in the running Python. A mark added in a
+    later version may still be unassigned here.
+
+    A prefix can pass and still split a character. Here are some cuts that can pass.
+
+    * Before Thai SARA AM (U+0E33), even after a tone mark, or before Lao AM (U+0EB3).
+    * After U+094D or its equivalent inside a conjunct in Devanagari, Bengali, Gujarati, Odia,
+      Telugu or Malayalam. The International Components for Unicode (ICU) library also groups
+      stacked consonants in Khmer and Myanmar that this check can split.
+    * Between conjoining jamo in a Hangul syllable stored as separate letters.
+    * Between the regional indicator letters in a flag.
+    * Before an emoji skin tone modifier or a tag character in an emoji such as the flag of
+      Scotland.
+    * Before U+FF9E after a half-width katakana letter.
+    * Between a carriage return and a line feed.
+
+    Later versions may detect more of these cuts. The function examines just this pair of strings.
+    The session also compares successive updates. It skips this boundary check on a final, whose
+    whole text is stable. Calling this function directly with both strings ending in U+200D still
+    returns ``False``.
     """
     if not text.startswith(stable_text):
         return False
@@ -324,53 +272,57 @@ def validate_stable_text(text: str, stable_text: str) -> bool:
 
 
 class TranscriptionEvent(BaseModel):
-    """A single streaming transcription event.
+    """One update from an engine, identified by ``type``.
+
+    Use the class methods to construct events. The model checks individual fields and some
+    combinations. A :class:`TranscriptionSession` checks how updates fit together. For example,
+    the constructor accepts a prefix that cuts a letter from its accent and a replacement for a
+    segment that never existed.
+
+    Times are finite, nonnegative seconds. Segment times, gaps and the audio cursor share the
+    first sample of the session as their origin. The model forbids unknown fields and
+    reassignment. Treat the lists and dictionaries it contains as read-only too.
 
     Attributes:
-        type: The event type.
-        segment_id: Stable id of the segment this event concerns.
-        text: The segment's complete current text (cumulative/replace),
-            including the spaces and punctuation that join it to its
-            neighbors (spec TR.1).
-        stable_text: For ``partial`` and ``final``, the prefix of ``text``
-            that does not change for as long as the segment lives. A later
-            ``partial`` or plain ``final`` of the segment keeps and extends
-            it, a ``supersede`` that retires the segment withdraws it
-            together with the segment, and a ``closed`` final may reformat it
-            once. A ``partial`` defaults to ``""`` (nothing is stable). A ``final``
-            always carries the whole ``text``, which is also its default.
-            The engine is responsible for ending it between two
-            user-perceived characters. Construction checks only that
-            ``text`` starts with it; :func:`validate_stable_text` checks part
-            of the boundary rule and lists the cuts it misses. Every other
-            event type MUST carry ``None``, which construction does not
-            check.
-        finality: For ``final`` events, ``"final"`` or ``"closed"`` (a
-            ``closed`` final is the terminal restatement and may reformat
-            stable text once).
-        words: Optional word-level detail (shares the batch ``Word`` model).
-        speaker: Segment-level speaker label, with the same
-            inheritance rule as ``Segment.speaker`` (a non-``None``
-            ``words[i].speaker`` overrides it at word level) and the same
-            label-validity rule. Once a segment has stable text, its
-            accepted speaker is locked across events by the lifecycle
-            guard, not at construction.
-        start: Segment start time in seconds (origin = first session sample).
-        end: Segment end time in seconds.
-        audio_processed_until: Monotonic audio-time cursor in seconds.
-        old_ids: For ``supersede``, the retired segment ids.
-        new_ids: For ``supersede``, the replacement segment ids.
-        code: For ``error``, the error code.
-        recoverable: For ``error``, whether the session may continue.
-        retriable_after: For ``error``, suggested retry delay in seconds.
-        reconnect: For ``progress``, whether this marks a reconnect.
-        gap_start: For a reconnect ``progress``, the gap start time.
-        gap_end: For a reconnect ``progress``, the gap end time.
-        detected_language: The engine-detected language (BCP-47, never
-            ``auto``), validated like ``TranscriptionResult.detected_language``;
-            sticky per session (the last non-``None`` value wins), and the
-            reconnect-continuity carrier.
-        extra: Engine-specific extra data.
+        type: Which update to apply. Only ``partial`` and ``final`` carry segment text.
+        segment_id: The segment to update. Keep its ID across revisions and never reuse a retired
+            ID in this session.
+        text: The entire current segment, including spaces and punctuation at either edge. Both
+            this field and ``segment_id`` are required on a partial or final.
+        stable_text: The literal prefix that later partials and the ordinary final must keep. Omit
+            it for the empty prefix on a partial or the complete text on a final. An explicit
+            ``None`` fails on either. Other events must leave it at ``None`` even though
+            construction permits other values. See :func:`validate_stable_text` for boundary
+            checks.
+        finality: Only meaningful on a final. An ordinary final may still be withdrawn or restated
+            once. A ``"closed"`` final can correct formatting and speaker attribution, then ends
+            all changes to the segment.
+        words: Word details for this update, using the same :class:`Word` model as a batch result.
+        speaker: Segment label. An explicit word label takes precedence for that word. Once a
+            segment has stable text and the session has accepted a label, keep the label on later
+            partials and the ordinary final.
+        start: Segment start, if measured.
+        end: Segment end. On a partial or final this requires ``start`` and cannot precede it.
+        audio_processed_until: How far the engine has processed the audio. Never move it backward,
+            even after a reconnect. Omit it when unknown.
+        old_ids: Segments to retire, in reading order.
+        new_ids: Segments to put in their place, in reading order.
+        code: Error code. Required on an error.
+        recoverable: Whether the session can continue after an error. Use a Boolean. The
+            constructor and ordinary dictionaries default a missing or null value to ``False`` on
+            errors. Other mappings passed to ``model_validate`` can leave it unset.
+        retriable_after: Suggested wait before retrying, in seconds.
+        reconnect: Whether this progress event reports a reconnection.
+        gap_start: Start of the audio gap reported on reconnect.
+        gap_end: End of that gap. The producer must keep these times in order.
+        detected_language: A detected BCP 47 tag. The session remembers the last reported value
+            across reconnects. Omit it when unknown. ``"auto"`` is invalid.
+        extra: Engine-specific JSON data. The reference server clears this dictionary on every
+            error and sends it unchanged on other events. Keep secrets out of all event fields.
+
+    Raises:
+        ValidationError: A field or combination is invalid, including an infinite time or ``NaN``,
+            a mismatched prefix, overlapping ID lists or a malformed speaker label.
     """
 
     # allow_inf_nan=False matches Word/Segment: a NaN/Inf time is rejected at
@@ -406,21 +358,18 @@ class TranscriptionEvent(BaseModel):
 
     @property
     def is_content(self) -> bool:
-        """Whether this event advances transcription content.
+        """Whether this is a partial, final or replacement.
 
-        Returns:
-            ``True`` for ``partial`` / ``final`` / ``supersede`` (events that
-            move the transcription forward, as opposed to ``progress``
-            heartbeats / ``done`` / ``error``).
+        A withdrawal counts even when it leaves no text. Progress and errors do not count as
+        content for the idle deadline.
         """
         return self.type in ("partial", "final", "supersede")
 
     @property
     def is_terminal(self) -> bool:
-        """Whether this event ends the session.
+        """Whether this is ``done`` or an error with ``recoverable=False``.
 
-        Returns:
-            ``True`` for ``done`` or a non-recoverable ``error``.
+        A closed final ends changes to one segment. The session can continue.
         """
         if self.type == "done":
             return True
@@ -610,75 +559,76 @@ class TranscriptionEvent(BaseModel):
 
     @classmethod
     def partial(cls, segment_id: str, text: str, **kw: Any) -> TranscriptionEvent:
-        """Build a ``partial`` event.
+        """Replace a segment's provisional text.
 
         Args:
-            segment_id: The segment id.
-            text: The segment's complete current text, including its
-                boundary whitespace.
-            **kw: Additional event fields.
+            segment_id: The segment to introduce or update.
+            text: The full text so far. Preserve the previous stable prefix.
+            **kw: Optional event fields. Use ``stable_text`` to mark the prefix known to be
+                stable, ending between user-perceived characters.
 
         Returns:
-            A ``partial`` event.
+            A partial with an empty stable prefix if you omit ``stable_text``.
         """
         return cls(type="partial", segment_id=segment_id, text=text, **kw)
 
     @classmethod
     def final(cls, segment_id: str, text: str, **kw: Any) -> TranscriptionEvent:
-        """Build a ``final`` event.
+        """Finish recognition for a segment.
+
+        The segment can still be withdrawn by a replacement or restated once by :meth:`closed`. A
+        second ordinary final for the same ID violates the protocol.
 
         Args:
-            segment_id: The segment id.
-            text: The segment's final text, including its boundary
-                whitespace.
-            **kw: Additional event fields. Leave ``stable_text`` out: on a
-                ``final`` it is always the whole text.
+            segment_id: The segment to introduce or finish.
+            text: The whole segment, including any earlier stable prefix.
+            **kw: Optional event fields. Include all the word, time and speaker data to keep in
+                the result.
 
         Returns:
-            A ``final`` event.
+            A final with the entire text marked stable.
         """
         return cls(type="final", segment_id=segment_id, text=text, **kw)
 
     @classmethod
     def closed(cls, segment_id: str, text: str, **kw: Any) -> TranscriptionEvent:
-        """Build a ``closed`` finality event (a ``final`` with finality=closed).
+        """Finish a segment and rule out further updates, including withdrawal.
+
+        Use this as the first final or once after an ordinary final. You can correct punctuation,
+        case, spacing, number formatting and the speaker. Preserve what the speaker said.
 
         Args:
-            segment_id: The segment id.
-            text: The segment's possibly post-processed text.
-            **kw: Additional event fields.
+            segment_id: The segment to close.
+            text: The complete text to keep, even if unchanged.
+            **kw: Other event fields. Repeat any word, time and speaker data to keep.
 
         Returns:
-            A ``final`` event marked ``finality="closed"``.
+            A ``final`` event with ``finality="closed"`` and the entire text marked stable.
         """
         return cls(type="final", segment_id=segment_id, text=text, finality="closed", **kw)
 
     @classmethod
     def supersede(cls, old_ids: list[str], new_ids: list[str], **kw: Any) -> TranscriptionEvent:
-        """Build a ``supersede`` event replacing old segments with new ones.
+        """Withdraw adjacent segments and reserve positions for their replacements.
 
-        Lineage is **set-to-set**: ``old_ids``/``new_ids`` express the
-        *cardinality* of the re-segmentation (which ids retire, which appear)
-        but not a per-old->per-new mapping. On a merge+split (many->many) a UI
-        cannot tell which specific old segment a given new segment descends
-        from. This is a documented limitation of the current generation; the spec does not
-        require a pairwise mapping. Because nothing maps old text onto new
-        text, a supersede withdraws the retired segments as a whole, stable
-        text included, and the replacement segments start with none.
+        Send this event before sending text for any new ID. Withdrawing a segment also withdraws
+        its stable text. Never merge different speakers into one segment. A session checks the
+        positions and known segment labels, but only the engine can tell which words belong to
+        which speaker.
 
         Args:
-            old_ids: The retired segment ids, in reading (time) order.
-            new_ids: The replacement segment ids, in reading (time) order
-                (must be disjoint from ``old_ids``).
-            **kw: Additional event fields.
+            old_ids: At least one live segment, in order, with no gaps or closed segments.
+            new_ids: Fresh IDs in reading order. Pass an empty list for a withdrawal without
+                replacement.
+            **kw: Other event fields, such as the audio cursor.
 
         Returns:
-            A ``supersede`` event.
+            A replacement event. The new positions take effect immediately, even if their text
+            arrives in a different order.
 
         Raises:
-            ValueError: If ``old_ids`` is empty (a supersede MUST retire at
-                least one segment), if ``old_ids`` and ``new_ids`` intersect,
-                or if either list repeats a segment id.
+            ValueError: Either list repeats an ID or the two lists overlap.
+            ValidationError: The list of old IDs is empty or an event field is invalid.
         """
         if len(set(old_ids)) != len(old_ids):
             raise ValueError(
@@ -696,39 +646,42 @@ class TranscriptionEvent(BaseModel):
 
     @classmethod
     def progress(cls, **kw: Any) -> TranscriptionEvent:
-        """Build a ``progress`` event (heartbeat / cursor / reconnect notice).
+        """Report activity, a real audio position or a reconnect.
 
         Args:
-            **kw: Event fields (for example, ``audio_processed_until``, ``reconnect``).
+            **kw: Event fields. Omit ``audio_processed_until`` for a heartbeat without a known
+                position. For a reconnect, include ``reconnect=True`` and any known gap times.
 
         Returns:
-            A ``progress`` event.
+            A progress event. It counts as activity for ``done_timeout`` and leaves the content
+            deadline ``max_idle`` unchanged.
         """
         return cls(type="progress", **kw)
 
     @classmethod
     def done(cls, **kw: Any) -> TranscriptionEvent:
-        """Build a terminal ``done`` event.
+        """End the session normally.
 
         Args:
-            **kw: Additional event fields.
+            **kw: Other event fields, such as the final audio position or detected language.
 
         Returns:
-            A ``done`` event.
+            A terminal event. It does not turn pending partials into finals.
         """
         return cls(type="done", **kw)
 
     @classmethod
     def make_error(cls, code: str, *, recoverable: bool = False, **kw: Any) -> TranscriptionEvent:
-        """Build an ``error`` event.
+        """Report a failure and say whether the same session can continue.
 
         Args:
-            code: The error code.
-            recoverable: Whether the session may continue.
-            **kw: Additional event fields.
+            code: The error code, such as ``"engine_error"``.
+            recoverable: Set to ``True`` only when the producer can continue this session.
+            **kw: Other event fields. Use ``retriable_after`` for a suggested retry delay in
+                seconds. The reference server removes ``extra`` before transmission.
 
         Returns:
-            An ``error`` event.
+            A terminal error unless ``recoverable`` is true.
         """
         return cls(type="error", code=code, recoverable=recoverable, **kw)
 
@@ -825,38 +778,28 @@ class _ReadingOrderLedger:
 
 
 def reduce_event(order: list[str], texts: dict[str, str], event: TranscriptionEvent) -> None:
-    """Apply the canonical streaming reduce (the spec §5.2 reference).
+    """Update a live caption in place from one event.
 
-    This is the core reduce every compliant application implements --
-    including the ``supersede`` handling -- mirroring the specification's
-    snippet line for line. The state is a reading-order list plus a text
-    map, NOT a bare map: for untimestamped streams the spec's ordering rule
-    is "list order IS reading order", and a mid-stream ``supersede`` must
-    splice its replacements into the retired block's position -- a plain
-    dict can only append, which silently reorders the transcript (the
-    cardinal sin). Display text is ``texts`` concatenated in ``order``
-    with no separator (``"".join(texts[sid] for sid in order if sid in
-    texts)``): each segment text carries its own boundary whitespace, in
-    every language. Non-text events are ignored.
+    Start with an empty list and dictionary for each session. A partial or final replaces the
+    complete text for its ID. A ``supersede`` removes the old text and puts the new IDs in the
+    same position, even before they have text. Other events leave both containers alone.
 
-    This helper assumes a lifecycle-legal stream, which is what
-    :class:`TranscriptionSession` delivers (its guard suppresses illegal
-    events before they reach the application). Driving it with a raw
-    non-compliant stream fails loudly instead of corrupting the order.
+    Render with ``"".join(texts.get(sid, "") for sid in order)``. Dictionary insertion order can
+    put replacement text at the end of a sentence. Adding a separator can double a space or insert
+    one inside a word.
+
+    Use events in delivery order from a :class:`TranscriptionSession`. This helper remembers
+    neither retired IDs nor closed segments. It cannot detect a late partial for a retired ID, for
+    example.
 
     Args:
-        order: The mutable reading-order list of live segment ids, updated
-            in place (first mention claims the next position; a supersede
-            splices).
-        texts: The mutable ``{segment_id: text}`` map, updated in place.
-        event: The event to apply.
+        order: Live segment IDs in reading order.
+        texts: Current text by ID. Some live IDs may have no entry yet.
+        event: The next event to display.
 
     Raises:
-        ValueError: If a ``supersede`` retires nothing at all (empty
-            ``old_ids`` -- only a validator-bypassing construction can
-            produce one), retires an id that holds no live position, lists
-            ``old_ids`` non-contiguously or out of reading order, or
-            reintroduces an id that already holds one.
+        ValueError: A replacement has no old IDs, names an unknown position, skips or reorders
+            positions, or introduces an ID already in ``order``.
     """
     if event.type in ("partial", "final") and event.segment_id is not None:
         if event.segment_id not in order:
@@ -999,39 +942,21 @@ def _supersede_admission(
 
 
 class StreamReducer:
-    """Reduces a stream of events into a :class:`TranscriptionResult`.
+    """Reconstruct a transcript from a sequence of events.
 
-    Tracks committed (finalized) segments on a reading-order ledger
-    (:class:`_ReadingOrderLedger`): every id claims its position at FIRST
-    mention -- a ``partial`` claims a position even before any final (the
-    spec's declaration rule) -- and a ``supersede`` splices its
-    replacements into the retired block's position IN PLACE, so a
-    mid-stream re-segmentation cannot reorder an untimestamped transcript.
+    Create one reducer per session. Call :meth:`StreamReducer.add` for each event, then
+    :meth:`StreamReducer.result` whenever you need the transcript so far. A live session already
+    keeps this state. For provisional text, maintain a separate caption with :func:`reduce_event`.
 
-    The reducer enforces exactly the invariants its own order-soundness
-    requires -- a supersede whose ``old_ids`` are unknown, retired, or not
-    a contiguous in-order block, a supersede reintroducing a known id, and
-    a ``partial`` or ``final`` for a retired id are each SUPPRESSED with a
-    warning diagnostic (surfaced via :meth:`result`), mirroring the session
-    guard's semantics so a standalone reducer degrades identically. A
-    suppressed event commits NOTHING -- not even the sticky
-    ``detected_language`` (the admitted-only commit discipline of
-    :meth:`add`). Full
-    lifecycle enforcement (stable text, speakers)
-    remains the session guard's job: events reaching this reducer through
-    :class:`TranscriptionSession` are already guard-filtered, so these
-    checks fire only for raw non-compliant streams.
-
-    Timestamp handling: many engines (for example, Qwen3 streaming) emit no timestamps.
-    The engine's measurement is stored VERBATIM -- a missing ``start``/``end``
-    stays ``None`` on the reduced :class:`~standard_asr.contract.results.Segment`
-    (``timestamp_status`` derives from the values; nothing is fabricated and
-    there is no side-channel marker) -- and the reducer keeps the reading
-    order the engine announced, timed or not.
+    The reducer remembers retired IDs and checks positions in a replacement. It assumes the
+    session has checked stability, speaker labels, closed segments and the end of the stream. For
+    instance, a standalone reducer can replace a closed segment or accept a final after ``done``.
+    Use :func:`check_event_sequence` to check a recording for protocol violations before replaying
+    it.
     """
 
     def __init__(self) -> None:
-        """Initialize an empty reducer."""
+        """Start with no segments, detected language or diagnostics."""
         self._segments: dict[str, Segment] = {}
         self._ledger = _ReadingOrderLedger()
         self._retired: set[str] = set()
@@ -1069,20 +994,21 @@ class StreamReducer:
         return None
 
     def add(self, event: TranscriptionEvent) -> None:
-        """Incorporate one event into the running result.
+        """Apply the next event in delivery order.
 
-        State commits only on the ADMITTED path: every suppression below
-        returns before the method's tail, and the sticky
-        ``detected_language`` is committed at that tail -- so a suppressed
-        event changes nothing, not even session-level metadata (the same
-        admitted-only commit discipline the session guard applies to its
-        ``audio_processed_until`` cursor). Committing the language on entry
-        let a suppressed supersede's ``detected_language`` rewrite
-        ``result()`` while the event itself was refused -- an event stream
-        and its reduction silently disagreeing about what happened.
+        A partial reserves a position. A final replaces the whole segment at that position,
+        including its words, times and speaker. Repeat any details you want to keep on a closed
+        final. When the speaker is missing, :func:`synthesize_segment_speaker` chooses from the
+        word labels.
+
+        A replacement retires the old IDs, discards their segments and reserves the new positions.
+        If the old positions are unknown, retired or out of order, or a new ID has already
+        appeared, the reducer ignores the event and records a diagnostic. It does the same for a
+        partial or final on a retired ID. These diagnostics have no size limit.
 
         Args:
-            event: The event to incorporate.
+            event: One event, including progress, errors and the terminal event. Any accepted
+                event can update the detected language.
         """
         if event.type == "partial" and event.segment_id is not None:
             # A partial commits no text here, but it DECLARES the segment:
@@ -1167,54 +1093,29 @@ class StreamReducer:
 
     @property
     def detected_language(self) -> str | None:
-        """The sticky session-level detected language reduced so far.
+        """The last language reported on an accepted event, or ``None`` if none has been reported.
 
-        The last non-``None`` ``detected_language`` carried by an ADMITTED
-        event (a suppressed event never commits one). This is the same value
-        :meth:`result` reports; exposed separately so a caller holding a
-        live reducer (for example, the session's terminal-event funnel) can read it
-        without building a full intermediate result.
-
-        Returns:
-            The sticky language tag, or ``None`` when no admitted event has
-            carried one.
+        An omitted value leaves the language unchanged. Even a partial can set it, and withdrawing
+        that segment does not undo the detection.
         """
         return self._detected_language
 
     def result(self) -> TranscriptionResult:
-        """Build the reduced transcription result.
+        """Build the transcript from the surviving finals in reading order.
+
+        Call this at any time. A partial or a reserved position without a final contributes no
+        text. A later replacement can remove a final from the next result.
 
         Returns:
-            A :class:`TranscriptionResult` from the committed segments, in
-            the ledger's reading order: the order in which the engine first
-            announced each segment, with supersede replacements IN PLACE.
-            The reducer never re-sorts by time. ``text`` is the segment
-            texts concatenated in that order with no separator, so it keeps
-            every space the engine sent, a leading one included. When any
-            retained segment lacks a full measured span
-            (``timestamp_status != "measured"``), the result carries the
-            aggregate ``segment_timestamps_unavailable`` warning diagnostic;
-            the per-segment truth is the nullable ``start``/``end`` values
-            themselves (consumers such as the SRT/VTT renderers read those,
-            never a marker, and never value-sniff). Suppression diagnostics
-            recorded by :meth:`add` (order-integrity violations of a raw
-            non-compliant stream) are included first.
+            A :class:`TranscriptionResult` with the segment texts joined without a separator. The
+            segment list is empty when there are no finals. The word list concatenates all
+            available word lists in order. It is ``None`` if no segment supplies one, and can be
+            empty if a segment supplies an empty list.
 
-            ``segments`` is ALWAYS a list -- ``[]`` for an empty session
-            (silence, a fresh reducer, or every segment retired by pure
-            deletion), never ``None``: the reducer performed the segment
-            lifecycle, so emptiness is the spec's "requested but empty"
-            state, and the renderers' null rule (``None`` + non-empty text
-            synthesizes a whole-text fallback cue; ``[]`` renders zero
-            cues) depends on the distinction being kept on the wire.
-
-            ``words`` is the retained segments' words, concatenated in the
-            same reading order (spec TR.4), or ``None`` when no retained
-            segment carries a ``words`` list. The reducer has no other
-            source of words and never sees the request, so ``None`` here
-            means only that no retained segment carries words. It does
-            not show that word timestamps were not requested: a silent
-            session that requested them also gives ``None``, not ``[]``.
+            The result includes the latest detected language and all diagnostics for events the
+            reducer ignored. If any surviving segment lacks a start or end, it also includes one
+            ``segment_timestamps_unavailable`` warning. For diagnostics the session itself
+            recorded, call :meth:`TranscriptionSession.diagnostics`.
         """
         order = [sid for sid in self._ledger.order() if sid in self._segments]
         segments = [self._segments[sid] for sid in order]

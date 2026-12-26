@@ -258,8 +258,9 @@
 | `src/standard_asr/renderers.py` | 字幕輸出 | 聲稱引擎專屬字幕必須使用固定鍵，省略空白邊界 | 重寫 SRT 與 WebVTT 的格式、選項及例外 | 極短時長、無法表示的毫秒與標記 |
 | `docs/content/reference/subtitles.md` | 查詢字幕策略 | 缺乏可比較的實際輸出 | 同一結果比較三種策略，連到 TR.6 | 逐字比對兩種檔案，檢查錯誤物件 |
 | `src/standard_asr/contract/exceptions.py` | 例外類別、原因及欄位 | 把部分錯誤限於嚴格模式、批量或仍存活的會話 | 重寫各錯誤、實例欄位、處理範圍及字幕統計 | 1,226 項含錯誤、會話、設定和伺服器測試 |
-| `docs/content/reference/events.md` | 事件與字幕的即時或事後解讀 | 與長篇生命週期混在一頁 | 將五個公開成員自 streaming.md 移入，示範畫面與結果的差異 | 21 頁範例與 1,200 個舊錨點，待事件原始說明複讀 |
+| `docs/content/reference/events.md` | 事件與字幕的即時或事後解讀 | 與長篇生命週期混在一頁 | 移入五個公開成員。區分字幕、逐字稿及合規重播，附兩組可執行範例 | 完整事件、截斷錄製和違規順序三組實測 |
 | `docs/content/reference/interface.md` | 應用程式呼叫引擎 | 先前靠套件重匯出，看不到完整的協議與檢查 | 以接受現有引擎的兩個函式說明批量和增量輸入 | 範例外掛讀 WAV，兩個模型建議相同的 16 kHz 格式，但僅其一能接收即時輸入 |
 | `docs/content/reference/engine-base.md` | 實作外掛 | 公開方法和要覆寫的方法混在一起 | 整個 EngineBase 從 interface.md 單獨列出，內含格式檢查 | 比較 8 kHz 與 16 kHz，兩種書籤模式均通過 |
 | `src/standard_asr/runtime/interface.py` | 協議、基底類別與輔助函式 | 把結構型別說成合規，缺實例檢查和取消限制 | 重寫 30 個說明，區分誰驗版本、何時補輸出與處理錯誤 | 987 項含教材與介面，錯誤型別、嚴格策略、執行緒實測 |
 | `tests/test_dump_api.py` | 參考頁與公開介面核對 | 簽名或欄位遺失時缺少回歸檢查 | 新增欄位、外掛方法、常數、換行和真實簽名檢查 | 在完整開發環境執行 |
+| `src/standard_asr/runtime/streaming.py` | 事件、非同步會話、同步橋接 | 將顯示和重播說成完整校驗，未區分會話與引擎限制 | 先寫事件、穩定文字與兩種歸約方法 | 18 個 docstring、共享案例、違規事件與語法樹。會話待核 |
