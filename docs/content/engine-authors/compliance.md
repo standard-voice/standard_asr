@@ -54,6 +54,12 @@ standard-asr compliance run my-engine/live --include-bridge --bridge-timeout 15
 
 The check can open a real connection. The timeout applies separately to setup and to the synchronous run. A terminal error counts as termination. Test a real recording separately. Inspect a timeout before diagnosing a deadlock. Model initialization and cleanup can each be slow. See the [CLI reference](../specification/cli.md#bridge-check) for skips and exit codes.
 
+#### A format check passes but the session fails {#managed-format}
+
+If you see `streaming_input_without_wire_encodings`, check how callers open the session. With `wire_encodings=None` the core skips the encoding check. It can recommend `pcm_s16le` without ever opening a session.
+
+The CLI passes the recommendation to `start_transcription(audio_format=...)`. If your plugin accepts chunks only after a call with no arguments, the regular checks can pass and `--include-bridge` can report `sync_bridge_raised`. Test the [call your plugin accepts](../reference/engine-checks.md#check-shutdown) separately. The [WebSocket server](../specification/websocket.md#ws-4-1-1) always supplies a format. To support those clients, accept an explicit format and declare the encodings you can read.
+
 ## Test recorded output {#recorded-output}
 
 The two checks below inspect data you supply. Neither runs as part of the CLI. The script itself runs both transcription paths using the local `LiveEnglish` example. Save it as `check_output.py` next to the same `speech.wav` and run `python -I check_output.py`.

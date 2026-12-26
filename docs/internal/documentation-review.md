@@ -53,6 +53,7 @@
 
 ### 串流中的順序和終態
 
+- **不帶格式才能開的會話。** 原 AI §3.2 的 `wire_encodings=None` 既指不限編碼，也容許外掛自行管理格式。[#45 補充](https://github.com/standard-voice/standard_asr/issues/45#issuecomment-5167503497) 已指出差異。讓 `tests/test_asr_interface.py` 的 `_StreamEngine` 具備完整設定與中繼資料，只在傳入格式時拒絕。無參呼叫到 `done`，`check_sync_bridge(engine.start_transcription, engine=engine)` 通過。CLI `compliance run` 回 0，加 `--include-bridge` 回 1 與 `sync_bridge_raised`。WebSocket 省略格式得 `bad_request`，明傳得 `unsupported`。見 `toolchain/cli.py:1833`、`toolchain/server.py:786`。補應用與合規指南、API、CLI 和 WebSocket 說明。待決是否另宣告可省略或必須省略格式。
 - **緩衝合併。** 原 ST §6.4 要保留進度。`runtime/streaming.py` 的 `_CoalescingBuffer` 把同段 1 秒再無值合成無值。慢讀時依序送 `a=1,b=2,a=3` 可能讀到 3、2。現場無診斷，`check_event_sequence` 才報 `audio_cursor_decreased`。語言改送 `en,fr,null`，結果和終態可能為 `en`。在[合併欄位](../content/specification/streaming-sessions.md#partial-fields)、進度和 JSON 指南提示。要決定合併時如何同時保持段落位置、時間與最後明示的語言。
 - **容量和失敗。** 同一緩衝區容量 1，兩段暫稿觸發 `backpressure`，25 則定稿或可恢復錯誤都能送達。不可丟事件會繼續佔用記憶體。輸入端的失敗標記也得由引擎讀到才有 `input_source_error`。ST §6 與會話指南要求讀者並行讀寫，說明不能假設有硬上限。要決定何時阻塞或終止。
 - **截止時間。** 原 ST §6.1 同時說耗盡後有期限、任一事件重置期限。設定 `done_timeout=0.05` 並發十次進度，約 0.124 秒仍正常結束。加 `max_idle=0.07` 得 `stream_stalled`。`_open` 用 0.08 秒而總限 0.01 秒，開始迭代才得 `session_timeout`。列明計時起點與重置條件。要決定是否另限收尾時間、是否拒絕無窮大。

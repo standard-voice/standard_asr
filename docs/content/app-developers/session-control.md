@@ -61,7 +61,7 @@ def open_input(engine: StandardASR, limits: StreamDeadlines | None = None):
 
 Configure your source to match the returned `fmt`. If your source has a fixed format, you can instead pass an `AudioFormat` with its actual sample rate and encoding. `UnsupportedFeatureError` means you need a conversion or another engine. The session takes mono audio. See the [format requirements](../specification/streaming.md#recommended-format).
 
-Some plugins manage the format themselves and document a call to `start_transcription()` without either audio argument. A recommendation alone cannot tell you whether to use this form. See [issue 45](https://github.com/standard-voice/standard_asr/issues/45).
+If `engine.properties.wire_encodings` is `None`, check the plugin's instructions. The core can recommend `pcm_s16le` even when a plugin manages its own format and expects `start_transcription()` without either audio argument. The [current declaration cannot distinguish those cases](https://github.com/standard-voice/standard_asr/issues/45#issuecomment-5167503497). Use the plugin's documented format for the chunks.
 
 Pass [request options](./request-options.md) as `params` when opening either kind of session. They apply throughout the session. `bind_session_capabilities` enables checks against the engine's declarations for plugins that implement the protocol directly. You can call it on every session. `EngineBase` already performs this step.
 

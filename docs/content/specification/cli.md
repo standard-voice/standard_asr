@@ -158,6 +158,8 @@ The command names two checks you still need to run in Python. Use [`check_event_
 
 An unsupported session or an engine with neither incremental input nor a recommended format can yield a passing `sync_bridge_not_applicable` warning. An engine that claims incremental input but recommends no usable format fails the check.
 
+When the engine recommends a format, the CLI passes it as `audio_format`. If an engine declares incremental input but rejects that call with `UnsupportedFeatureError`, the check fails with `sync_bridge_raised`. The CLI does not retry [without a format](../engine-authors/compliance.md#managed-format).
+
 #### Reading a compliance report {#compliance-report}
 
 A skip leaves behavior unverified. Factories with required arguments and factories that raise `ConfigurationRequiredError` because settings are absent skip instance checks. Other configuration failures fail compliance.

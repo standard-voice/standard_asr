@@ -44,4 +44,6 @@ def check_shutdown(engine: StandardASR) -> ComplianceReport:
     )
 ```
 
+If the plugin opens a session without arguments, call `check_sync_bridge(engine.start_transcription, engine=engine)`. Pass the method itself so the check can create the session and time its setup. A pass here leaves the [explicit format used by the CLI](../engine-authors/compliance.md#managed-format) untested.
+
 The check ends input without sending a chunk. If setup or shutdown times out, inspect the engine logs and try a longer `timeout`. A session can also end promptly with an error. Use [recorded output](./compliance.md#check_event_sequence) to test the events and the [synchronous wrapper](./sync.md) to handle failures in your application.

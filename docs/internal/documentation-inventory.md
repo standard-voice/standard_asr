@@ -64,7 +64,7 @@
 | `docs/content/engine-authors/streaming.md` | ＋讓引擎接收即時音訊 | 整段與增量輸入的責任混淆 | 兩種輸入、同一會話類別 | 真實辨識與可控制測試，含不完整取樣 |
 | `docs/content/engine-authors/events.md` | ＋送出正確更新 | 穩定、替換和錯誤條件散落 | 依時間順序重排，連 ST 與應用重播 | 與應用及首頁逐事件相同，合規、順序及終態 |
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 說明名稱、註冊與封裝。補測試者安裝、發佈和維護，合規移到 compliance.md | 跨目錄交付、無模組、版本升級、索引無可用核心及實際辨識。未上傳 |
-| `docs/content/engine-authors/compliance.md` | ＋外掛行為驗證 | 原測試留白 | 重現宣告錯誤、檢查設定與修復，區分執行及錄製驗證 | 錄音、略過、錯鍵及三種設定失敗重裝後複驗。兩個計畫旗標均退出 2 |
+| `docs/content/engine-authors/compliance.md` | ＋外掛行為驗證 | 原測試留白 | 重現宣告錯誤、檢查設定與修復，區分執行及錄製驗證 | 錄音、略過、錯鍵、三種設定失敗重裝後複驗、自管格式。兩個計畫旗標退出 2 |
 | `docs/examples/pocketsphinx/my_engine.py` | ＋比較錄音與串流辨識 | 不能把固定測試回傳當作真實逐字稿 | 整理兩種預設，拿掉固定回應，使用 from_env | 獨立環境真實錄音與 CI 替身 |
 | `docs/examples/pocketsphinx/pyproject.toml` | ＋直接安裝教學結果 | 從三篇作者文件組合檔案妨礙試用 | 獨立套件，只註冊兩個辨識預設 | 建置、安裝、pip check、CLI 合規 |
 
@@ -101,7 +101,7 @@
 | `docs/content/reference/negotiation.md` | ＋判斷輸入是否適用 | 類型相容容易被誤認為可以成功解碼 | 放入缺檔路徑與實際轉換兩個例子 | 兩段 Python 和 186 組矩陣通過 |
 | `docs/content/reference/waveforms.md` | ＋重採樣與 WAV 寫入 | 檔頭頻率容易誤解成改變取樣率 | 補雙聲道上傳與長度差異 | 實跑 Python、兩種後端及網站 |
 | `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 區分註冊、錄製與實際呼叫。檢查指定名稱，解釋報告何時會通過 | 365 項相關測試、wheel 內三個模型、名稱錯誤和失敗終態 |
-| `docs/content/reference/engine-checks.md` | ＋已設定好的引擎 | 原頁裡測錄製和會呼叫服務的檢查混雜 | 將實例和同步會話測試與其輔助型別移入此頁 | 以 wheel 中的串流引擎和批量引擎執行 |
+| `docs/content/reference/engine-checks.md` | ＋已設定好的引擎 | 原頁裡測錄製和會呼叫服務的檢查混雜 | 將實例和同步會話測試與其輔助型別移入此頁 | wheel 中兩類引擎及只接受無參開啟的測試引擎 |
 | `docs/content/reference/cli.md` | ＋從 Python 使用指令與診斷 | 遺漏 CLI 和 doctor 的介面 | 新增解析、狀態和診斷讀法 | 379 項相關檢查和兩種環境 |
 | `docs/content/reference/server.md` | ＋自行部署和驗證請求 | 只有 CLI 和協議入口 | 新增嚴格發現的應用工廠與可攜選項範例 | Uvicorn、上限兩側與 18 組 FastAPI 和 Pydantic 版本 |
 | `docs/content/reference/redaction.md` | ＋傳回欄位問題與記錄例外 | 容易誤傳 Pydantic 輸入 | 用拒絕欄位示範客戶端細節，連至維運差異 | 344 項相關測試含伺服器與範例 |

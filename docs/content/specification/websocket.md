@@ -30,7 +30,7 @@ Once the socket opens, the client MUST send exactly one configuration frame as J
 
 This example describes signed 16-bit little-endian PCM at 16 kHz, with one channel. The client supplies the format of the actual bytes it sends. Both the top-level object and `audio_format` reject unknown keys. The server MUST NOT silently start with default options after a typo such as `optinos`.
 
-- `audio_format` is required. Its `encoding` MUST be one of the engine's `wire_encodings`. The Python implementation trims and lowercases the name. An engine that omits its list leaves that check to the engine itself.
+- `audio_format` is required. Its `encoding` MUST be one of the engine's `wire_encodings`. The Python implementation trims and lowercases the name. An engine that omits its list leaves that check to the engine itself. The server always passes the format when opening a session. A plugin that [only accepts a call without a format](../engine-authors/compliance.md#managed-format) cannot stream through this endpoint.
 - `sample_rate` is a required positive integer in Hz. `channels` is a positive integer that defaults to 1. The standard streaming interface accepts mono input. It neither mixes channels nor resamples chunks. An engine can require an exact rate. See [AI R7.2](./audio-input.md#ai-r7-2).
 - `options` may be absent, `null`, or a [portable request object](./server-api.md#portable-options). Check the model's `streaming` declarations and read diagnostics to see [which options took effect](./server-api.md#effective-options). The settings apply to the whole session. Engine configuration and `provider_params` cannot be sent here.
 
