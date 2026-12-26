@@ -8,7 +8,7 @@ api_module:
 
 # Streaming audio and PCM {#standard_asraudiowire}
 
-Ask the engine for `recommended_wire_format()` before opening a session. If it returns `None`, check the engine's requirements before choosing a format. The core does not resample incoming frames or mix channels for you.
+Check [whether the engine takes live input](./interface.md#before-sending-microphone-audio) before asking for `recommended_wire_format()`. Even a batch engine can return a format. If it returns `None`, check the engine's requirements before choosing a format. The core does not resample incoming frames or mix channels for you.
 
 This example assumes the engine accepts mono audio at 16 kHz in `pcm_s16le`. The bytes contain three samples and no WAV header.
 

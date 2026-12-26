@@ -35,7 +35,7 @@ The installed package is `std-my-engine`. An application selects the model key `
 
 ## Minimal batch engine
 
-Save this entire block as `my_engine.py`.
+Save this entire block as `my_engine.py`. The [base class reference](../reference/engine-base.md) describes which methods to implement as you add features.
 
 ```python
 from typing import Any, ClassVar, Literal

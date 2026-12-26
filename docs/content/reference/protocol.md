@@ -8,7 +8,7 @@ api_module:
 
 # Protocol checks
 
-[Creating an engine through the registry](./discovery.md#ModelRegistry.create) checks compatibility. If you load an engine yourself, call `standard_asr.require_engine_protocol(engine)` before using it. The functions here let you check a version string or inspect the result of one method.
+[Creating an engine through the registry](./discovery.md#ModelRegistry.create) checks compatibility. If you load an engine yourself, call [`standard_asr.require_engine_protocol(engine)`](./interface.md#require_engine_protocol) before using it. The functions here let you check a version string or inspect the result of one method.
 
 ## Check a version string
 

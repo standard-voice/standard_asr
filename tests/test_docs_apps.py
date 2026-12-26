@@ -176,6 +176,27 @@ def test_first_transcription(recording: None, capsys: pytest.CaptureFixture[str]
     assert any(line.startswith("audio_conversion ") for line in lines)
 
 
+def test_interface_examples_require_live_input_before_using_a_format(recording: None) -> None:
+    """A batch engine can recommend a format but cannot accept microphone audio."""
+    path = "reference/interface.md"
+    namespace: dict[str, Any] = {}
+    for program in _examples(path):
+        exec(compile(program, path, "exec", dont_inherit=True), namespace)
+
+    class BatchOnly(SampleEngine):
+        declared_capabilities: ClassVar[Capabilities] = Capabilities(batch=BatchCapabilities())
+
+    engine = SampleEngine()
+    batch = BatchOnly()
+    result = namespace["transcribe_file"](batch, "speech.wav")
+    assert result.text == "Decoded 16000 samples"
+    recommended = batch.recommended_wire_format()
+    assert recommended is not None
+    assert namespace["microphone_format"](engine) == recommended
+    with pytest.raises(ValueError, match="accepts live audio"):
+        namespace["microphone_format"](batch)
+
+
 def _run_guide(name: str) -> dict[str, Any]:
     path = f"app-developers/{name}.md"
     programs = _examples(path)

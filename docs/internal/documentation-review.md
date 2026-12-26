@@ -389,3 +389,11 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 `runtime.streaming` 的 40 個公開名稱原本擠在同一篇。使用者查 `supersede` 和驅動會話是兩個不同的問題。`docs/site/lib/api.ts` 原本要求模組和頁面一一對應，改讓一個主頁收錄未指定的成員，其他頁可依 `api_members` 取走完整的函式或類別，重複或找不到的名稱會使建置失敗。這項選擇保留單一 Python 定義，新增成員也不會因為沒列在選取清單而消失。
 
 在 `reference/events.md` 重播最後一個片段只有 `partial` 的例子。重新匯出，比對基準的 1,200 個內容錨點，全數留有可達目標。Chromium 360 像素分別測試 JavaScript 開關、舊模組的欄位、函式與方法書籤。開啟時自動換頁保留查詢字串，關閉時有可點選的連結。以三種匯入路徑搜尋，確認到達同一個定義。全站 Markdown 只有一份 `TranscriptionEvent.supersede` 標題。`check-export.mjs` 新增移動成員與原書籤檢查。
+
+## 結構型別、引擎契約和呼叫順序
+
+基準 `runtime/interface.py:98` 說只要物件有成員就合規。實測替身的每個方法都回傳字串，仍能通過 `isinstance(..., StandardASR)`。只要 `properties` 和宣告版本正確，`require_engine_protocol` 也能通過。依 AR.1 和合規檢查，拆成 `reference/interface.md` 給應用程式、`reference/engine-base.md` 給作者，各自說明應用程式與引擎的義務。
+
+- 實測教材的批量外掛 `my-engine/base`。推薦格式為單聲道、16 kHz 的 `pcm_s16le`，`streaming_input` 仍為 `False`。嚴格與盡力處理都拒絕增量會話。兩種設定的工件檢查都略過不支援的提示詞並附診斷，嚴格設定在批量轉寫才拒絕它。依 ST §3、AR.2、`runtime/interface.py` 的模式檢查和 `tests/test_docs_apps.py`，將這兩種「有值仍不能直接使用」的情況寫入例子。
+- 使用等待訊號才結束的 `_transcribe` 替身。取消 `transcribe_async` 的等待後收到 `CancelledError`，工作執行緒仍然在跑，釋放訊號後才完成。依 `asyncio.to_thread` 實作，補上重試與資源競爭的風險，未承諾取消底層服務請求。這是 `EngineBase` 的行為，其他實作可能不同。
+- `EngineBase.start_transcription` 建立會話時若外掛覆寫了保留欄位，`_ensure_reserved_attrs_checked` 拋出 `TypeError`。這和回傳類別錯誤時的 `EngineContractError` 要分開處理。另核對初始診斷、有效能力、明確設的期限覆寫順序，以及 `finalize_result` 只處理文字一致性和缺失詞列表，單獨呼叫不補說話人。

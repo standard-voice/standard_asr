@@ -10,7 +10,7 @@ api_module: standard_asr.contract.results
 
 ## Check a result before using its details
 
-Suppose an engine supplied two words inside a segment but forgot the combined word list. Construction succeeds because the transcript is still usable. The first check below reports what is missing. `finalize_result` also returns a result with the available words.
+Suppose an engine supplied two words inside a segment but forgot the combined word list. Construction succeeds because the transcript is still usable. The first check below reports what is missing. [`finalize_result`](./interface.md#finalize_result) also returns a result with the available words.
 
 ```python
 from standard_asr import Segment, TranscriptionResult, Word, finalize_result

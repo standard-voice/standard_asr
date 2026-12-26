@@ -1,23 +1,11 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The Standard ASR engine interface (Protocol + ABC).
+"""Transcribe a recording or open a live session with a Standard ASR engine.
 
-This module assembles the scattered pieces (config, properties, capabilities,
-runtime params, result model, audio negotiation) into the single authoritative
-engine contract. Two complementary forms are provided:
-
-* :class:`StandardASR` -- a structural :class:`typing.Protocol` describing the
-  public surface every engine exposes. Use it for typing and ``isinstance``
-  checks against any compliant engine, however implemented.
-* :class:`EngineBase` -- an abstract base class that implements the public
-  ``transcribe`` as a *template method*: it coerces the input, negotiates and
-  executes the audio conversion, gates parameters against capabilities, calls
-  the engine's :meth:`EngineBase._transcribe`, and attaches diagnostics. ASR
-  authors subclass it and implement only the model-specific bits.
-
-The negotiation / conversion / gating pipeline runs in the standard layer
-(:class:`EngineBase`), so authors get consistent, correct behavior for free.
+Use :class:`StandardASR` as the type of an engine in application code. In a plugin, subclass
+:class:`EngineBase` to reuse request checks, audio preparation, diagnostic handling and the
+asynchronous batch method. An implementation can also satisfy the protocol directly.
 """
 
 from __future__ import annotations
@@ -95,27 +83,25 @@ if TYPE_CHECKING:
 
 @runtime_checkable
 class StandardASR(Protocol):
-    """Structural protocol for a Standard ASR engine.
+    """The interface an application can rely on across engines.
 
-    Any object exposing these members is a compliant engine, regardless of how
-    it is implemented. The protocol describes the *full* public surface every
-    engine exposes -- batch (:meth:`transcribe` / :meth:`transcribe_async`) and
-    the streaming entry point (:meth:`start_transcription`). ``start_transcription``
-    is always present; streaming support itself is optional, so a batch-only
-    engine raises :class:`~standard_asr.contract.exceptions.UnsupportedFeatureError` from
-    it. Because the surface is complete, callers (for example, the server) can type an
-    engine as ``StandardASR`` and call the streaming entry point without a cast.
+    A conforming object supplies these members and follows the protocol's behavior. An
+    ``isinstance`` check can detect missing members. It cannot check their signatures, return
+    values or behavior. Every engine exposes the streaming methods, including engines that reject
+    streaming requests.
 
-    Gate ownership: the ``ProtocolCompatibilityError`` raises documented on
-    the members below are kept by the standard's own checks -- they are not
-    a duty every implementation's method body carries.
-    ``ModelRegistry.create()`` refuses an engine on an unsupported protocol
-    line before callers can reach these members, and ``EngineBase`` checks
-    again at each entry as a second net; an implementation built directly on
-    this protocol does not have to repeat those checks. A host that obtains
-    an engine without the registry (direct construction, a custom loader,
-    injection) MUST run :func:`require_engine_protocol` on the object once
-    before using it (AR.1).
+    :meth:`~standard_asr.plugins.discovery.ModelRegistry.create` checks the engine's protocol
+    version. If you obtain an engine elsewhere, call :func:`require_engine_protocol` before using
+    it. The version errors documented below describe the checks the core provides. An independent
+    implementation can rely on the host to check once.
+
+    Attributes:
+        properties: Input kinds, languages, protocol version and other fixed properties of the
+            preset.
+        declared_capabilities: Features the preset can support across configurations. Use
+            :meth:`supports` for the configured instance.
+        declared_metadata: Additional declarations, including whether the preset manages model
+            files.
     """
 
     properties: ClassVar[BaseProperties]
@@ -124,78 +110,66 @@ class StandardASR(Protocol):
 
     @property
     def config(self) -> BaseConfig[str]:
-        """The engine's runtime configuration.
+        """The configuration this engine uses.
 
-        Declared as a READ-ONLY property, not a mutable attribute: a mutable
-        protocol member is invariant under strict typing, so a real engine
-        annotating its own subtype (``config: WhisperConfig``) would not be
-        structurally assignable to ``StandardASR`` without a cast -- defeating
-        the protocol's own no-cast promise above. Read-only makes the member
-        covariant (any engine's narrower config satisfies it), and matches
-        intent: config is constructor-injected; callers never reassign it
-        through the protocol. Implementations satisfy this with a plain
-        (even mutable) instance attribute -- no ``@property`` required.
-
-        Returns:
-            The engine's config instance.
+        Read settings here. Create a new engine to change them. An implementation can expose a
+        more specific configuration type through this read-only interface.
         """
         ...
 
     def transcribe(
         self, audio: AudioInputLike, params: RuntimeParams | None = None
     ) -> TranscriptionResult:
-        """Transcribe a complete audio input.
+        """Transcribe a complete recording and return one result.
+
+        Read ``result.text`` for the transcript. Check ``result.diagnostics`` for audio
+        conversions or options the engine could not apply. Use :meth:`start_transcription` for
+        intermediate results.
 
         Args:
-            audio: The audio to transcribe (any :data:`AudioInput` variant or a
-                coercible bare value).
-            params: Per-request runtime parameters.
+            audio: An audio input or a value the library can interpret as one. For example, pass a
+                local path or an array with its sample rate.
+            params: Options for this request. Omitting them uses the defaults in
+                :class:`~standard_asr.contract.params.RuntimeParams`.
 
         Returns:
-            The transcription result.
+            A :class:`~standard_asr.contract.results.TranscriptionResult`, including optional
+            segment, word and channel details.
 
         Raises:
-            ProtocolCompatibilityError: If the engine's declared protocol
-                line is not supported by this core (checked before any work).
-            ConfigError: On an invalid language configuration VALUE
-                (``default_language`` malformed or not selectable) -- fixable
-                by whoever supplies the config.
-            EngineContractError: On an engine-declaration defect -- a
-                declared language axis with no ``default_language`` (IC.6),
-                or a malformed declared selectable/detectable tag.
-            IncompatibleAudioInputError: If no conversion path exists.
-            UnsafeAudioUrlError: If an ``AudioUrl`` fails the SSRF policy.
-            AudioProcessingError: On a decode / size / missing-sample-rate
-                failure in the conversion pipeline.
-            UnsupportedFeatureError: In strict mode, on an unsupported parameter,
-                a non-selectable ``language``, or a valid-but-unreachable
-                candidate list (non-detectable candidate / over-``max``).
-            InvalidProviderParamError: On wrong ``provider_params`` (swap-safety).
-            ValueError: On a malformed or ``"auto"`` candidate-language entry
-                (a caller code bug; raises independent of strict/best_effort).
-            ArtifactUnavailableError: When required inference artifacts cannot
-                support recognition under the current policy.
-            ArtifactAcquisitionError: When an allowed implicit acquisition
-                attempt fails before recognition.
-            TranscriptionError: On an engine-execution failure.
+            ProtocolCompatibilityError: The engine declares an incompatible protocol version.
+            ConfigError: A setting is invalid, such as a default language the model cannot select.
+            EngineContractError: An engine declaration or return value violates the protocol.
+            UnsupportedFeatureError: The request asks for a feature, language or value the engine
+                rejects.
+            InvalidProviderParamError: The selected engine cannot use the supplied provider
+                parameters.
+            ValueError: The language data is malformed, for example a candidate list containing
+                ``"auto"``.
+            IncompatibleAudioInputError: No conversion can deliver the input to this engine.
+            UnsafeAudioUrlError: The URL fails the audio URL policy.
+            AudioProcessingError: The library cannot process the recording, for example because it
+                exceeds a size limit.
+            ArtifactUnavailableError: Required files are unavailable.
+            ArtifactAcquisitionError: An attempt to obtain files during inference failed.
+            TranscriptionError: The engine failed during inference.
         """
         ...
 
     async def transcribe_async(
         self, audio: AudioInputLike, params: RuntimeParams | None = None
     ) -> TranscriptionResult:
-        """Asynchronously transcribe a complete audio input.
+        """Await a complete transcript.
+
+        Use this in asynchronous code when you need one result at the end. It accepts the same
+        inputs and reports the same failures as :meth:`transcribe`.
 
         Args:
-            audio: The audio to transcribe (any :data:`AudioInput` variant or a
-                coercible bare value).
-            params: Per-request runtime parameters.
+            audio: Complete recording.
+            params: Options for this request.
 
         Returns:
-            The transcription result.
-
-        Raises:
-            Exception: The same exception set as :meth:`transcribe`.
+            The completed :class:`~standard_asr.contract.results.TranscriptionResult`.
         """
         ...
 
@@ -207,73 +181,62 @@ class StandardASR(Protocol):
         audio: AudioInputLike | None = None,
         deadlines: StreamDeadlines | None = None,
     ) -> TranscriptionSession:
-        """Open a streaming transcription session.
+        """Create a session to read events as the engine works.
 
-        Always present on a compliant engine, but streaming itself is optional:
-        a batch-only engine raises
-        :class:`~standard_asr.contract.exceptions.UnsupportedFeatureError` here. Callers
-        that need streaming should gate on
-        ``supports("streaming_input")`` / ``supports("streaming_output")`` (or be
-        ready to handle the unsupported-streaming error).
+        Enter the returned object with ``async with``. Session creation is synchronous. Opening
+        the session can still fail. Once the producer is running, read error events as well as
+        transcript updates.
+
+        For live audio, check ``supports("streaming_input")`` and pass ``audio_format``. For a
+        complete recording, check ``supports("streaming_output")`` and pass ``audio``. Omitting
+        both asks for incremental input in a format the adapter manages.
 
         Args:
-            audio_format: Wire format for incremental PCM frames.
-            params: Per-request runtime parameters.
-            audio: A complete audio input for whole-input streaming output.
-            deadlines: Application overrides for the session's termination
-                deadlines; explicitly set fields win over the engine's
-                construction-time choices.
+            audio_format: Encoding, rate and channel count of incoming frames. Send bytes in that
+                format. The core does not resample incremental input.
+            params: Options for this session.
+            audio: Complete recording to prepare before opening the session. Do not feed the same
+                audio again.
+            deadlines: Overrides for :class:`~standard_asr.runtime.streaming.StreamDeadlines`.
+                Only fields you set explicitly take precedence over the engine's values.
 
         Returns:
-            A streaming session.
+            An unentered :class:`~standard_asr.runtime.streaming.TranscriptionSession`. Read its
+            event stream once.
 
         Raises:
-            ProtocolCompatibilityError: If the engine's declared protocol
-                line is not supported by this core (checked before any work).
-            ValueError: If both ``audio_format`` and ``audio`` are provided, or
-                on a malformed/``auto`` candidate-language entry (a caller code
-                bug; always raises, independent of strict/best_effort).
-            ConfigError: On an invalid language configuration VALUE
-                (``default_language`` malformed or not selectable).
-            EngineContractError: On an engine-declaration defect -- a
-                declared language axis with no ``default_language`` (IC.6),
-                or a malformed declared selectable/detectable tag.
-            UnsupportedFeatureError: When streaming (or the requested streaming
-                input/output axis) is unsupported, when the wire format is
-                unreachable, or, in strict mode, on an unsupported parameter or
-                a valid-but-unreachable candidate list (non-detectable /
-                over-``max``).
-            IncompatibleAudioInputError: If no conversion path exists for a
-                whole-input streaming ``audio`` value.
-            UnsafeAudioUrlError: If a whole-input ``AudioUrl`` fails the SSRF
-                policy.
-            AudioProcessingError: On a decode / size / missing-sample-rate
-                failure for a whole-input ``audio`` value.
-            InvalidProviderParamError: On wrong ``provider_params`` (swap-safety).
-            ArtifactUnavailableError: When required inference artifacts cannot
-                support session establishment under the current policy.
-            ArtifactAcquisitionError: When an allowed implicit acquisition
-                attempt fails during session establishment.
-            TranscriptionError: When a pydantic ``ValidationError`` escapes the
-                engine's session-construction hook (an invalid model
-                construction is an engine fault, never a request error).
+            ValueError: Both input arguments are present or the request has malformed language
+                data.
+            UnsupportedFeatureError: The engine rejects the streaming mode, frame format or a
+                requested option. A mode or format mismatch still fails under best effort.
+            ProtocolCompatibilityError: The engine declares an incompatible protocol version.
+            ConfigError: The engine configuration is invalid.
+            EngineContractError: A declaration or the type of the returned session violates the
+                protocol.
+            TypeError: The session subclass replaced a reserved attribute during construction.
+            InvalidProviderParamError: The provider parameters do not match this engine.
+            IncompatibleAudioInputError: No conversion can deliver the recording to the engine.
+            UnsafeAudioUrlError: The URL of the recording fails validation.
+            AudioProcessingError: Preparation of the recording failed.
+            ArtifactUnavailableError: The engine needs files it cannot use.
+            ArtifactAcquisitionError: An attempt to acquire files failed.
+            TranscriptionError: The engine's session creation hook raised a validation error.
         """
         ...
 
     def supports(self, dot_path: str) -> bool:
-        """Return whether the capability at ``dot_path`` is supported.
+        """Check a capability on this configured engine.
 
         Args:
-            dot_path: A capability dot-path.
+            dot_path: Path such as ``"streaming_input"`` or ``"batch.word_timestamps"``.
 
         Returns:
-            ``True`` if supported.
+            Whether the feature is supported. Unknown paths give ``False``. Check constraints
+            separately to see whether a particular value is allowed.
 
         Raises:
-            ProtocolCompatibilityError: If the engine declares a protocol
-                line the core does not support -- a capability answer is a
-                semantic interpretation of the declaration and must not be
-                given for a mismatched line.
+            ProtocolCompatibilityError: The version check failed before the core could interpret
+                the declaration.
         """
         ...
 
@@ -281,34 +244,28 @@ class StandardASR(Protocol):
         self,
         context: ArtifactContext | None = None,
     ) -> ArtifactReport:
-        """Inspect inference-artifact readiness without acquiring anything.
+        """Inspect the files one request would need, without downloading or loading them.
 
-        The report describes the moment it was taken -- ready today does
-        not mean ready tomorrow. A ``ready`` artifact can become ``missing``
-        with no action from the application (a cleared cache, an asset the
-        OS cleaned up, a disconnected drive). Check again by calling again:
-        while nothing external changes, repeated calls return the same
-        report (AR.2), so a changed report means something outside the
-        application really changed.
+        Inspection uses best effort for standard parameters and language, even for a strict
+        engine. Check the diagnostics for changes. A ready report cannot guarantee that the files
+        remain available or that the request itself would pass strict checks.
 
         Args:
-            context: Optional request context. ``None`` resolves an engine mode
-                and uses default runtime parameters.
+            context: Mode and request options. With no mode, prefer batch if available, then the
+                sole available mode. Omitting the entire context also uses default request
+                parameters.
 
         Returns:
-            A point-in-time artifact report for the resolved context.
+            An :class:`~standard_asr.contract.artifacts.ArtifactReport`. Missing files and an
+            unknown state can both be successful inspection results.
 
         Raises:
-            ProtocolCompatibilityError: If the engine's declared protocol
-                line is not supported by this core.
-            InvalidProviderParamError: If provider params belong to another
-                engine.
-            ValueError: If request language data is malformed or the explicit
-                mode is not supported by the engine.
-            ConfigError: If engine configuration is invalid.
-            EngineContractError: If engine declarations or hook results violate
-                the protocol.
-            ArtifactStatusError: If native status inspection fails.
+            ArtifactStatusError: Inspection failed unexpectedly.
+            ConfigError: Settings are invalid or the mode cannot be inferred.
+            InvalidProviderParamError: Provider parameters belong to another engine.
+            ValueError: The requested mode is unavailable or the language data is malformed.
+            EngineContractError: A declaration or the status report violates the protocol.
+            ProtocolCompatibilityError: The engine declares an incompatible protocol version.
         """
         ...
 
@@ -319,59 +276,50 @@ class StandardASR(Protocol):
         refresh: bool = False,
         progress: ArtifactProgressCallback | None = None,
     ) -> ArtifactReport:
-        """Acquire inference artifacts explicitly and return fresh status.
+        """Obtain available model files for a request and report the resulting state.
+
+        The initial check can find work even if all required files are ready. An optional file can
+        also be a target. The operation can leave files on disk if it fails. Check the status
+        again before retrying.
 
         Args:
-            context: Optional request context.
-            refresh: Whether to re-resolve unblocked mutable source references.
-            progress: Optional synchronous progress observer.
+            context: Mode and options, resolved as in :meth:`artifact_status`.
+            refresh: Also check unblocked mutable sources for a new version, including ready
+                items.
+            progress: Synchronous callback accepting one progress update and returning ``None``.
+                It can run on another thread. Updates arrive in order without overlap.
 
         Returns:
-            A newly inspected artifact report.
+            A report after acquisition, or the initial report if there was nothing to acquire.
 
         Raises:
-            ProtocolCompatibilityError: If the engine's declared protocol
-                line is not supported by this core.
-            ArtifactStatusError: If preflight or final status inspection fails.
-            ArtifactAcquisitionError: If acquisition is blocked or fails.
-            ArtifactProgressCallbackError: After successful acquisition and
-                status inspection, if the observer failed.
-            EngineContractError: If the engine violates the operation contract.
-            InvalidProviderParamError: If provider params belong to another
-                engine.
-            ConfigError: If engine configuration is invalid.
-            ValueError: If request language data is malformed or the explicit
-                mode is not supported by the engine.
+            ArtifactAcquisitionError: The operation is blocked, an attempt failed or the final
+                check found an unmet requirement.
+            ArtifactProgressCallbackError: Acquisition and the final check succeeded but the
+                callback failed. The error carries the final report.
+            ArtifactStatusError: An initial or final inspection failed.
+            ConfigError: Settings are invalid or the mode cannot be inferred.
+            InvalidProviderParamError: Provider parameters belong to another engine.
+            ValueError: The requested mode is unavailable or the language data is malformed.
+            EngineContractError: A declaration, hook or report violates the protocol.
+            ProtocolCompatibilityError: The engine declares an incompatible protocol version.
         """
         ...
 
     def recommended_wire_format(self) -> AudioFormat | None:
-        """Return a wire :class:`AudioFormat` this engine accepts for streaming.
+        """Suggest a format for incremental audio based on the model's input properties.
 
-        Part of the protocol because it is the documented first step of the
-        streaming journey (README / quickstart / streaming guide all start with
-        it) and the toolchain's sync-bridge runner and gating probes rely on it
-        -- a member every caller is taught to invoke MUST be part of the
-        contract, or a structural engine (and every ``StandardASR``-typed
-        variable) breaks on the standard's own 80% path. The value is purely
-        derivable from the engine's static Properties (see
-        :meth:`EngineBase.recommended_wire_format` for the derivation
-        ``EngineBase`` provides for free) -- deliberately capability-blind:
-        whether a bare-frame session can be OPENED is the
-        ``streaming_input`` capability gate's job inside
-        :meth:`start_transcription`, so a batch-only or output-only engine
-        still derives a format here (callers gate on
-        ``supports("streaming_input")`` first, per the streaming guide).
+        Check ``supports("streaming_input")`` separately. Even a batch-only engine can recommend a
+        format. A recommendation does not convert your microphone samples.
 
         Returns:
-            A wire format the engine's session-establishment guard accepts, or
-            ``None`` when no bare-frame streaming format can be recommended.
+            A mono :class:`~standard_asr.audio.format.AudioFormat` with the required sample rate
+            if set, otherwise the native rate. The first declared encoding wins, with
+            ``"pcm_s16le"`` as the default. A model without a usable rate gives ``None``.
 
         Raises:
-            ProtocolCompatibilityError: If the engine declares a protocol
-                line the core does not support -- the recommendation is
-                derived from the declaration and must not be interpreted
-                for a mismatched line.
+            ProtocolCompatibilityError: The version check failed before the core could read the
+                input properties.
         """
         ...
 
@@ -515,33 +463,21 @@ def _synthesize_result_speakers(result: TranscriptionResult) -> TranscriptionRes
 
 
 def ensure_wire_format_supported(properties: BaseProperties, audio_format: AudioFormat) -> None:
-    """Validate a streaming wire format against an engine's declared Properties.
+    """Check the format of incremental audio before opening a session.
 
-    The standard's session-establishment format rule as a PURE function of
-    ``(Properties, AudioFormat)`` -- the single owner shared by
-    :meth:`EngineBase.ensure_stream_format_supported` (the template's
-    establishment guard) and the compliance suite's
-    ``check_recommended_wire_format`` round-trip. Compliance validating through
-    this function instead of the ``EngineBase`` method keeps the check honest
-    for structural (non-``EngineBase``) engines: the guard method is NOT a
-    ``StandardASR`` protocol member, so calling it on a structural engine
-    raised ``AttributeError`` and mis-reported a fully compliant engine as
-    self-inconsistent.
+    The encoding must be one the engine declares. If ``wire_encodings`` is ``None``, this check
+    skips only the encoding. The core still requires mono audio at an accepted rate. A required
+    sample rate takes precedence even if the model otherwise accepts any rate.
 
-    See :meth:`EngineBase.ensure_stream_format_supported` for the full
-    normative semantics (fail-closed on sample rate and channels; fail-closed
-    on encoding only when ``wire_encodings`` is declared).
+    This function cannot check the actual bytes or whether the engine supports incremental input.
 
     Args:
-        properties: The engine's declared static Properties.
-        audio_format: The wire format the session declared.
+        properties: Input requirements of the preset.
+        audio_format: Format the application plans to send throughout the session.
 
     Raises:
-        UnsupportedFeatureError: If ``wire_encodings`` is declared and the
-            requested encoding is not among them, if the wire ``channels`` is
-            not ``1`` (streaming wire input is mono-only), or if the wire sample
-            rate is not reachable for the engine (fail-closed; the standard
-            does not resample streaming wire frames).
+        UnsupportedFeatureError: The encoding, channel count or sample rate fails its check. The
+            exception's ``param`` names that field.
     """
     props = properties
     wire = props.wire_encodings
@@ -597,67 +533,31 @@ def ensure_wire_format_supported(properties: BaseProperties, audio_format: Audio
 
 
 def bind_session_capabilities(session: TranscriptionSession, engine: StandardASR) -> None:
-    """Give a session the streaming capabilities of the engine that opened it.
+    """Tell a session which event types and fields the engine can supply.
 
-    The session then checks each event it forwards against them. It looks
-    for seven kinds of mismatch, each with its own diagnostic code:
+    Call this after creating a session and before entering it if the engine implements
+    :class:`StandardASR` directly. For :class:`EngineBase` instances this function does nothing
+    because the base class binds its own sessions. A directly constructed session has no such
+    checks until bound.
 
-    * a ``partial`` while ``emits_partials`` is unsupported
-      (``stream_exceeds_emits_partials``);
-    * a ``partial`` with non-empty ``stable_text`` while
-      ``partial_stability`` is unsupported
-      (``stream_exceeds_partial_stability``);
-    * a ``supersede`` while ``re_segments`` is unsupported
-      (``stream_exceeds_re_segments``);
-    * an ``audio_processed_until`` cursor while ``timestamps`` mode is
-      ``none`` (``stream_exceeds_timestamps``);
-    * a non-empty ``words`` list while ``word_timestamps`` is unsupported
-      (``stream_exceeds_word_timestamps``);
-    * a speaker, on the event or on a word, while ``diarization`` is
-      unsupported (``stream_exceeds_diarization``);
-    * at ``done``, a segment that reached ``final`` but not ``closed``, and
-      that no ``supersede`` retired, while ``finality_level`` mode is
-      ``closed`` (``finality_level_not_reached``).
+    The function reads ``effective_capabilities``, including a value supplied by ``__getattr__``.
+    If it is absent or has the wrong type, the function uses ``declared_capabilities``. An
+    exception from an existing property propagates. A tree without a streaming section uses the
+    defaults in :class:`~standard_asr.contract.capabilities.StreamingCapabilities`.
 
-    The session judges each event as the engine sent it, before any
-    repair: a ``partial`` whose stable text the boundary repair empties
-    still counts as carrying stable text. An event the session suppresses
-    for another reason is not checked. The session delivers an event that
-    goes beyond the capabilities unchanged. Removing the field would hide
-    the engine's fault, and dropping a ``supersede`` would leave the
-    retired segments in place and duplicate the replacement text. The
-    session records one warning per code, the first time that code
-    applies, in :meth:`TranscriptionSession.diagnostics`. With
-    ``strict_lifecycle=True``, the first mismatch ends the session instead:
-    a terminal ``error`` event with code ``engine_error`` takes the place
-    of the event. :func:`~standard_asr.compliance.check_event_sequence`
-    runs the same check on a recorded stream.
+    The session compares events with the declared support for partials, stable text, replacements,
+    audio cursors, word timing and speaker labels. At ``done`` it also checks whether every
+    surviving final reached the promised finality. Events suppressed for another reason skip this
+    check. The check uses original values even if a later repair changes a field.
 
-    :meth:`EngineBase.start_transcription` binds the engine's effective
-    capabilities to every session it opens, so for an :class:`EngineBase`
-    this function does nothing. An engine that implements the protocol
-    without deriving from :class:`EngineBase` binds nothing. Call this
-    function after you open a session through such an engine to get the
-    same check; the reference server calls it for every session it opens.
-    A session that nothing binds, such as one constructed directly in a
-    test, is not checked.
-
-    The function reads the engine's ``effective_capabilities`` the
-    ordinary way, so an attribute the engine serves through ``__getattr__``
-    counts. An exception raised while reading it propagates, and the session
-    stays unbound. That includes an ``AttributeError`` raised inside an
-    ``effective_capabilities`` property. The function uses the engine's
-    ``declared_capabilities`` only when the engine has no
-    ``effective_capabilities`` attribute, or the attribute does not hold a
-    ``Capabilities``. A tree with no ``streaming`` domain binds the
-    default ``StreamingCapabilities()``, in which ``emits_partials``,
-    ``partial_stability``, ``re_segments``, ``timestamps``,
-    ``word_timestamps``, and ``diarization`` are unsupported and
-    ``finality_level`` mode is ``final``.
+    By default, each mismatch produces at most one warning per code for the session. The session
+    keeps the event. With ``strict_lifecycle=True`` the first mismatch produces a terminal
+    ``engine_error`` instead. See :meth:`TranscriptionSession.diagnostics` for the warnings and
+    :func:`~standard_asr.compliance.check_event_sequence` for recorded events.
 
     Args:
-        session: The session the engine returned.
-        engine: The engine that opened it.
+        session: Session returned by the engine.
+        engine: Engine that created the session.
     """
     if isinstance(engine, EngineBase):
         return
@@ -680,95 +580,34 @@ def bind_session_capabilities(session: TranscriptionSession, engine: StandardASR
 
 
 def finalize_result(result: TranscriptionResult) -> TranscriptionResult:
-    """Apply the TR.1 text check and the TR.4 words fill to a batch result.
+    """Check a batch transcript and fill missing word lists when possible.
 
-    The function applies two rules of the specification to each view of
-    ``result``. The views are the top level and each ``ChannelResult``.
+    Use this on results from a direct implementation of :class:`StandardASR`.
+    :meth:`EngineBase.transcribe`, the CLI and the reference server already apply it to batch
+    results. Calling it again on the returned result has no effect.
 
-    The text rule: when a view's ``segments`` is a list, the engine MUST
-    build its ``text`` as the segment texts concatenated in list order
-    (spec TR.1). For each view that breaks it,
-    :func:`~standard_asr.contract.results.text_segments_diagnostics`
-    returns one ``text_segments_mismatch`` warning diagnostic. The function
-    attaches it and rewrites nothing: ``text`` and every segment text stay
-    as the engine returned them.
+    For the combined transcript and each channel, the function joins segment texts without
+    separators. A mismatch adds a ``text_segments_mismatch`` warning and preserves both texts. No
+    segment list means there is nothing to compare.
 
-    The words rule: when a segment carries a ``words`` list, even ``[]``,
-    the engine MUST also set the ``words`` of the view that holds the
-    segment (spec TR.4).
-    :func:`~standard_asr.contract.results.missing_words_diagnostics` finds
-    each view whose ``words`` is still ``None``. The function sets that
-    ``words`` to the segments' words concatenated in segment order. A
-    segment whose ``words`` is ``None`` adds nothing, so the filled list
-    holds only the words the segments carry, and is ``[]`` when every list
-    they carry is empty. A result whose top-level ``words`` is ``None``
-    cannot have a channel that carries ``words`` (spec TR.4). So the
-    function fills a channel only when the top-level ``words`` is a list,
-    as the engine set it or as the function filled it. It leaves any other
-    channel as the engine returned it. Each view the rule finds gets one
-    ``flat_words_missing`` warning diagnostic; for a view the function
-    filled, the message says so, and a view it left alone gets the
-    diagnostic that ``missing_words_diagnostics`` returns for it. The rule
-    looks only at whether ``words`` is ``None`` and compares no values. A
-    ``words`` list the engine set, even ``[]``, stays as it is, and the
-    function checks nothing about the words it copies.
+    If a word list is missing but any segment in that view has a list, even an empty one, the
+    function collects the available words in segment order. A channel can receive a list only if
+    the combined transcript also has one after this step. A ``flat_words_missing`` warning says
+    whether the list was filled. Existing lists remain untouched. This check does not verify that
+    the lists correspond, correct their order or infer speakers.
 
-    The function appends each diagnostic unless ``result.diagnostics``
-    already holds an equal one. Equal is pydantic's model equality: the same
-    class, and the same value in every field, ``level`` included. Which
-    fields were set explicitly does not matter, so a diagnostic rebuilt
-    from the reference server's JSON equals the original. An instance of a
-    subclass of :class:`~standard_asr.contract.results.Diagnostic` is not
-    equal to a ``Diagnostic`` with the same values. The diagnostics already
-    there keep their order. Apart from the filled ``words`` and the added
-    diagnostics, nothing changes.
-
-    The function checks no other rule, so the result it returns can still
-    break the specification. For example, nothing checks that the views
-    hold the same segments and words (spec TR.4), or that a view's
-    ``words`` agree with its segments' ``words``. Nothing checks either that
-    the engine put a space wherever one belongs (spec TR.1).
-
-    Calling the function again on the result it returns changes nothing.
-    :meth:`EngineBase.transcribe` calls it on every result it returns, after
-    it merges the diagnostics from parameter gating, language resolution,
-    audio conversion, and the engine itself. So when an engine's
-    ``_transcribe`` returns the result of another engine's
-    :meth:`EngineBase.transcribe`, the application gets each
-    ``text_segments_mismatch`` and ``flat_words_missing`` diagnostic once.
-    The standard layer does not apply these rules inside an engine that
-    implements the protocol without deriving from :class:`EngineBase`. Such
-    an engine, or the code that calls it, should call this function on
-    each result. The reference server's two batch endpoints and
-    ``standard-asr transcribe`` call it on every result.
-
-    The function adds diagnostics and never removes one. If an engine
-    changes ``text`` or the segments of another engine's result and keeps
-    that result's diagnostics, a ``text_segments_mismatch`` diagnostic may
-    no longer describe the result. Its message records the view, the first
-    differing code point index, and both lengths, so it stays accurate only
-    if the change keeps all of them. Such an engine drops those
-    ``text_segments_mismatch`` diagnostics. Calling this function on the
-    changed result then attaches the ones that describe it.
-    :meth:`EngineBase.transcribe` makes that call for an engine that derives
-    from :class:`EngineBase`. Dropping a ``flat_words_missing`` diagnostic
-    is different when its view was filled. The filled ``words`` no longer
-    show that the engine left them out, so no call attaches the diagnostic
-    again, and the disclosure is lost. For the same reason,
-    :func:`~standard_asr.compliance.check_transcription_result` reports the
-    ``flat_words_missing`` diagnostics a result carries as well as the
-    views whose ``words`` its data still shows as missing.
+    If you change the text or segments, remove outdated mismatch warnings before calling this
+    function. Keep warnings about word lists it already filled. The repaired data alone can no
+    longer explain that a list was missing.
 
     Args:
-        result: The result an engine returned. It may already carry some or
-            all of these diagnostics.
+        result: Batch result to check, including any existing diagnostics.
 
     Returns:
-        ``result`` itself when there is nothing to fill and no diagnostic to
-        add. Otherwise, a copy of ``result`` with the filled ``words``, and
-        with the missing diagnostics after the ones it already carries. The
-        ``text_segments_mismatch`` ones come first, then the
-        ``flat_words_missing`` ones, each in view order.
+        The same object if no change is needed. Otherwise, a copy with any filled lists and new
+        warnings after the existing diagnostics. Text warnings come before word warnings. Within
+        each group the combined transcript comes first, then the channels in list order. An
+        existing diagnostic with the same class and field values prevents a duplicate.
     """
     found: list[Diagnostic] = list(text_segments_diagnostics(result))
     update: dict[str, object] = {}
@@ -808,37 +647,23 @@ def finalize_result(result: TranscriptionResult) -> TranscriptionResult:
 
 
 def require_engine_protocol(engine: object) -> BaseProperties:
-    """Require an engine or engine class to be on the supported protocol line.
+    """Check compatibility before you use an engine you loaded yourself.
 
-    The one fail-closed gate every selected-engine surface shares: registry
-    creation, the ``EngineBase`` inference and artifact entries, the CLI's
-    ``show`` and transcribe preflight, and the per-model metadata endpoints
-    all call it before interpreting anything the engine declares. Consumers
-    that look up ``artifact_status`` or ``acquire_artifacts`` call it FIRST,
-    so an engine on an unsupported line gets a typed compatibility error
-    instead of a missing-attribute error -- and an unsupported line MUST NOT
-    be read as ``NO_ARTIFACT_LIFECYCLE``. Missing or untyped ``properties``
-    fails closed too: an engine whose protocol line cannot be established is
-    less knowable than one on a wrong line, never more trustworthy. The check
-    is the general line gate
-    (:func:`~standard_asr.contract.protocol_version.require_supported_protocol`),
-    not a feature-table lookup: every supported line carries the artifact
-    lifecycle, so no per-feature minimum survives to gate it -- which also
-    keeps the first stable release's feature-table rewrite from breaking
-    this guard.
+    The registry does this when it creates an instance. A host that bypasses the registry must
+    check the engine before relying on its declarations or methods. This function checks the
+    version, leaving method signatures and behavior to the compliance suite.
 
     Args:
-        engine: Engine instance or engine class whose declared protocol
-            version is inspected.
+        engine: Engine class or instance to inspect.
 
     Returns:
-        The validated ``BaseProperties`` declaration.
+        The engine's :class:`~standard_asr.contract.properties.BaseProperties` after
+        :func:`~standard_asr.contract.protocol_version.require_supported_protocol` accepts the
+        declared version.
 
     Raises:
-        EngineContractError: If the engine does not declare ``properties`` as
-            a ``BaseProperties`` instance.
-        ProtocolCompatibilityError: If its declared protocol line is not
-            supported by this core.
+        EngineContractError: The engine lacks ``properties`` or the value has the wrong type.
+        ProtocolCompatibilityError: The version is malformed or incompatible.
     """
     properties = getattr(engine, "properties", None)
     if not isinstance(properties, BaseProperties):
@@ -934,15 +759,26 @@ def _artifact_required_actions(
 
 
 class EngineBase(ABC):
-    """Abstract base implementing the standard transcribe pipeline.
+    """Implement a plugin with the core's request and result checks.
 
-    Subclasses MUST set :attr:`properties`,
-    :attr:`declared_capabilities`, and :attr:`declared_metadata` as class
-    attributes, assign :attr:`config` in ``__init__`` (which MUST stay pure --
-    no filesystem, GPU, or network access), and implement :meth:`_transcribe`.
-    Streaming engines additionally override
-    :meth:`_start_transcription` (the streaming template hook); the public
-    :meth:`start_transcription` runs the standard gating pipeline for them.
+    Declare the preset on the class. Set ``self.config`` during construction without reading
+    files, contacting a service or initializing a device. Implement :meth:`EngineBase._transcribe`
+    for batch requests. For streaming, also implement :meth:`EngineBase._start_transcription`.
+    Leave the seven public methods of :class:`StandardASR` in place. The compliance suite rejects
+    overrides of those methods.
+
+    Attributes:
+        properties: Input and language declarations, model identity and the protocol version the
+            plugin implements.
+        declared_capabilities: All features the preset can support. See
+            :attr:`EngineBase.effective_capabilities` for a configured instance.
+        declared_metadata: Provide metadata for this preset, including its artifact declaration.
+            The base class placeholder is invalid for an engine.
+        provider_params_type: Class accepted in ``RuntimeParams.provider_params``. Leave this
+            unset if the engine accepts no provider parameters.
+        config_type: Configuration class. Declare it so an application can obtain the schema
+            before it has credentials. Omitting it produces a compliance warning.
+        config: Validated settings for this instance.
     """
 
     properties: ClassVar[BaseProperties]
@@ -1023,62 +859,45 @@ class EngineBase(ABC):
 
     @property
     def effective_capabilities(self) -> Capabilities:
-        """Runtime-effective capabilities (default: the declared set).
+        """Features available on this instance.
 
-        Engines that narrow capabilities based on configuration override this;
-        the result MUST satisfy ``effective ⊆ declared``.
-
-        Returns:
-            The effective capability tree.
+        The default is the class declaration. Override this property if settings or the selected
+        backend restrict features. The effective set can narrow the declared set but cannot add
+        support or relax a declared limit.
         """
         return self.declared_capabilities
 
     @final
     def supports(self, dot_path: str) -> bool:
-        """Return whether a capability is supported at runtime (fail-closed).
+        """Look up an option or capability in :attr:`EngineBase.effective_capabilities`.
 
         Args:
-            dot_path: A capability dot-path.
+            dot_path: Path such as ``"streaming.emits_partials"``.
 
         Returns:
-            ``True`` if supported by the effective capabilities.
+            ``True`` for a supported path. An unknown path gives ``False``.
 
         Raises:
-            ProtocolCompatibilityError: If the engine's declared protocol
-                line is not supported by this core -- a mismatched line's
-                capability tree is not interpretable under this core's
-                semantics, and a capability answer steers engine selection
-                and request shaping, so it must not be given (AR.1).
-            EngineContractError: If ``properties`` is missing or untyped
-                (the shared gate fails closed).
+            EngineContractError: The engine has no valid properties declaration.
+            ProtocolCompatibilityError: The declared protocol version is incompatible.
         """
         require_engine_protocol(self)
         return self.effective_capabilities.supports(dot_path)
 
     def prepare(self) -> None:
-        """Warm up process-local engine state without transcribing.
+        """Warm up this instance before its first request, if necessary.
 
-        This optional, synchronous hook moves process-local loading
-        or initialization off the first transcription; calling it more than
-        once is safe. Persistent
-        inference-artifact acquisition belongs to :meth:`acquire_artifacts`.
-        An engine can call that operation before continuing its warm-up when the
-        native library cannot separate the two steps. The base implementation is
-        a no-op, which the toolchain reports without fabricating an inference
-        request.
+        The base implementation does nothing. An override can load weights, initialize a device or
+        compile a kernel. Keep it synchronous, safe to repeat and callable without arguments.
+        Return ``None``. Do not submit a transcription or incur a charge to warm up the model.
 
-        An override must remain a zero-argument synchronous method, never an
-        ``async def``. A coroutine function would be called but never awaited
-        and would silently report a false success. The compliance suite and the
-        CLI reject that declaration.
-
-        Returns:
-            None.
+        For persistent files use :meth:`EngineBase.acquire_artifacts`. If the native library
+        cannot separate acquisition from loading, use the same acquisition path before continuing.
+        Only the process doing the warm-up retains the initialized state.
 
         Raises:
-            ArtifactUnavailableError: If required inference artifacts cannot
-                support warm-up under the current policy.
-            ArtifactAcquisitionError: If an allowed acquisition attempt fails.
+            ArtifactUnavailableError: The model cannot warm up with the available files.
+            ArtifactAcquisitionError: An allowed acquisition attempt failed.
         """
 
     def _artifact_declaration(self) -> ArtifactDeclaration:
@@ -1327,29 +1146,27 @@ class EngineBase(ABC):
         self,
         context: ArtifactContext | None = None,
     ) -> ArtifactReport:
-        """Inspect inference-artifact readiness without side effects.
+        """Resolve the request, check the local files and compute readiness.
 
-        The report describes the moment it was taken -- ready today does
-        not mean ready tomorrow. A ``ready`` artifact can become ``missing``
-        with no action from the application (a cleared cache, an asset the
-        OS cleaned up, a disconnected drive). Check again by calling again:
-        while nothing external changes, repeated calls return the same
-        report (AR.2).
+        The core checks the protocol version and static declaration first. It resolves standard
+        options and language under best effort regardless of ``config.strict``. The result
+        includes those diagnostics before any from :meth:`EngineBase._artifact_requirements`. When
+        the preset manages no files the core skips that hook.
 
         Args:
-            context: Optional request context.
+            context: Mode and options as in :meth:`StandardASR.artifact_status`. If neither mode
+                is declared and artifacts do not apply, an omitted mode gives a report labeled
+                ``"batch"``.
 
         Returns:
-            A point-in-time artifact report.
+            A report for this request. The core computes readiness from the requirements and
+            checks that the report stays within the declaration for this preset.
 
         Raises:
-            ProtocolCompatibilityError: If the engine declares an unsupported protocol line.
-            InvalidProviderParamError: On wrong-engine provider params.
-            ValueError: On malformed request language data or an explicit mode
-                the engine does not support.
-            ConfigError: On invalid configuration or ambiguous mode.
-            EngineContractError: On invalid declarations or hook results.
-            ArtifactStatusError: On unexpected native inspection failure.
+            EngineContractError: The engine lacks a required declaration or hook, or the hook
+                returned invalid data.
+            ArtifactStatusError: Native inspection failed. Request and version errors are the same
+                as for :meth:`StandardASR.artifact_status`.
         """
         require_engine_protocol(self)
         declaration = self._artifact_declaration()
@@ -1396,25 +1213,25 @@ class EngineBase(ABC):
         self,
         context: ArtifactContext,
     ) -> tuple[bool, tuple[ArtifactRequirement, ...], tuple[Diagnostic, ...]]:
-        """Inspect native artifact requirements (override point).
+        """List the files this request needs without changing the cache.
 
-        An engine whose declaration says acquisition applies MUST override this;
-        the base body never runs for one, because :meth:`artifact_status`
-        refuses an applicable declaration that left the hook in place.
+        Override this method whenever the preset declares that artifacts apply. Inspect local
+        state only. Do not load weights, initialize an accelerator, perform inference, contact a
+        service or create, repair or remove files. Report an unknown state when the cache cannot
+        be inspected reliably.
 
         Args:
-            context: Resolved, best-effort-gated request context.
+            context: Resolved mode and adjusted parameters for this inspection.
 
         Returns:
-            ``(applicable, requirements, diagnostics)``. ``applicable`` is this
-            configured instance's dynamic answer to "does an inference-artifact
-            lifecycle apply here", and it MUST only narrow the static
-            declaration -- a report cannot claim applicability the class-level
-            metadata withholds. ``requirements`` lists every logical
-            dependency of the resolved context, one entry per requirement, and
-            ``diagnostics`` carries the non-fatal notes the inspection made.
-            Aggregate readiness is not returned: the core derives it. The base
-            implementation returns ``(False, (), ())``, the no-artifact shape.
+            A tuple of three items. Supply a Boolean for applicability, a tuple of
+            :class:`~standard_asr.contract.artifacts.ArtifactRequirement` objects and a tuple of
+            :class:`~standard_asr.contract.results.Diagnostic` objects. Use those exact types.
+            Give each logical item a unique ID. Use an empty requirement tuple if artifacts do not
+            apply. The default is ``(False, (), ())``.
+
+        Raises:
+            ArtifactStatusError: An unexpected error prevented inspection.
         """
         return False, (), ()
 
@@ -1450,27 +1267,37 @@ class EngineBase(ABC):
         refresh: bool = False,
         progress: ArtifactProgressCallback | None = None,
     ) -> ArtifactReport:
-        """Acquire inference artifacts explicitly and return fresh status.
+        """Inspect the model, acquire eligible items, then check the files again.
+
+        The core selects items that are not ready and can be acquired now, including optional
+        items. It also selects unblocked mutable items for a refresh. Each ID appears once. If
+        other required items are blocked the hook can still run for these targets. Files can
+        remain on disk after a failure.
+
+        With targets to acquire, the core calls :meth:`EngineBase._acquire_artifacts`. After that
+        method returns, every attempted ID must appear as ready, including optional targets. Every
+        required item must also be ready.
 
         Args:
-            context: Optional request context.
-            refresh: Whether to re-resolve unblocked mutable source references.
-            progress: Optional synchronous progress observer.
+            context: Request to inspect, resolved as in :meth:`EngineBase.artifact_status`.
+            refresh: Recheck mutable sources. When downloads are disabled, a refresh with any
+                mutable source fails before calling the hook.
+            progress: Synchronous observer. If supplied, it receives resolving and finalizing
+                updates around a successful hook call and any updates from the engine. The first
+                callback failure stops further delivery.
 
         Returns:
-            A newly inspected artifact report.
+            The final report, or the initial report if no work was necessary.
 
         Raises:
-            ProtocolCompatibilityError: If the engine declares an unsupported protocol line.
-            ArtifactStatusError: If preflight or final status inspection fails.
-            ArtifactAcquisitionError: If acquisition is blocked or fails.
-            ArtifactProgressCallbackError: After successful acquisition and
-                final status, if the observer failed.
-            EngineContractError: On invalid declarations, progress, or hook
-                behavior.
-            InvalidProviderParamError: On wrong-engine provider params.
-            ConfigError: On invalid engine configuration.
-            ValueError: On malformed request language data.
+            ArtifactAcquisitionError: Acquisition is blocked or failed, or the final report still
+                has unmet requirements.
+            ArtifactProgressCallbackError: The observer failed but acquisition and final
+                inspection succeeded.
+            ArtifactStatusError: A status check failed.
+            EngineContractError: The engine broke the contract, for example by omitting a target
+                from its final report. Request and version errors are as for
+                :meth:`StandardASR.acquire_artifacts`.
         """
         # Independent line gate: the preflight below dispatches through the
         # virtual `self.artifact_status`, so an override of that PUBLIC
@@ -1627,16 +1454,22 @@ class EngineBase(ABC):
         refresh: bool,
         progress: ArtifactProgressCallback | None,
     ) -> None:
-        """Perform native artifact acquisition (override point).
+        """Acquire the targets selected by :meth:`EngineBase.acquire_artifacts`.
+
+        Override this synchronous method whenever the preset declares explicit acquisition. Follow
+        the download policy and leave the updated state available to the next inspection. Return
+        ``None``. The core performs the final check.
 
         Args:
-            context: Resolved artifact context.
-            requirements: Runnable acquisition and refresh targets.
-            refresh: Whether mutable targets must be re-resolved.
-            progress: Validating serialized progress observer, if requested.
+            context: Resolved mode and parameters for the request.
+            requirements: Eligible acquisition and refresh targets, one per ID.
+            refresh: Whether to resolve mutable sources again.
+            progress: Callback for validated progress events, if requested. Call it synchronously
+                with one :class:`~standard_asr.contract.artifacts.ArtifactProgress` at a time.
 
-        Returns:
-            None.
+        Raises:
+            ArtifactAcquisitionError: Acquisition failed. Preserve any native exception with
+                ``raise ... from exc``.
         """
 
     @property
@@ -1670,72 +1503,31 @@ class EngineBase(ABC):
     def transcribe(
         self, audio: AudioInputLike, params: RuntimeParams | None = None
     ) -> TranscriptionResult:
-        """Transcribe a complete audio input (template method).
+        """Check the request, prepare a recording and deliver the engine's result.
 
-        Runs the standard pipeline, *fail-fast first*: validate the language
-        config -> gate parameters (provider_params + capability gating, which
-        needs no audio) -> resolve & validate the effective language axis ->
-        coerce -> negotiate -> convert/resample -> call the engine ->
-        synthesize missing segment speakers from word speakers (the pinned
-        synthesis rule) -> attach diagnostics -> :func:`finalize_result`,
-        which checks each view's ``text`` against its segments (spec TR.1)
-        and fills each view's missing ``words`` (spec TR.4).
+        The core checks the protocol version, language settings and request options before
+        preparing the audio. It calls :meth:`EngineBase._transcribe` with the adjusted options.
+        Override that hook to run inference.
 
-        Parameter validation runs *before* the (potentially expensive) audio
-        decode/resample so a swapped-engine ``provider_params`` bug or an
-        unsupported parameter is rejected before any audio is touched (fail fast
-        on provider_params first).
+        For a segment without a speaker, the core tries to infer one from its words in both the
+        combined and channel results. It puts option, language and audio diagnostics before the
+        engine's own diagnostics, then calls :func:`finalize_result`. The core does not
+        automatically check artifact status before every request.
 
         Args:
-            audio: The audio to transcribe.
-            params: Per-request runtime parameters.
+            audio: Recording in any supported input form. A string denotes a path. Wrap a remote
+                URL explicitly as :class:`~standard_asr.audio.input.AudioUrl`.
+            params: Options for this request. The engine configuration determines whether
+                unsupported options are rejected or adjusted.
 
         Returns:
-            The transcription result with gating / language / conversion
-            diagnostics attached, plus one ``text_segments_mismatch`` warning
-            diagnostic for each view (top level, each channel) whose ``text``
-            is not its segment texts concatenated in list order (spec TR.1).
-            Such a result keeps ``text`` and every segment text as the engine
-            returned them; neither is rejected or rewritten. A view whose
-            ``words`` the engine left as ``None`` while a segment carries a
-            ``words`` list gets ``words`` filled from the segments where
-            :func:`finalize_result` can fill it, and one
-            ``flat_words_missing`` warning diagnostic (spec TR.4).
+            The completed result as described by :meth:`StandardASR.transcribe`.
 
         Raises:
-            ProtocolCompatibilityError: If the engine's declared protocol
-                line is not supported by this core (checked before any work).
-            ConfigError: If the engine's ``default_language`` VALUE is
-                malformed or not in ``selectable_languages`` -- fixable by
-                whoever supplies the config.
-            EngineContractError: If ``properties`` is missing or untyped
-                (the shared gate fails closed before any work), or on an
-                engine-declaration defect -- a
-                declared language axis with no ``default_language`` (IC.6),
-                or a malformed declared selectable/detectable tag.
-            IncompatibleAudioInputError: If no conversion path exists.
-            UnsafeAudioUrlError: If an ``AudioUrl`` fails the SSRF policy
-                (non-HTTPS, or a private/loopback/link-local target).
-            AudioProcessingError: On an audio failure surfaced by the conversion
-                pipeline -- a decode failure, an over-``max_file_size`` payload,
-                or (in strict mode) a bare array with no sample rate.
-            UnsupportedFeatureError: In strict mode, on an unsupported parameter,
-                a requested ``language`` not selectable by the engine, or a
-                valid-but-unreachable candidate list (a non-detectable candidate
-                or one over the declared ``max``).
-            InvalidProviderParamError: On wrong provider params.
-            ValueError: On a malformed candidate tag or one containing ``auto``
-                -- a caller code bug, raised **always** (independent of
-                strict/best_effort).
-            ArtifactUnavailableError: When required inference artifacts cannot
-                support recognition under the current policy.
-            ArtifactAcquisitionError: When an allowed implicit acquisition
-                attempt fails before recognition.
-            TranscriptionError: On an engine-execution failure inside
-                :meth:`_transcribe` -- including a pydantic ``ValidationError``
-                escaping it (an invalid result construction is an engine
-                fault; the template wraps it here so it can never masquerade
-                as a client-input validation error).
+            EngineContractError: The hook returned an awaitable or a value of the wrong type, or
+                the engine declaration is invalid.
+            TranscriptionError: Inference failed or a Pydantic validation error escaped the hook.
+                The other errors listed under :meth:`StandardASR.transcribe` also apply.
         """
         # The full engine gate runs before any work: AR.1 makes each 0.MINOR
         # generation potentially contract-breaking, so running a
@@ -2098,26 +1890,22 @@ class EngineBase(ABC):
     async def transcribe_async(
         self, audio: AudioInputLike, params: RuntimeParams | None = None
     ) -> TranscriptionResult:
-        """Asynchronously transcribe (default: run :meth:`transcribe` in a thread).
+        """Run :meth:`EngineBase.transcribe` on a worker thread and await the result.
+
+        The same request checks and exceptions apply. Canceling the wait cannot stop a call
+        already running in the worker. Account for that work before reusing the instance or
+        retrying a paid request.
 
         Args:
-            audio: The audio to transcribe.
-            params: Per-request runtime parameters.
+            audio: Complete recording.
+            params: Options for this request.
 
         Returns:
-            The transcription result.
+            The completed batch result.
 
         Raises:
-            EngineContractError: If :meth:`transcribe` (overridden by the
-                subclass) violated the synchronous protocol contract --
-                returned an awaitable (``async def``) or a value that is not
-                a :class:`~standard_asr.contract.results.TranscriptionResult`
-                -- or propagated a declaration defect from :meth:`transcribe`
-                (a missing IC.6 default, a malformed declared tag).
-            Exception: The same exception set as :meth:`transcribe` because it
-                runs that method. This includes artifact availability and
-                acquisition errors without wrapping them as
-                ``TranscriptionError``.
+            EngineContractError: The synchronous call returned an awaitable or a result of the
+                wrong type.
         """
         # Same line gate as transcribe(): `self.transcribe` below is virtual
         # dispatch, so a subclass that overrode the PUBLIC method would
@@ -2138,29 +1926,26 @@ class EngineBase(ABC):
 
     @abstractmethod
     def _transcribe(self, prepared: PreparedAudio, params: RuntimeParams) -> TranscriptionResult:
-        """Run the engine on already-negotiated audio.
+        """Run inference on a complete recording.
 
-        The audio in ``prepared`` is guaranteed to be in one of the engine's
-        accepted shapes. Implementations should dispatch on ``prepared.kind``.
+        Every subclass must implement this synchronous method. Use ``prepared.kind`` to select the
+        input form. Return a result even for silence. If recognition failed, raise the appropriate
+        error instead of returning an empty transcript.
 
         Args:
-            prepared: Engine-ready audio (in an accepted shape).
-            params: Gated runtime parameters.
+            prepared: Audio in a form this engine accepts, with any conversion diagnostics.
+            params: Request options after capability checks and language selection.
 
         Returns:
-            The transcription result (diagnostics added here are merged with the
-            standard layer's).
+            A :class:`~standard_asr.contract.results.TranscriptionResult` with the engine's own
+            diagnostics. The core adds its diagnostics separately.
 
         Raises:
-            ArtifactUnavailableError: When the engine knows before recognition
-                that required inference artifacts cannot resolve under the
-                current policy. Do not wrap this error.
-            ArtifactAcquisitionError: When an allowed implicit acquisition was
-                attempted and failed before recognition. Do not wrap this error.
-            TranscriptionError: On every other engine-execution failure, such as
-                model inference, a network inference call, or an SDK error.
-                Implementations must preserve the native exception as the cause
-                so applications can catch one portable execution-error type.
+            ArtifactUnavailableError: A required file is unavailable.
+            ArtifactAcquisitionError: An allowed attempt to acquire files failed.
+            TranscriptionError: Model execution, a service call or the underlying SDK failed. Use
+                ``raise TranscriptionError(...) from exc`` to preserve the cause. Let the two
+                artifact exceptions propagate unchanged.
         """
         raise NotImplementedError  # pragma: no cover
 
@@ -2168,20 +1953,15 @@ class EngineBase(ABC):
     def ensure_stream_inputs_exclusive(
         audio_format: AudioFormat | None, audio: AudioInputLike | None
     ) -> None:
-        """Enforce the ``audio_format`` / ``audio`` mutual-exclusion.
-
-        ``audio_format`` (incremental PCM feeding) and ``audio`` (whole-input
-        streaming output) are mutually exclusive; passing both MUST raise. This
-        shared guard lets every streaming engine enforce the rule with one call
-        instead of reimplementing it; the base :meth:`start_transcription`
-        invokes it before raising the unsupported-streaming error.
+        """Check that a session has at most one source of audio.
 
         Args:
-            audio_format: The wire format for incremental frames, if any.
-            audio: A complete audio input for whole-input streaming, if any.
+            audio_format: Format of frames the application plans to send.
+            audio: Complete recording to supply up front.
 
         Raises:
-            ValueError: If both ``audio_format`` and ``audio`` are provided.
+            ValueError: Both arguments have values. Two ``None`` values are valid for an
+                incremental session whose engine manages the format.
         """
         if audio_format is not None and audio is not None:
             raise ValueError(
@@ -2191,46 +1971,17 @@ class EngineBase(ABC):
             )
 
     def ensure_stream_format_supported(self, audio_format: AudioFormat) -> None:
-        """Validate a declared streaming wire format at session establishment.
+        """Check the format of incoming audio frames against the engine's properties.
 
-        Shared session-establishment guard for streaming engines: call it first
-        (like :meth:`ensure_stream_inputs_exclusive`) when opening a
-        ``audio_format=...`` session. It is **fail-closed** on the wire sample
-        rate and the channel count unconditionally, and on the wire encoding
-        **when ``wire_encodings`` is declared**.
-
-        Wire **encoding**: when the engine declares ``wire_encodings``, an
-        encoding not among them is rejected up front rather than misframed as PCM
-        and silently mistranscribed. When ``wire_encodings`` is ``None``
-        ("unconstrained") the encoding cannot be validated and the
-        check is skipped -- the engine is then trusted to accept any encoding
-        (typically a self-managed-wire-format engine). The compliance suite
-        emits a warning for a ``streaming_input`` engine that leaves
-        ``wire_encodings`` unset, since that skip is where a forgotten
-        declaration would let a non-PCM frame be misframed.
-
-        Wire **sample rate**: the spec's implementation note is explicit
-        that streaming bare frames are **NOT** resampled in the standard layer
-        (unlike the batch ``transcribe`` path, which resamples). Therefore, until
-        standard-layer streaming resampling lands, a wire ``sample_rate`` that the
-        engine does not accept MUST be rejected here rather than forwarded as
-        frames the engine never declared -- a loud error beats a silent
-        mistranscription. When ``required_input_sample_rate`` is set, the wire
-        rate MUST equal it -- even when ``accepted_sample_rates`` is ``"any"``
-        (that combination is constructible; the declaration-time reachability
-        validator only checks concrete lists). Otherwise the rate is accepted
-        when ``accepted_sample_rates`` is ``"any"`` or when it is in that
-        concrete list.
+        The default delegates to :func:`ensure_wire_format_supported`. Use it before accepting
+        incremental audio. It does not decode the actual frames.
 
         Args:
-            audio_format: The wire format the session declared.
+            audio_format: Encoding, sample rate and channel count for this session.
 
         Raises:
-            UnsupportedFeatureError: If ``wire_encodings`` is declared and the
-                requested encoding is not among them, if the wire ``channels`` is
-                not ``1`` (streaming wire input is mono-only), or if the wire sample
-                rate is not reachable for the engine (fail-closed; the
-                standard does not resample streaming wire frames).
+            UnsupportedFeatureError: The encoding is outside the declared list, the channel count
+                differs from one, or the rate fails an accepted or required rate check.
         """
         # Delegates to the module-level pure rule so the compliance suite can
         # validate the identical semantics for structural (non-EngineBase)
@@ -2239,45 +1990,19 @@ class EngineBase(ABC):
 
     @final
     def recommended_wire_format(self) -> AudioFormat | None:
-        """Return a minimal wire :class:`AudioFormat` to open a streaming session.
+        """Choose an incremental audio format from the input properties.
 
-        Single source of truth for the legal bare-frame wire format the standard
-        layer uses when it must open a ``streaming_input`` session but has no
-        application-chosen format -- the CLI sync-bridge runner and the streaming
-        gating probe both rely on it. They previously derived one independently and
-        disagreed (which sample-rate source to use, and what to do with no declared
-        ``wire_encodings``); this unifies them. The format is built from the
-        engine's own Properties so :meth:`ensure_stream_format_supported` accepts
-        it (the compliance suite asserts that round-trip):
-
-        * ``sample_rate`` = ``required_input_sample_rate`` when the engine
-          hard-requires one, else ``native_sample_rate`` (the reachability
-          invariant guarantees the native rate is accepted).
-        * ``encoding`` = the first declared ``wire_encodings`` entry, else the
-          canonical ``pcm_s16le`` (used only when ``wire_encodings`` is
-          unconstrained, where the engine accepts any encoding).
-        * ``channels`` = 1 (streaming wire input is mono-only).
-
-        The derivation is deliberately capability-blind (Properties only):
-        whether a bare-frame session can be opened at all is decided by the
-        ``streaming_input`` gate in :meth:`start_transcription`, not here --
-        so the recommendation stays a pure, class-level static fact and the
-        compliance round-trip (format ⊆ ``ensure_stream_format_supported``)
-        holds for every engine, streaming or not.
+        The result is independent of the engine's streaming support. Call
+        ``supports("streaming_input")`` before opening a session.
 
         Returns:
-            A wire format the engine's session-establishment guard accepts, or
-            ``None`` when the engine declares no usable (positive) sample rate, so
-            no bare-frame streaming format can be recommended.
+            The mono format described by :meth:`StandardASR.recommended_wire_format`, or ``None``
+            if no positive rate is available. A normally validated properties declaration already
+            requires a positive native rate.
 
         Raises:
-            ProtocolCompatibilityError: If the engine's declared protocol
-                line is not supported by this core -- the recommendation is
-                derived from the declared Properties, and a mismatched
-                line's declaration must not be interpreted under this
-                core's semantics (AR.1).
-            EngineContractError: If ``properties`` is missing or untyped
-                (the shared gate fails closed).
+            EngineContractError: The engine lacks a properties declaration of the required type.
+            ProtocolCompatibilityError: The declared protocol version is incompatible.
         """
         props = require_engine_protocol(self)
         # required_input_sample_rate (int | None) wins when set; else the native
@@ -2315,87 +2040,30 @@ class EngineBase(ABC):
         audio: AudioInputLike | None = None,
         deadlines: StreamDeadlines | None = None,
     ) -> TranscriptionSession:
-        """Open a streaming transcription session (template method).
+        """Validate the session request and call :meth:`EngineBase._start_transcription`.
 
-        Symmetric to :meth:`transcribe`: the base runs the standard streaming
-        pipeline and delegates only the engine-specific session construction to
-        :meth:`_start_transcription`. The pipeline enforces input
-        mutual-exclusion, validates the language config, validates the wire
-        format, gates parameters against the ``streaming`` capabilities,
-        resolves the language axis, prepares whole-input audio through the
-        standard audio pipeline, and attaches the resulting diagnostics to the
-        session. The base also binds this engine's effective streaming
-        capabilities to the returned session, which then checks each event
-        it forwards against them (see
-        :func:`~standard_asr.bind_session_capabilities`).
-
-        Because gating now runs here, ``provider_params``
-        swap-safety is enforced on the streaming path too: a swapped-engine
-        ``provider_params`` type-mismatch always raises
-        :class:`~standard_asr.contract.exceptions.InvalidProviderParamError` (no longer
-        undefined behavior), and an unsupported standard parameter is rejected
-        (strict) or dropped + diagnosed (best_effort) exactly as for batch.
-
-        The streaming input/output capability axis is checked before the hook
-        override defense, so an engine that implements the hook but does not
-        declare the requested session mode fails on the missing capability
-        rather than reaching parameter or audio gating. The hook override defense
-        still runs before parameter gating, so a batch-only engine reports "does
-        not support streaming" rather than a confusing parameter error -- while
-        still running the input mutual-exclusion guard first, exactly as before.
-
-        Streaming param freeze: the already-gated, frozen
-        :class:`~standard_asr.contract.params.RuntimeParams` is handed to the hook
-        as ``gated_params``; the engine uses that for the whole session and MUST
-        NOT re-accept raw params mid-stream.
+        The core checks the requested input mode, language settings, frame format and options. For
+        a whole recording it also prepares the audio before calling the hook. It then attaches
+        initial diagnostics, binds the effective streaming capabilities and applies the caller's
+        explicit deadline overrides.
 
         Args:
-            audio_format: Wire format for incremental PCM frames.
-            params: Per-request runtime parameters.
-            audio: A complete audio input for whole-input streaming output.
-            deadlines: Application overrides for the session's termination
-                deadlines. Applied by this template *after* the
-                engine hook constructed the session, so explicitly set fields
-                always win over the engine's construction-time choices --
-                precedence: application explicit > engine choice > standard
-                default. Unset fields are left untouched.
+            audio_format: Format of incremental input. With neither input argument, the engine
+                manages the format for incremental input.
+            params: Options that apply throughout the session.
+            audio: Complete recording for an engine that supports streaming output.
+            deadlines: Overrides for selected fields of the engine's session deadlines.
 
         Returns:
-            A streaming session with gating / language diagnostics attached.
+            A session ready to enter. See :meth:`StandardASR.start_transcription` for the calling
+            sequence and request errors.
 
         Raises:
-            ProtocolCompatibilityError: If the engine's declared protocol
-                line is not supported by this core (checked before any work).
-            ValueError: If both ``audio_format`` and ``audio`` are provided, or
-                on a malformed/``auto`` candidate-language entry (a caller code
-                bug; always raises, independent of strict/best_effort).
-            ConfigError: If the engine's ``default_language`` VALUE is
-                malformed or not in ``selectable_languages``.
-            EngineContractError: If ``properties`` is missing or untyped
-                (the shared gate fails closed before any work), or on an
-                engine-declaration defect -- a
-                declared language axis with no ``default_language`` (IC.6),
-                or a malformed declared selectable/detectable tag.
-            UnsupportedFeatureError: When the requested streaming input/output
-                axis is unsupported, when streaming is unsupported, when the wire
-                format is unreachable, or, in strict mode, on an unsupported
-                parameter or a valid-but-unreachable candidate list
-                (non-detectable / over-``max``).
-            IncompatibleAudioInputError: If no conversion path exists for a
-                whole-input streaming ``audio`` value.
-            UnsafeAudioUrlError: If a whole-input ``AudioUrl`` fails the SSRF
-                policy.
-            AudioProcessingError: On a decode / size / missing-sample-rate
-                failure for a whole-input ``audio`` value.
-            InvalidProviderParamError: On wrong ``provider_params`` (swap-safety).
-            ArtifactUnavailableError: When required inference artifacts cannot
-                support session establishment under the current policy.
-            ArtifactAcquisitionError: When an allowed implicit acquisition
-                attempt fails during session establishment.
-            TranscriptionError: When a pydantic ``ValidationError`` escapes the
-                engine's ``_start_transcription`` hook (an invalid model
-                construction is an engine fault; wrapped here so it can never
-                masquerade as a client-input validation error).
+            UnsupportedFeatureError: The engine lacks the requested mode, rejects the declared
+                format or does not implement the session hook.
+            EngineContractError: The hook returned an awaitable or a value of the wrong type.
+            TypeError: The session subclass replaced a reserved attribute during construction.
+            TranscriptionError: A Pydantic validation error escaped the hook.
         """
         # Same full engine gate as transcribe(), for the same reason: a
         # mismatched-line engine's streaming semantics are unknowable.
@@ -2541,31 +2209,24 @@ class EngineBase(ABC):
         audio_format: AudioFormat | None,
         prepared_audio: PreparedAudio | None,
     ) -> TranscriptionSession:
-        """Construct the engine's streaming session (override point).
+        """Create a session without entering it. Override this synchronous method for streaming.
 
-        Streaming engines override this to build and return their
-        :class:`~standard_asr.runtime.streaming.TranscriptionSession`. It is invoked by
-        the :meth:`start_transcription` template *after* the standard streaming
-        pipeline (input exclusion, language config, wire-format validation,
-        parameter gating, language resolution) has run, so the engine receives
-        already-gated, frozen parameters and need not reimplement any gating.
-
-        This is intentionally *not* abstract: batch-only engines inherit the
-        default, which raises so a stray streaming call fails loudly.
+        For a complete recording, consume ``prepared_audio`` in your session. Otherwise read
+        incoming chunks. If both audio arguments are ``None``, the adapter must know how to
+        interpret the chunks without a caller-supplied format.
 
         Args:
-            gated_params: The gated, frozen runtime parameters (frozen for the
-                whole session).
-            audio_format: Wire format for incremental PCM frames, if any.
-            prepared_audio: Already-negotiated/resampled audio with conversion
-                diagnostics for whole-input streaming, or ``None`` for the
-                incremental ``audio_format`` path.
+            gated_params: Options after capability checks and language selection, fixed for the
+                session.
+            audio_format: Format for incremental frames, when specified.
+            prepared_audio: Recording prepared for the model, only for whole-input streaming.
 
         Returns:
-            The engine's streaming session.
+            An instance of your :class:`~standard_asr.runtime.streaming.TranscriptionSession`
+            subclass. Open resources when the caller enters it.
 
         Raises:
-            UnsupportedFeatureError: Always, in the base (streaming unsupported).
+            UnsupportedFeatureError: The default implementation has no streaming session.
         """
         raise UnsupportedFeatureError(
             f"Engine {self.properties.engine_id!r} does not support streaming.",
