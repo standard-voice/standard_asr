@@ -330,3 +330,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 原 `contract/language.py:184–207` 承諾沒有可選語言一律回傳 `None`。直接呼叫 `effective_language("DE", None, has_language_axis=False, runtime_override_supported=True)` 得到原字串 `"DE"`。有覆寫值且允許覆寫的分支較早。`EngineBase` 在沒有可選語言時會略過此流程，不能從這個輔助函式推論完整呼叫。參考頁按原有執行順序區分兩者。同樣地，`gate_params` 單獨使用不會處理候選清單。
 
 `is_valid_bcp47` 接受 `"English-UK"`、`"auto"` 和 `"x-LA"`，拒絕 `"English"`。這是格式初篩，無法判斷標籤是否登記。實測 `WireRuntimeParams` 接受 `language="en_US"` 時保留原字串，轉成 `RuntimeParams` 也一樣。正規化在後面的語言處理才發生。送 `provider_params=null` 仍是 `extra_forbidden`。兩個新參考頁以測試固定候選清單和引擎專用參數的例外，沒有調整協議或解析器。
+
+## 設定匯出與兩個 strict
+
+原 `runtime/config.py:1589–1633` 把 `SerializeAsAny` 列為無法在定義時檢查的情況，與同一檔檢查欄位及內層型別的程式、`tests/test_config.py:1838–1891` 相反。改正 API 說明，保留自訂核心 schema 和外掛把憑據複製到一般欄位時的限制。更新舊檢查編號的註解與測試說明，以移除 docstring 的抽象語法樹逐檔比對，程式與斷言相同。
+
+舊 `DownloadConfigMixin` 說最後使用 `~/.cache`，不符合 `runtime/downloads.py:125–141`。改指向實際選路徑的函式，並區分查找與新建目錄。另補驗設定還原、JSON 與環境變數。`{"batch_size":"2","strict":false}` 在一般驗證轉為整數，方法傳 `strict=True` 則報 `int_type`。把 JSON 的 `"2"` 換成數值可在嚴格驗證下取得 `config.strict is False` 的設定。只有後者決定請求處理政策。

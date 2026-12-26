@@ -341,8 +341,7 @@ def test_top_level_carrier_without_marker_rejected_at_definition() -> None:
             engine: Literal["um"] = "um"
             api_key: SecretStr | None = None
 
-    # Carriers hidden inside a container annotation are caught the same way
-    # (marking them then routes into guard 1: exactly one carrier per secret).
+    # A marked field can only hold one credential, so a list cannot be marked either.
     with pytest.raises(TypeError, match="not marked secret"):
 
         class _ListCarrierCfg(BaseConfig[Literal["ulc"]]):  # pyright: ignore[reportUnusedClass]
@@ -540,12 +539,7 @@ def test_closed_serialization_keeps_ordinary_shapes_working() -> None:
 
 
 def test_forward_ref_submodel_rejected_fail_closed_at_definition() -> None:
-    # A field whose submodel is defined AFTER the config (or not imported)
-    # is left by pydantic as an unresolved ForwardRef. Guard 2b's RESOLVED nested
-    # scan cannot see a secret buried behind it, so guard 2a fails closed and
-    # rejects the annotation at definition -- mirroring guard 1's fail-closed stance.
-    # Pre-fix the class defined silently and the buried credential leaked through
-    # public_dump / repr / model_dump.
+    # An unresolved reference could hide credentials from the nested field checks.
     with pytest.raises(TypeError, match=r"unresolved forward-reference.*_LaterAuth"):
 
         class _ForwardRefCfg(BaseConfig[Literal["fwd"]]):  # pyright: ignore[reportUnusedClass]
@@ -647,10 +641,7 @@ def test_public_dump_redacts_secret_marked_field_by_name(
     ["public_dump", "reveal_dump", "model_dump", "model_dump_json", "__iter__"],
 )
 def test_security_owned_serialization_method_override_rejected(method: str) -> None:
-    # public_dump's "safe for /v1/models" contract rests on the DISPATCH, not
-    # only the serializer schema: an ordinary Python override of any of these
-    # runs inside the dump and can rematerialize a sibling secret under a key
-    # the by-name mask never sees. Rejected at class definition (Guard 8).
+    # A subclass can replace an export method without registering a Pydantic serializer.
     def _override(self: object, *args: object, **kwargs: object) -> dict[str, object]:
         return {}
 
@@ -684,9 +675,8 @@ def test_mixin_carried_serialization_override_rejected() -> None:
 def test_public_dump_ignores_a_post_definition_model_dump_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The RUNTIME half of the defense: even if an override is installed AFTER
-    # definition (bypassing Guard 8, for example, by monkeypatch or a metaclass trick),
-    # public_dump calls BaseModel.model_dump UNBOUND and never dispatches to it.
+    # The class checks have already run. A later override cannot change which method
+    # public_dump calls on the base class.
     cfg = _CloudConfig(api_key=SecretStr("sk-RUNTIME-VERIFY"))
 
     def _leaky_dump(self: object, **kwargs: object) -> dict[str, object]:
@@ -1468,13 +1458,7 @@ def test_absence_classifier_alias_choices_other_choice_supplied_is_not_absence()
 
 
 def test_absence_classifier_alias_ambiguity_is_now_impossible_by_construction() -> None:
-    """Two fields sharing one alias no longer reach the classifier at all.
-
-    The classifier's ambiguity arm used to fail closed at ERROR time; guard 4
-    moves the failure to class DEFINITION (the ambiguous vocabulary is the
-    defect, not the error that later trips over it), so the runtime never has
-    to disambiguate a loc token.
-    """
+    """Reject a shared alias when the class is defined, before interpreting a missing key."""
     from pydantic import Field as PField
 
     with pytest.raises(TypeError, match="claimed by both"):
@@ -2119,15 +2103,10 @@ def test_secret_extraction_is_the_closure_boundary() -> None:
 
 
 def test_dict_default_payload_is_data_not_schema() -> None:
-    """A default value spelling schema words must not be misread as schema.
+    """A default such as {"type": "model"} is ordinary data.
 
-    The core-schema walks (env-codec classification, the nested
-    extra-keys depth guard) visit every node value -- and a ``default``
-    wrapper node stores the field's LITERAL default under its ``default``
-    key. A legal config whose dict default contains ``{"type": "str"}`` was
-    classified as both scalar and structured (spurious Guard 7 ambiguity),
-    and ``{"type": "model"}`` read as an open nested input container --
-    definition-time TypeErrors against data, not schema.
+    Both the environment parser and the extra-field checks used to interpret values in a
+    dictionary default as schema nodes. That made otherwise valid classes fail at definition.
     """
 
     class _Profiles(BaseConfig[Literal["pd"]]):
@@ -2161,9 +2140,7 @@ def test_reopened_input_surface_is_rejected_at_definition() -> None:
             model_config = ConfigDict(extra="ignore")
             engine: Literal["ig"] = "ig"
 
-    # A nested submodel storing undeclared keys carries them into the
-    # parent's dump the same way; the depth guard (Guard 0 at depth)
-    # refuses it.
+    # A nested model could also add undeclared keys to the exported configuration.
     class _LooseLeaf(BaseModel):
         model_config = ConfigDict(extra="allow")
         beam: int = 4

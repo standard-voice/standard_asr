@@ -4,29 +4,20 @@
 # a rename, or a newly documented symbol surfaces as a build error
 # instead of a silently degraded link. One target per line, sorted;
 # blank lines and # comments are ignored.
-SECRET_MASK
 ValueError
 _CoalescingBuffer.get
 _CoalescingBuffer.put_forced
-_ENV_EXCLUDED_FIELDS
 _ReadingOrderLedger
 __anext__
 _check_prepare_hook
 _cues
-_env_override
-_flat_input_keys
 _iter_paths
 _node_narrows
-_normalize_segment
 _pick_sub_constraint_probe
-_reject_security_method_override
 _run_producer
-_secret_carrier
 _shutdown
 _submit
 aiter
-json.loads
-pathlib.Path.home
 pydantic.JsonValue
 standard_asr.audio
 standard_asr.contract.protocol_version.require_supported_protocol

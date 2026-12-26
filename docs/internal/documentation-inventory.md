@@ -234,3 +234,8 @@
 | `src/standard_asr/contract/params.py` | Python 與傳輸欄位 | 建構和引擎拒絕混寫 | 標明驗證階段及差異 | Pydantic 實例與測試 |
 | `src/standard_asr/runtime/gating.py` | 逐項檢查引擎支援 | 未說明候選列表例外 | 交代轉換、截短及保留原物件 | 空提示與不同引擎測試 |
 | `src/standard_asr/contract/language.py` | 語言判定與輔助函式 | 宣稱有效值一定經過完整校驗 | 區別語法、正規化、選擇和子標籤查找 | 十種標籤、無可選語言與覆寫衝突 |
+| `docs/content/reference/config.md` | 設定讀寫和序列化 | 同名 strict 的作用不同 | 分別驗證方法引數及欄位，遮罩後再讀憑據 | 兩種 JSON、供應及還原假憑據 |
+| `docs/content/reference/downloads.md` | 下載與快取位置 | 把選路徑與建立混為一談 | 示範相對路徑、環境與原生快取 | 不寫檔的測試與先前平台案例 |
+| `src/standard_asr/runtime/config.py` | 設定類別、混入類別和驗證器 | 過期的輸出保護說明、憑據和路徑預設不清 | 按宣告、輸入和輸出重寫，保留限制 | 177 項含設定、參考、執行與產生器測試 |
+| `src/standard_asr/runtime/downloads.py` | 檢查下載和處理路徑 | 部分錯誤和空值不明 | 說明平台差異、存取與建立的副作用 | 14 個值及頁內範例 |
+| `tests/test_config.py` | 設定類別的回歸測試 | 註解指向過期且未定義的編號 | 改說明各測試要防止的錯誤 | 剔除文件字串前後的可執行語法樹相同 |

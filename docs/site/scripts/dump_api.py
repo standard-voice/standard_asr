@@ -48,6 +48,8 @@ MODULE_PAGES = [
     "standard_asr.contract.params",
     "standard_asr.contract.results",
     "standard_asr.plugins.discovery",
+    "standard_asr.runtime.config",
+    "standard_asr.runtime.downloads",
     "standard_asr.runtime.gating",
     "standard_asr.runtime.streaming",
     "standard_asr.engine",

@@ -1,28 +1,14 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Init configuration models for ASR engines (spec, section "Init Config").
+"""Settings that stay with an engine instance.
 
-``BaseConfig`` is the discriminated base for an engine's install/deploy-time
-configuration: a discriminator ``engine`` (the entrypoint-derived ``engine_id``)
-plus "relevant-only" optional standard fields (provided via the applicability
-mixins below) plus engine-declared fields.
+Derive a model from :class:`BaseConfig` and include only the mixins the engine can use. A form can
+then show exactly the settings in the model's schema. Keep file access, device setup and downloads
+out of configuration validation.
 
-Key normative behaviors implemented here:
-
-* **Credential safety:** credential fields MUST use a masking carrier --
-  ``SecretStr`` (or ``SecretBytes`` for byte credentials), exactly one per
-  field -- and be marked secret; :meth:`BaseConfig.public_dump` returns a
-  sanitized dump for ``/v1/models``, persistence, and telemetry. Plaintext is
-  materialized only on demand via ``get_secret_value()``.
-* **Env fallback:** ``STANDARD_ASR_<NORMENGINE>__<NORMFIELD>`` (double
-  underscore boundary) with normalization and collision detection; composite
-  fields are JSON-decoded; priority is explicit > env > error.
-* **Applicability:** a standard field is applicable iff it appears in the
-  model -- engines compose the mixins they need so auto-UI renders the right
-  form without per-field hiding.
-* **Lazy purity:** ``__init__`` capturing config MUST be pure (no FS,
-  GPU, or network); materialization happens later under ``allow_downloads()``.
+Use :meth:`BaseConfig.from_env` to fill in missing values. Before exporting a configuration, call
+:meth:`BaseConfig.public_dump`. Other representations can still contain credentials.
 """
 
 from __future__ import annotations
@@ -83,28 +69,21 @@ ENV_PREFIX = "STANDARD_ASR"
 
 
 def secret_field(default: Any = None, *, description: str = "") -> Any:
-    """Build a ``Field`` for a write-only credential rendered as a password.
+    """Declare a credential on a :class:`BaseConfig` subclass.
 
-    Use together with a ``SecretStr`` or ``SecretBytes`` annotation (exactly
-    one carrier, optionally unioned with ``None``). The ``json_schema_extra``
-    marks the field secret so auto-UI renders a password / write-only input and
-    REST exposes it POST-only. :class:`BaseConfig` enforces the carrier
-    annotation AND the default's shape at class-definition time, masks the
-    value in :meth:`BaseConfig.public_dump`, and preserves the secret's exact
-    contents (no whitespace stripping) so a paste error is never silently
-    swallowed.
+    Annotate the field with either ``SecretStr`` or ``SecretBytes``. The only other allowed type
+    in the annotation is ``None``. The field keeps leading and trailing whitespace. The schema
+    marks it as a write-only password so a client can show a password input.
 
     Args:
-        default: Field default. ``None`` for an optional credential (the
-            annotation must union ``None``), ``...`` (Ellipsis) for a
-            required one, or a carrier instance (for example,
-            ``SecretStr("preset")``) -- a plain string is rejected at class
-            definition (defaults are not validated, so it would leak
-            plaintext).
-        description: Field description.
+        default: Pass ``...`` for a required credential. Omit this argument for an optional field
+            whose type includes ``None``. Any other default must be an instance of the declared
+            secret type. Never embed a real key in a class definition.
+        description: Text to display alongside the field. Keep credentials out of it.
 
     Returns:
-        A configured pydantic ``Field``.
+        A Pydantic field with ``format="password"``, ``writeOnly=true`` and ``secret=true`` in the
+        JSON Schema. The class checks its type and default at definition time.
     """
     return Field(
         default=default,
@@ -420,36 +399,19 @@ _KEYED_INPUT_NODE_KINDS: frozenset[str] = frozenset({"model", "typed-dict", "dat
 
 
 def _nested_input_surface_gap(cls: type[BaseModel]) -> str | None:
-    """Find a nested input container whose extra-keys policy is not ``forbid``.
+    """Find a nested input model that could accept an unknown key.
 
-    Guard 0 closes the config's OWN input surface; this is the same rule
-    applied at every depth, because the closure claim is about the whole
-    accepted INPUT, not about the top-level mapping: a nested options model
-    left on pydantic's default (``extra="ignore"``, and the same default for
-    ``TypedDict`` and pydantic dataclasses) accepts a mistyped nested key
-    and silently drops it -- the caller reads their setting as applied while
-    the engine runs on the field's default, which is exactly the silent
-    wrong result the top-level rule exists to prevent. The walk is over the
-    CORE SCHEMA, not the annotations, for the reason every proof here is
-    (annotations cannot see through containers, unions, or a custom
-    ``__get_pydantic_core_schema__``), and it reads the one policy key both
-    the 2.5 floor and current pydantic emit (``config.extra_fields_behavior``,
-    with the node-level ``extra_behavior`` mirror as fallback). A container
-    whose policy cannot be read as ``"forbid"`` is a gap -- including a
-    future pydantic that stops emitting the key (fail-closed: the version
-    matrix then fails loudly at class definition, never silently).
-
-    ``serialization`` subtrees are skipped (they run on dump, not on input)
-    and so is ``metadata`` (JSON-schema generation artifacts); neither
-    accepts input. The root node -- the config class itself -- is skipped too: Guard
-    0 owns it with its own message.
+    A nested model with Pydantic's default behavior would silently discard a misspelled option.
+    Read the effective settings on each model, dataclass and typed dictionary in the core schema.
+    Skip the root, which the subclass hook checks separately. Skip metadata, serialization rules
+    and literal defaults because none describes accepted input.
 
     Args:
-        cls: The config class whose schema is walked.
+        cls: Configuration class to check.
 
     Returns:
-        A description of the first open nested input container, or ``None``
-        when every reachable one forbids undeclared keys.
+        A description of the first problem, including unreadable settings or an inaccessible
+        schema. Return ``None`` only when every nested input model rejects extra keys.
     """
     try:
         stack: list[tuple[str, object]] = [(cls.__name__, cls.__pydantic_core_schema__)]
@@ -727,42 +689,21 @@ def _normalize_segment(value: str) -> str:
 
 
 def env_var_name(engine_id: str, field_name: str) -> str:
-    """Return the environment variable name for an engine config field.
-
-    The engine and field segments are joined by a **double underscore**
-    (``STANDARD_ASR_<ENGINE>__<FIELD>``) so the boundary between them is
-    unambiguous for the realistic name space. With a single-underscore separator
-    the engine/field split was not recoverable -- ``env_var_name("openai",
-    "api_key")`` and ``env_var_name("openai-api", "key")`` both produced
-    ``STANDARD_ASR_OPENAI_API_KEY``, so two different engines could silently read
-    each other's credentials. Because :func:`_normalize_segment` collapses each
-    non-alphanumeric *run* to a single ``_``, an interior single ``_`` (folded
-    from ``-`` / ``.``) can never be mistaken for the ``__`` boundary. This
-    relies on ``engine_id`` being entrypoint-derived and PEP 503-normalized (no
-    leading/trailing separator) and ``field_name`` being a Python identifier:
-    a pathological ``engine_id`` ending in a separator combined with a
-    ``field_name`` starting with one is out of that space. Same-class collisions
-    (two fields of one config normalizing alike) are still caught by
-    :meth:`BaseConfig.env_overrides`.
+    """Build the variable name for one engine setting without reading the environment.
 
     Args:
-        engine_id: The engine identifier.
-        field_name: The standard config field name.
+        engine_id: Normalized ID from the entry point, such as ``"my-engine"``.
+        field_name: Python field name, even if the constructor accepts an alias.
 
     Returns:
-        The fully qualified environment variable name.
+        A name such as ``STANDARD_ASR_MY_ENGINE__API_KEY``. Each part uses uppercase letters and
+        replaces runs of characters outside ``A-Z`` and ``0-9`` with one underscore. Two
+        underscores separate the engine and field.
     """
     return f"{ENV_PREFIX}_{_normalize_segment(engine_id)}__{_normalize_segment(field_name)}"
 
 
-#: The serialization methods whose identity :class:`BaseConfig` OWNS. An
-#: override of any of these -- direct or inherited from a mixin / intermediate
-#: base -- is the same "customization rematerializes a sibling secret" act the
-#: serializer-schema guards (5/5b/5c) reject, one dispatch entry over, and is
-#: refused at class definition (:func:`_reject_security_method_override`).
-#: ``public_dump`` / ``reveal_dump`` are owned by ``BaseConfig``; the pydantic
-#: dump primitives and ``__iter__`` (which ``dict(model)`` walks) are owned by
-#: ``BaseModel``. Keyed by name; the owning class is resolved at guard time.
+#: Methods reserved for BaseConfig and Pydantic to control what a dump includes.
 _SECURITY_OWNED_METHODS: tuple[str, ...] = (
     "public_dump",
     "reveal_dump",
@@ -773,33 +714,17 @@ _SECURITY_OWNED_METHODS: tuple[str, ...] = (
 
 
 def _reject_security_method_override(cls: type) -> None:
-    """Reject a subclass overriding a security-owned serialization method.
+    """Reject overrides of methods the configuration uses to export settings.
 
-    :meth:`BaseConfig.public_dump`'s "safe for ``/v1/models``" contract rests
-    on TWO proofs: the serializer SCHEMA is closed (guards 5/5b/5c reject
-    ``@computed_field`` / ``@model_serializer`` / ``@field_serializer`` /
-    ``Annotated`` serializers / ``SerializeAsAny``), AND the DISPATCH is fixed.
-    An ordinary Python override of ``model_dump`` / ``model_dump_json`` (or
-    ``__iter__``, which ``dict(model)`` walks) never enters the decorator
-    registry or the core schema, so the schema proof cannot see it -- yet it
-    runs INSIDE ``public_dump`` and can rematerialize a sibling secret under a
-    key the by-name mask never touches (``dumped["authorization"] = "Bearer "
-    + self.api_key.get_secret_value()``). This closes that entry point.
-
-    Resolution is STATIC (:func:`inspect.getattr_static`, no descriptor
-    dispatch) and walks the full MRO, so an override carried by a mixin or an
-    intermediate base is caught exactly like a direct one. The runtime dumps
-    additionally call the base implementations UNBOUND, so a bypass of this
-    definition-time gate still cannot dispatch to a plugin override -- this is
-    defense in depth.
+    An ordinary Python override can add fields without registering a Pydantic serializer. Inspect
+    the full inheritance chain without invoking descriptors. Compare each method with its owner on
+    ``BaseConfig`` or ``BaseModel``.
 
     Args:
-        cls: The concrete config subclass being defined.
+        cls: Configuration class being defined.
 
     Raises:
-        TypeError: If ``cls`` (or anything in its MRO below the owning base)
-            overrides ``public_dump`` / ``reveal_dump`` / ``model_dump`` /
-            ``model_dump_json`` / ``__iter__``.
+        TypeError: The class defines or inherits a replacement for a protected method.
     """
     owners = {
         "public_dump": BaseConfig,
@@ -827,16 +752,28 @@ def _reject_security_method_override(cls: type) -> None:
 
 
 class BaseConfig(BaseModel, Generic[EngineNameT]):
-    """Base class for ASR engine init configuration models.
+    """Base model for settings supplied when the engine is created.
+
+    Set ``engine`` to a literal with a matching default on each subclass. Calling the constructor
+    directly uses only the supplied values and field defaults. Use :meth:`from_env` to read the
+    environment.
+
+    The default configuration rejects extra fields and strips whitespace around ordinary strings.
+    It preserves whitespace in credentials. You cannot reassign a field on a frozen model. Take
+    care with nested objects, which can still change.
 
     Attributes:
-        engine: Discriminator equal to the entrypoint-derived ``engine_id``.
-        strict: Global policy for unsupported standard parameters. ``True``
-            raises ``UnsupportedFeatureError``; ``False`` is best_effort
-            (ignore + diagnostic).
+        engine: Normalized engine ID from the entry point. The registry does not inject this
+            field.
+        strict: Default policy for unsupported request options. With ``False``, the runtime can
+            drop or shorten options and report what changed. Some checks apply under both
+            policies.
+        allow_private_urls: Allow audio URLs to reach private, loopback or link-local addresses.
+            HTTPS is still required. Enable this only for trusted inputs.
 
     Raises:
-        ValueError: If validation fails.
+        ValidationError: A constructor argument fails validation or a required field is missing.
+            For errors in the class definition, see :meth:`__pydantic_init_subclass__`.
     """
 
     model_config = ConfigDict(
@@ -896,133 +833,32 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
 
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs: Any) -> None:
-        """Enforce definition-time invariants: secret annotations, flat aliases.
+        """Check a subclass after Pydantic collects its fields.
 
-        Definition-time guards, so a credential leak or an unclassifiable
-        construction failure can never reach runtime:
+        Pydantic calls this hook at class definition. Import all referenced types first. Give
+        every field a concrete type, including the elements of containers. Require
+        ``extra="forbid"`` throughout nested input models. A plain dataclass or ``TypedDict`` can
+        inherit that setting.
 
-        0. The input surface stays CLOSED, at every depth. The config itself
-           must keep ``extra="forbid"`` (``BaseConfig``'s default; ``allow``
-           stores undeclared caller data and emits it from
-           :meth:`public_dump`, ``ignore`` silently drops a mistyped key),
-           and every nested input container its schema reaches -- a
-           submodel, a ``TypedDict``, a pydantic dataclass -- must forbid
-           undeclared keys too: pydantic's default for all three silently
-           DROPS them, so a typo'd nested option reads as applied while the
-           engine runs on the field's default.
-        1. A field marked ``secret=True`` (via :func:`secret_field`) must
-           resolve to exactly ONE masking carrier (:func:`_secret_carrier`):
-           ``SecretStr`` or ``SecretBytes``, optionally unioned with ``None``
-           and nothing else. A plain annotation (``str | None``) or a
-           plaintext union member (``SecretStr | int``) would be hidden from
-           REST/auto-UI while leaking plaintext in ``repr``/``str``/
-           ``model_dump``/:meth:`public_dump`; two carriers make raw-string
-           wrapping ambiguous; a container of secrets (for example,
-           ``list[SecretStr]``) is only half-protected.
-        1b. The field's DEFAULT must uphold the same contract (pydantic does
-           not validate defaults): required, ``None`` (only when the
-           annotation admits it), or an instance of the carrier itself. A
-           plain-string default would live on instances as raw ``str`` --
-           plaintext ``repr``/``model_dump`` and a crash in
-           ``model_dump_json``/:meth:`public_dump`. A ``default_factory`` is
-           rejected outright (it runs at construction, unvetted by this
-           guard).
-        2. A secret marker on a field of a **nested submodel** (the standard
-           encourages per-model-family submodels) is rejected outright. The secret
-           pipeline -- the enforcement here, the whitespace-preserving validator,
-           and ``public_dump``'s masking -- only operates on a ``BaseConfig``'s
-           *own* scalar fields, so a secret nested one level down is silently
-           unprotected and leaks plaintext through ``public_dump`` / ``repr`` /
-           ``model_dump``. Credentials MUST therefore be modeled as top-level
-           scalar ``SecretStr`` fields on the config, not buried in a submodel.
-        3. A **non-string validation alias** -- ``AliasPath``, or an
-           ``AliasChoices`` carrying one -- is rejected. The whole config
-           surface is built on FLAT single-token field resolution: the env
-           convention maps one ``STANDARD_ASR_<ENGINE>__<FIELD>`` variable to
-           one field name (spec IC.4), and the absent-vs-invalid classifier
-           behind :class:`~standard_asr.contract.exceptions.ConfigurationRequiredError`
-           resolves each error ``loc`` back to a single string token. A path
-           alias populates a field from NESTED input, which neither surface
-           can express -- pre-guard it produced an environment-dependent
-           compliance verdict (pure absence misclassified as a plugin
-           defect). An ``AliasChoices`` of plain strings is fine: each choice
-           resolves like a string alias.
-        4. The flat input-key vocabulary is UNIQUE across fields: a field's
-           alias (or ``AliasChoices`` choice) colliding with another field's
-           name or alias would let one caller key silently populate two
-           independent settings (``populate_by_name`` fills both) and makes
-           loc-token resolution ambiguous. Every key has exactly one owning
-           field.
-        5. The config's serialization surface is CLOSED: author-defined
-           serialization hooks -- ``@computed_field``, ``@model_serializer``,
-           ``@field_serializer`` (declared here or inherited), and
-           ``PlainSerializer``/``WrapSerializer`` metadata on a field --
-           are rejected outright. They run INSIDE ``model_dump``, that is,
-           inside :meth:`public_dump`'s "masked" serialization, where they
-           can rematerialize a sibling secret in plaintext (a computed
-           ``authorization`` property, a ``field_serializer`` reading
-           ``self.api_key``) under keys the by-name mask never touches --
-           and they break the dump-is-the-declared-input-surface contract
-           (G1.3/G3.1: auto-UI renders ``model_fields``; ``extra="forbid"``
-           rejects a computed key on reload). Derived values belong on a
-           plain ``@property`` or in the engine, never in the dump.
-        6. A field whose annotation contains a secret CARRIER
-           (``SecretStr``/``SecretBytes``, anywhere in it) must carry the
-           secret MARKER: an unmarked carrier is half-protected -- pydantic
-           masks its dumps, but the whitespace-preserving validator skips
-           it (the raw string input is silently stripped: a padded
-           credential is rewritten with no diagnostic), and the schema
-           never renders it as a password/write-only input.
-        8. The security-owned serialization methods keep their IDENTITY:
-           ``public_dump`` / ``reveal_dump`` (owned here) and
-           ``model_dump`` / ``model_dump_json`` / ``__iter__`` (owned by
-           ``BaseModel``) MUST NOT be overridden -- directly or through a
-           mixin / intermediate base. Guard 5 closes the serializer SCHEMA,
-           but an ordinary Python override of these is the same
-           customization one DISPATCH entry over: it never enters the
-           decorator registry or the core schema, yet it runs inside
-           ``public_dump`` and can rematerialize a sibling secret under a
-           key the by-name mask never touches. Resolved statically over the
-           MRO; the runtime dumps also call the base implementations unbound
-           (defense in depth). See :func:`_reject_security_method_override`.
+        Use flat, unambiguous input keys. Each field must have one interpretation for an
+        environment string. For example, ``str | list[str]`` leaves the library unable to choose
+        between text and JSON.
+
+        Declare credentials as top-level fields with :func:`secret_field`. Keep them out of
+        containers and nested models. Derive other values with a plain property or in the engine.
+        Leave serialization to the base class so every exported value comes from a declared field.
 
         Args:
-            **kwargs: Forwarded subclass keyword arguments.
+            **kwargs: Class keywords passed to Pydantic.
 
         Raises:
-            TypeError: If a secret-marked field's annotation does not resolve
-                to exactly one carrier (``SecretStr``/``SecretBytes``,
-                optionally with ``None``), if its default violates the
-                carrier contract (plain value, ``None`` on a non-optional
-                annotation, or a ``default_factory``), if a nested submodel
-                reachable from any field carries a secret-marked or
-                carrier-annotated field, if a field's annotation contains an
-                unresolved forward reference the nested-secret scan cannot
-                vet, if a field declares a non-string validation alias
-                (``AliasPath`` / ``AliasChoices`` with a non-string entry),
-                if two fields claim the same flat input key, if the class
-                declares or inherits an author serialization hook, if the
-                class overrides a security-owned serialization method
-                (``public_dump`` / ``reveal_dump`` / ``model_dump`` /
-                ``model_dump_json`` / ``__iter__``), if a
-                carrier-annotated field lacks the secret marker, if the
-                class reopens its own input surface (``extra != "forbid"``),
-                if a nested input container reachable from the schema
-                does not forbid undeclared keys, or if a field's env value
-                has no defined reading -- its schema reaches both a scalar
-                and a structured shape, or the core schema cannot be
-                introspected at all (Guard 7, ``_env_codecs``).
+            TypeError: The model admits unknown keys, has incomplete or ambiguous field types,
+                uses nested or conflicting input aliases, or declares a credential incorrectly.
+                The check also rejects excluded fields, ``SerializeAsAny``, computed fields,
+                custom serializers and overrides of the dump or iteration methods.
         """
         super().__pydantic_init_subclass__(**kwargs)
-        # Guard 0: the input surface stays CLOSED. ``extra="forbid"`` is not
-        # a stylistic default here -- the flat input-key vocabulary (guard 4),
-        # the absent-vs-invalid classifier behind
-        # ``ConfigurationRequiredError``, and the typo-names-the-key DX all
-        # rest on every accepted key belonging to a declared field. Reopening
-        # it breaks all three AND public_dump's mask, which can only mask
-        # fields it knows: ``allow`` stores a misplaced credential and emits
-        # it verbatim, while ``ignore`` silently swallows a mistyped
-        # credential key and lets the engine run unauthenticated.
+        # Extra keys could contain unmarked credentials. Ignoring them would also hide typos.
         extra_behavior = cls.model_config.get("extra")
         if extra_behavior != "forbid":
             raise TypeError(
@@ -1033,9 +869,8 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                 f"silently drops a mistyped key (a typo'd credential then reads as absent). "
                 f"Declare every accepted key as a field."
             )
-        # Guard 5 (class level): the serialization surface is closed. The
-        # decorator registry aggregates inherited hooks too, so a hook
-        # smuggled in through a mixin base is caught the same way.
+        # A serializer can copy credentials to a key that public_dump does not mask.
+        # Pydantic collects inherited decorators here too.
         decorators = cls.__pydantic_decorators__
         hooks = [
             *(f"@computed_field {name!r}" for name in decorators.computed_fields),
@@ -1056,10 +891,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                 f"convenience values, or derive the value in the engine."
             )
         for name, field in cls.model_fields.items():
-            # Guard 5c (field level): Annotated serializer metadata is the
-            # same open lane as the decorators -- it rewrites the dumped
-            # value inside public_dump's "masked" serialization. (The schema
-            # proof above already rejects it; this arm names the annotation.)
+            # Annotated serializers run without appearing in the decorator registry.
             if any(isinstance(meta, (PlainSerializer, WrapSerializer)) for meta in field.metadata):
                 raise TypeError(
                     f"{cls.__name__}.{name} carries PlainSerializer/WrapSerializer "
@@ -1069,11 +901,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                     f"drop the serializer -- model_dump(mode='json') already "
                     f"renders every supported input type."
                 )
-            # Guard ``5d`` (enumerated, accident-grade -- the trust-model
-            # replacement for the deleted core-schema closure proof): the
-            # DECLARED annotation must not carry an undeclared value shape,
-            # a SerializeAsAny marker, or a nested submodel with its own
-            # serialization hooks. See _annotation_serialization_gap.
+            # Check field metadata as well as the annotation. Pydantic separates them.
             if any(
                 meta is SerializeAsAny or isinstance(meta, cast("type", SerializeAsAny))
                 for meta in field.metadata
@@ -1106,11 +934,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                     f"hooks. Declare a typed submodel or container, and derive "
                     f"values in a @property or in the engine."
                 )
-            # Guard 6: a carrier anywhere in the annotation requires the
-            # MARKER -- an unmarked SecretStr field skips the whitespace-
-            # preserving validator, so its raw string input is silently
-            # stripped (a padded credential rewritten with no diagnostic),
-            # and the schema never renders it write-only.
+            # The type alone would leave the field out of the by-name mask and the schema.
             if not _is_secret_marked(field) and _annotation_contains_secret_carrier(
                 field.annotation
             ):
@@ -1138,15 +962,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                         f"by the secret pipeline; model multiple credentials as "
                         f"separate scalar fields."
                     )
-                # Guard 1b: the DEFAULT must uphold the carrier contract too.
-                # pydantic does not validate defaults (validate_default is
-                # off, deliberately -- it would silently coerce), so a plain
-                # string default would live on instances as raw str: plaintext
-                # in repr/model_dump, and a crash in model_dump_json /
-                # public_dump when the secret serializer calls
-                # get_secret_value() on it. Legal defaults: required
-                # (``secret_field(default=...)``), None (when the annotation
-                # admits it), or an instance of the carrier itself.
+                # Pydantic can use an unvalidated default, including a raw string.
                 if field.default_factory is not None:
                     raise TypeError(
                         f"{cls.__name__}.{name} is marked secret (secret_field) but "
@@ -1169,9 +985,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                             f"make the field required (secret_field(default=...))."
                         )
                 elif default is not PydanticUndefined and type(default) is not carrier:
-                    # The default's VALUE is never echoed here: it is the very
-                    # plaintext credential this guard exists to protect, and
-                    # definition-time TypeErrors land in CI logs.
+                    # An error can reach a log. Only show the type of the default.
                     raise TypeError(
                         f"{cls.__name__}.{name} is marked secret (secret_field) but "
                         f"its default is a {type(default).__name__}, not a "
@@ -1181,10 +995,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                         f"public_dump). Wrap it: "
                         f"secret_field(default={carrier.__name__}(...))."
                     )
-            # Guard 2a: fail closed on an annotation pydantic could not resolve at
-            # hook time (a define-after submodel left as a bare ForwardRef). Guard 2b
-            # below scans only RESOLVED nested models, so an unresolved ref would
-            # pass fail-open and a secret buried in that submodel would leak.
+            # The nested check below would miss credentials behind an unresolved reference.
             if _annotation_has_unresolved_ref(field.annotation):
                 raise TypeError(
                     f"{cls.__name__}.{name} has an unresolved forward-reference "
@@ -1193,13 +1004,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                     f"BEFORE this config (or import it) so it resolves, and keep "
                     f"credentials as top-level scalar SecretStr fields."
                 )
-            # Guard 2b: reject a credential buried in a nested submodel --
-            # whether secret-MARKED or a bare CARRIER annotation. Neither is
-            # threaded through this hook (nested models are not BaseConfig
-            # subclasses) nor masked by public_dump's by-name pass; a marked
-            # one leaks plaintext outright, and a bare carrier is
-            # half-broken (whitespace silently stripped, unreachable by
-            # reveal_dump, unwrappable by the submodel's own hooks).
+            # Only top-level fields participate in masking, unwrapping and whitespace handling.
             for nested in _nested_models_in_annotation(field.annotation):
                 leak = _nested_credential_path(nested)
                 if leak is not None:
@@ -1214,10 +1019,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                         f"unprotected or unreachable. Promote it to a top-level "
                         f"scalar SecretStr field (secret_field) on {cls.__name__}."
                     )
-            # Guard 3: flat aliases only (see the docstring). Rejecting the
-            # non-string forms HERE keeps the runtime classifier's
-            # single-token loc resolution sound instead of guessing at error
-            # time what a path alias's failure means.
+            # A nested input path cannot identify one key for the environment fallback.
             va = field.validation_alias
             if va is None or isinstance(va, str):
                 continue
@@ -1240,15 +1042,8 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                 "the nested value as a submodel field (JSON env values are "
                 "supported) or use a plain string alias."
             )
-        # Guard 4: the flat input-key vocabulary is UNIQUE across fields. With
-        # populate_by_name, pydantic happily fills TWO fields from one input
-        # key when a field's alias collides with another field's name (or
-        # alias) -- one caller key silently controlling two independent
-        # settings. It also breaks _canonical_field_name's resolution (a
-        # token that is one field's canonical name AND another's alias is
-        # ambiguous, but the canonical short-circuit would pick one). Every
-        # key therefore has exactly one owning field, enforced here so the
-        # runtime never has to disambiguate.
+        # Pydantic can assign a single input key to two fields. The library also needs
+        # one field for each error location when it classifies missing settings.
         key_owner: dict[str, str] = {}
         for name, field in cls.model_fields.items():
             for key in cls._flat_input_keys(name, field):
@@ -1263,25 +1058,8 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                         f"settings and makes loc-token resolution ambiguous; "
                         f"every key must belong to exactly one field."
                     )
-        # NOTE (trust model, AGENTS.md): there is deliberately no TOTAL
-        # schema proof behind public_dump anymore. Guards 5/5c above enumerate
-        # the authored serializer shapes (@computed_field / @model_serializer /
-        # @field_serializer / Annotated serializer metadata); the channels only
-        # a core-schema prover could see (SerializeAsAny, a custom
-        # __get_pydantic_core_schema__) require an author actively smuggling a
-        # credential past the mask -- an adversary, out of scope by definition.
-        # Guard 0, applied at DEPTH (after 5c, whose dump-channel message owns
-        # the extra='allow' case): every nested input container -- a submodel,
-        # a TypedDict, a pydantic dataclass -- must forbid undeclared keys.
-        # pydantic's default for all three is to silently DROP them, so a
-        # typo'd nested option reads as applied while the engine runs on the
-        # field's default: the silent wrong result Guard 0 exists to prevent,
-        # one level down.
-        # Guard 7: every field's env value has a DEFINED reading. Classified
-        # from the core schema (not the annotation's origin, which was
-        # demonstrably partial), and an ambiguous field -- one accepting both
-        # a scalar and a structured shape -- is refused here rather than
-        # silently reinterpreted at whichever env var happens to be set.
+        # Use the schema to distinguish structured values from raw text. Reject ambiguous
+        # fields before a value in the environment can change how a setting is interpreted.
         cls._ENV_CODECS = _env_codecs(cls)
         gap = _nested_input_surface_gap(cls)
         if gap is not None:
@@ -1295,22 +1073,8 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
                 f"__pydantic_config__ = ConfigDict(extra='forbid') on a "
                 f"TypedDict, or dataclass(config=ConfigDict(extra='forbid'))."
             )
-        # Guard 8: the SECURITY-OWNED serialization methods keep their identity.
-        # Guards 5/5b/5c close the pydantic serializer SCHEMA (decorators,
-        # Annotated serializers, SerializeAsAny, and so on), but public_dump's "safe
-        # for /v1/models" contract also rests on the DISPATCH: an ordinary
-        # Python override of model_dump / model_dump_json (or __iter__, which
-        # reveal_dump once walked) is the SAME "customization rematerializes a
-        # sibling secret" act, one entry point over -- it never touches the
-        # decorator registry or the core schema, so the closure proof cannot
-        # see it. A plugin adding ``dumped["authorization"] = "Bearer " +
-        # self.api_key.get_secret_value()`` in a model_dump override leaked the
-        # plaintext through public_dump under a key the by-name mask never
-        # looks at. Resolved statically (getattr_static: no descriptor
-        # dispatch), so a mixin/intermediate base that carries the override is
-        # caught the same as a direct one. The runtime dumps ALSO call the base
-        # implementations unbound (belt and braces), so this is defense in
-        # depth, not the sole gate.
+        # An inherited method can change serialization without registering a decorator.
+        # Custom core schemas, like other plugin code, still depend on the author's care.
         _reject_security_method_override(cls)
 
     @model_validator(mode="before")
@@ -1440,52 +1204,26 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
         context: Any | None = None,
         **kwargs: Any,
     ) -> _ConfigT:
-        """Validate a JSON document against this config (python-mode delegation).
+        """Read one JSON object and validate its decoded values as Python input.
 
-        Overridden because pydantic's native JSON pipeline is incompatible
-        with the whitespace-preserving secret wrap: the wrap replaces a raw
-        secret string with its carrier INSTANCE (``SecretStr``), which
-        JSON-mode field validation rejects outright (its secret schema
-        accepts only the JSON string form) -- so ``model_validate_json``
-        failed for EVERY config document carrying a secret value. Skipping
-        the wrap in JSON mode is not an option either:
-        ``str_strip_whitespace`` applies in JSON mode too, so the padded
-        credential would be silently trimmed -- the exact rewrite the wrap
-        exists to prevent. The one path that preserves both contracts is to
-        parse the document and validate the resulting mapping in python
-        mode, where the wrap is defined.
-
-        Grammar parity holds because :func:`json.loads` and pydantic's
-        parser accept the same token set for the config value space (both
-        accept ``NaN``/``Infinity`` tokens; field validation then treats the
-        resulting float identically on both routes -- pinned by test). A
-        document :func:`json.loads` rejects is delegated to pydantic's own
-        JSON parser so the canonical ``json_invalid`` error surfaces; that
-        delegation is REQUIRED to raise -- if the parsers ever diverged and
-        pydantic accepted such a document, its JSON field pipeline would
-        run without the wrap (the silent trim again), so a delegation that
-        returns is refused outright (fail closed) rather than handed back.
+        Credential whitespace survives the same checks as in the constructor. In strict validation
+        a JSON string can fail where a Python object is required, for example a ``Path`` field.
+        This method reads no environment variables.
 
         Args:
-            json_data: The JSON document.
-            strict: Field strictness, applied by the python-mode validation
-                of the parsed document.
-            context: Validation context, forwarded unchanged.
-            **kwargs: Any further ``model_validate`` keyword arguments a
-                newer pydantic accepts (for example, ``by_alias``), forwarded
-                unchanged.
+            json_data: Complete JSON document.
+            strict: Pydantic's type validation policy. To set the engine's request policy, supply
+                the ``strict`` field inside the document.
+            context: Context for Pydantic validators.
+            **kwargs: Other validation options accepted by Pydantic.
 
         Returns:
-            The validated config.
+            A validated configuration instance.
 
         Raises:
-            ValidationError: If the document is malformed JSON (pydantic's
-                canonical ``json_invalid`` error), is not a JSON object
-                (the config mapping-required error), or fails field
-                validation.
-            ConfigError: If pydantic's parser accepted a document
-                :func:`json.loads` rejected (a parser divergence this
-                override refuses to validate around).
+            ValidationError: The input is invalid JSON or fails configuration validation.
+            ConfigError: Pydantic accepts a document that the standard JSON decoder rejected. The
+                method refuses to return a configuration in that case.
         """
         try:
             parsed: Any = json.loads(json_data)
@@ -1515,49 +1253,26 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
         context: Any | None = None,
         **kwargs: Any,
     ) -> _ConfigT:
-        """Validate string-valued data against this config (env-grammar delegation).
+        """Read a mapping of configuration fields using the environment's value syntax.
 
-        Overridden for the same reason as :meth:`model_validate_json`:
-        pydantic's native strings pipeline is incompatible with the
-        whitespace-preserving secret wrap -- the wrap replaces a raw secret
-        string with its carrier INSTANCE (``SecretStr``), which strings-mode
-        field validation rejects (its secret schema accepts only the string
-        form) -- so ``model_validate_strings`` failed for EVERY config
-        supplying a secret value, blaming the caller's own credential field
-        for a wrong type it never passed. Skipping the wrap is not an option
-        either: ``str_strip_whitespace`` applies in strings mode too, so the
-        padded credential would be silently trimmed.
-
-        The string grammar is the config surface's OWN, shared with
-        :meth:`from_env` / :meth:`env_overrides` rather than pydantic's
-        strings mode: a scalar field takes the raw string (python-mode lax
-        coercion handles ``"4"`` / ``"true"``), a STRUCTURED field (list /
-        mapping / submodel -- the fields ``_ENV_CODECS`` marks ``"json"``)
-        takes a JSON document, and on a JSON error the raw string is kept so
-        construction still fails loudly. One grammar for every string-valued
-        source (env vars, CLI ``key=value`` pairs, query params), not two
-        subtly different ones.
+        Use the field name or an input alias as the key. The method accepts strings for scalar
+        fields and decodes JSON for structured fields. A ``Json[T]`` field parses its own input.
+        Malformed JSON stays a string for validation. Values that are already Python objects pass
+        directly to field validation.
 
         Args:
-            obj: The string-valued mapping; keys may use any of a field's
-                flat input keys (canonical name, string alias/
-                ``validation_alias``, an ``AliasChoices`` choice).
-            strict: Field strictness, applied by the python-mode validation
-                of the decoded mapping. ``strict=True`` therefore rejects
-                the string spelling of a non-string scalar (``"4"`` for an
-                ``int`` field) -- leave it unset for string-valued sources,
-                exactly as ``from_env`` does.
-            context: Validation context, forwarded unchanged.
-            **kwargs: Any further ``model_validate`` keyword arguments a
-                newer pydantic accepts, forwarded unchanged.
+            obj: Mapping to validate. The method reads no process environment variables.
+            strict: Whether to require strict Python types after decoding. Independent of the
+                engine's ``strict`` field.
+            context: Context for Pydantic validators.
+            **kwargs: Other options for ``model_validate``.
 
         Returns:
-            The validated config.
+            A validated configuration instance.
 
         Raises:
-            ValidationError: If ``obj`` is not a mapping (the config
-                mapping-required error) or the decoded mapping fails field
-                validation.
+            ValidationError: A field fails validation or the input cannot serve as a
+                configuration.
         """
         if not isinstance(obj, Mapping):
             # Not a mapping: python-mode validation surfaces the canonical
@@ -1586,57 +1301,22 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
         return cls.model_validate(decoded, strict=strict, context=context, **kwargs)
 
     def public_dump(self) -> dict[str, Any]:
-        """Return a serialization with secrets masked (the default path).
+        """Export JSON-compatible settings with declared credentials masked.
 
-        This is the **masked** half of the secret-serialization contract and is
-        the serialization to use for ``/v1/models``, persistence, and telemetry.
-        ``SecretStr`` / ``SecretBytes`` fields are rendered as
-        :data:`SECRET_MASK` (never plaintext). As a defensive measure, **any**
-        secret-marked field is masked by name, so even a value that
-        (hypothetically) slipped through as plaintext is never emitted. The
-        default pydantic serializers (``model_dump`` / ``model_dump_json``)
-        likewise mask the secret carriers; use :meth:`reveal_dump` only when
-        plaintext is genuinely required in-process.
+        Use this method for storage, telemetry or display. A masked value cannot restore the
+        credential. Supply the original through a separate channel when loading the settings
+        again. Pydantic's default ``model_dump()`` retains secret objects that a caller can
+        unwrap.
 
-        Trusting ``model_dump`` here rests on the definition-time guards
-        that reject the authored serializer shapes -- the three serializer
-        decorators, ``Annotated`` serializer metadata, nested credential
-        carriers, fields excluded from the dump (Guards 5/5c/6) -- so the
-        dump contains the declared input fields, serialized by pydantic's
-        own machinery. Per the trust model (AGENTS.md) this is an
-        enumeration, not a proof: the channels only a core-schema prover
-        could see (``SerializeAsAny``, a custom
-        ``__get_pydantic_core_schema__``) require an author actively
-        smuggling a credential past the mask -- an adversary, out of scope.
-
-        **The guards bound what the schema installs in the dump, not the
-        CONTENTS of the values author code constructed.** Config code that
-        copies a secret out of its carrier into non-secret state -- an
-        after-validator writing ``self.api_key.get_secret_value()`` into a
-        declared ``str`` field, or onto display state a trusted serializer
-        renders by builtin dispatch (a validator-returned ``Path`` SUBCLASS
-        whose ``__str__`` embeds the credential; pydantic's own audited
-        ``ser_path`` calls ``str()`` on the runtime value) -- emits that
-        plaintext here, and no serialization mechanism can prevent it: both
-        shapes are the same author act, and the leaking value passes every
-        type or dispatch audit (a plain ``str`` whose content nothing can
-        classify as secret). The value-level envelope is and remains the
-        carrier contract (IC.3): credentials live in secret-marked
-        ``SecretStr``/``SecretBytes`` fields, are masked here by name, and
-        MUST NOT be copied out of the carrier into any other field or
-        object state. The boundary is pinned executable in
-        ``test_secret_extraction_is_the_closure_boundary``; moving it means
-        updating this contract, the spec, and that test together.
+        Keep credentials in their declared fields. This method cannot recognize a secret copied to
+        an ordinary field, a URL or the state of another object. Custom Pydantic schemas and
+        plugin code are trusted.
 
         Returns:
-            A JSON-safe dict with credentials masked.
+            A dictionary with :data:`SECRET_MASK` in place of each supplied, non-null credential.
+            A missing optional credential stays ``None``.
         """
-        # Unbound BaseModel.model_dump, not self.model_dump: the call still
-        # uses THIS instance's serializer / core schema, but never dispatches
-        # to a subclass's Python model_dump override -- which could add a
-        # rematerialized secret under a key the by-name mask never checks.
-        # Guard 8 already refuses such an override at definition; this is the
-        # matching runtime half (defense in depth).
+        # Call the base implementation even if a plugin replaced the method after definition.
         dumped = BaseModel.model_dump(self, mode="json")
         for name, field in type(self).model_fields.items():
             if _is_secret_marked(field) and dumped.get(name) is not None:
@@ -1644,27 +1324,17 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
         return dumped
 
     def reveal_dump(self) -> dict[str, Any]:
-        """Return a serialization with secrets materialized as plaintext.
+        """Unwrap credentials for a trusted call in the current process.
 
-        This is the **reveal** half of the secret-serialization contract: the
-        explicit, named counterpart to :meth:`public_dump`. Use it **only** for
-        in-process calls into an engine SDK that needs the raw credential (for example,
-        an ``Authorization`` header). The result contains plaintext secrets and
-        MUST NEVER be logged, persisted, sent to ``/v1/models``, or emitted as
-        telemetry -- those paths use :meth:`public_dump`.
-
-        ``SecretStr`` / ``SecretBytes`` fields are unwrapped via
-        ``get_secret_value()``; all other fields keep their Python values (no
-        JSON coercion), so a credential is returned as the engine SDK expects it.
+        Keep the result out of logs, storage, telemetry and client responses. To read only one
+        credential, call ``get_secret_value()`` on that field when present. Use
+        :meth:`public_dump` to export the settings.
 
         Returns:
-            A dict with secret-marked fields materialized to plaintext.
+            A dictionary keyed by field name. Credentials become plaintext strings or bytes. Other
+            values retain their Python types and may share objects with the configuration.
         """
-        # Read the DECLARED fields straight from the instance state, not
-        # dict(self): the latter walks __iter__, which a subclass could
-        # override to inject an extra key (Guard 8 refuses that override, and
-        # this is the matching runtime half). model_fields is the closed
-        # declared surface; extra="forbid" keeps __dict__ to exactly it.
+        # Read only declared fields. Iterating the instance could include extra keys.
         state = self.__dict__
         revealed: dict[str, Any] = {}
         for name in type(self).model_fields:
@@ -1683,53 +1353,31 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
         environ: Mapping[str, str] | None = None,
         **explicit: Any,
     ) -> _ConfigT:
-        """Construct a config, filling unset fields from the environment.
+        """Build the configuration from explicit values, the environment and field defaults.
 
-        Applies the normative priority **explicit > env > (required-missing
-        error)**: each field that is not supplied in ``explicit`` under **any
-        of its flat input keys** (canonical name, string alias/
-        ``validation_alias``, or an ``AliasChoices`` choice -- the
-        :meth:`_flat_input_keys` vocabulary) is filled from its
-        ``STANDARD_ASR_<NORMENGINE>__<NORMFIELD>`` environment variable
-        (collision detected), and the merged mapping is then passed to the
-        constructor. Alias-awareness is what makes "explicit wins" true for
-        aliased fields: a caller passing ``apiKey=...`` suppresses the
-        ``api_key`` env fallback instead of colliding with it under
-        ``extra="forbid"``. Because construction does the field coercion,
-        ``SecretStr`` credentials are wrapped (and so masked in
-        ``repr``/``str``/``public_dump``) instead of being handed around as raw
-        plaintext -- avoiding the leak footgun of passing a plaintext
-        ``{field: secret}`` dict through application code.
+        An explicit key, including an input alias, wins even when its value is ``None`` or
+        invalid. Omit that key to let an environment variable supply the value. Defaults apply
+        only to fields absent from both sources. The environment never sets ``engine``, ``strict``
+        or ``allow_private_urls``.
 
-        Note on explicit ``None``: "absent" means the key is **not present** in
-        ``explicit``, not "present with value ``None``". A key passed explicitly
-        as ``None`` is a value and wins over env (priority is "explicit wins",
-        not "explicit-non-None wins"). A wrapper that forwards optional kwargs
-        with ``None`` defaults therefore disables the env fallback for those
-        fields; drop ``None`` keys before calling (``{k: v for k, v in kwargs
-        if v is not None}``) if env fallback should apply.
-
-        The ``engine`` discriminator is never read from the environment; it is
-        the entrypoint-derived identity and defaults on each engine's subclass.
-        The ``strict`` safety policy is likewise excluded so the environment can
-        never silently downgrade fail-loud to best_effort (see
-        :attr:`_ENV_EXCLUDED_FIELDS`).
+        Use :func:`env_var_name` to find a setting's variable. Validation errors can have a cause
+        that includes the original input. Avoid logging the raw traceback.
 
         Args:
-            engine_id: The engine identifier used to build env var names.
-            environ: Environment mapping (defaults to ``os.environ``).
-            **explicit: Explicitly supplied field values (highest priority).
+            engine_id: Normalized engine ID used to look up variables. The subclass still has to
+                supply its ``engine`` field or accept it as an explicit value.
+            environ: Source of environment strings. Omit it for the current process or pass an
+                empty mapping to skip process values for this call.
+            **explicit: Constructor arguments by field name or input alias. Supply each field
+                once.
 
         Returns:
-            A validated config instance.
+            A validated instance of this class.
 
         Raises:
-            ConfigError: If two field names collide on the same env var, or if
-                construction fails (an invalid value, or a required field missing
-                from both ``explicit`` and the environment) -- wrapped from
-                pydantic's ``ValidationError`` with the offending input scrubbed.
-                ``ConfigError`` is a ``ValueError`` subclass, so existing
-                ``except ValueError`` handlers keep working.
+            ConfigurationRequiredError: All failures are missing, unsupplied top-level fields that
+                the environment could provide.
+            ConfigError: Two field names map to one variable or any other field validation fails.
         """
         # "explicit wins" must be ALIAS-AWARE: env_overrides keys by canonical
         # field name, but the caller may legally supply the same field under
@@ -1876,7 +1524,7 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
         if isinstance(va, str):
             keys.append(va)
         elif isinstance(va, AliasChoices):
-            # Definition-time guard 3 admits only all-string choices.
+            # The subclass hook requires every alias choice to be a string.
             keys.extend(choice for choice in va.choices if isinstance(choice, str))
         seen: set[str] = set()
         out: list[str] = []
@@ -1917,27 +1565,23 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
     def env_overrides(
         cls, engine_id: str, *, environ: Mapping[str, str] | None = None
     ) -> dict[str, Any]:
-        """Collect config overrides from environment variables.
+        """Collect environment values without constructing or validating the configuration.
 
-        Only fields absent from explicit config should be filled from these;
-        the caller applies priority (explicit > env). Collisions (two fields
-        normalizing to the same env var) are rejected.
-
-        Security note: the returned dict holds **raw plaintext** values,
-        including any credential fields, because ``SecretStr`` wrapping happens
-        only at construction. Prefer :meth:`from_env`, which merges and
-        constructs in one step (so secrets are wrapped/masked); treat the dict
-        returned here as sensitive and never log it.
+        The result can contain plaintext credentials. Keep it private and use :meth:`from_env`
+        when you need a validated configuration.
 
         Args:
-            engine_id: The engine identifier used to build env var names.
-            environ: Environment mapping (defaults to ``os.environ``).
+            engine_id: Normalized ID used by :func:`env_var_name`.
+            environ: Mapping to read instead of the process environment, if provided.
 
         Returns:
-            A dict of ``{field_name: value}`` discovered in the environment.
+            Only the eligible fields whose variables are set, keyed by Python field name. Scalars
+            stay strings. Structured fields such as lists and submodels use JSON. A malformed
+            document stays a string so validation can report the error. A ``Json[T]`` field
+            receives the original string.
 
         Raises:
-            ConfigError: If two field names collide on the same env var.
+            ConfigError: Two eligible fields map to the same variable, even if it is absent.
         """
         env = os.environ if environ is None else environ
         seen: dict[str, str] = {}
@@ -1970,22 +1614,23 @@ class BaseConfig(BaseModel, Generic[EngineNameT]):
 
 
 class DeviceConfigMixin(BaseModel):
-    """Applicability mixin: compute-device selection.
+    """Add a device setting when callers can choose where inference runs.
 
     Attributes:
-        device: Compute device (for example, ``"cpu"``, ``"cuda"``, ``"mps"``).
+        device: Engine-specific device name, such as ``"cpu"`` or ``"cuda"``.
     """
 
     device: str | None = Field(default=None, description="Compute device.")
 
 
 class LanguageConfigMixin(BaseModel):
-    """Applicability mixin: default language selection.
+    """Add defaults for an engine that lists selectable languages.
 
     Attributes:
-        default_language: Default language (BCP-47 or ``"auto"``). Required when
-            the engine exposes a language axis.
-        default_candidate_languages: Default candidate languages.
+        default_language: One of the engine's selectable values. Supply this even when the only
+            choice is ``"auto"``.
+        default_candidate_languages: Restrict detection to these languages unless a request
+            overrides or clears the list.
     """
 
     default_language: str | None = Field(
@@ -1997,11 +1642,12 @@ class LanguageConfigMixin(BaseModel):
 
 
 class DownloadConfigMixin(BaseModel):
-    """Applicability mixin: model download / cache location.
+    """Add a location for model files to an engine configuration.
 
     Attributes:
-        download_root: Root directory for inference artifacts. Priority: explicit >
-            ``STANDARD_ASR_MODEL_DIR`` > library default > ``~/.cache``.
+        download_root: Preferred directory for inference artifacts. Pass the value to
+            :func:`~standard_asr.runtime.downloads.resolve_download_root` to apply the cache
+            policy. Constructing the configuration creates no directory.
     """
 
     download_root: Path | None = Field(
@@ -2010,16 +1656,16 @@ class DownloadConfigMixin(BaseModel):
 
 
 class CredentialsConfigMixin(BaseModel):
-    """Applicability mixin: cloud credentials and endpoint routing.
+    """Add an API key and routing settings for a remote service.
 
-    Credentials (``api_key``) are secret; endpoint routing fields
-    (``base_url`` / ``region`` / ``org_id``) are not secret and may be logged.
+    Only ``api_key`` is a credential. The other fields can appear in public output. Keep tokens
+    and passwords out of all three.
 
     Attributes:
-        api_key: Secret API key / token.
-        base_url: Non-secret API base URL.
-        region: Non-secret service region.
-        org_id: Non-secret organization id.
+        api_key: Service credential, with whitespace preserved.
+        base_url: Service endpoint.
+        region: Service region.
+        org_id: Organization identifier.
     """
 
     api_key: SecretStr | None = secret_field(description="Secret API key / token.")
