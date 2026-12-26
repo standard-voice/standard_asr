@@ -15,7 +15,7 @@
 | `CHANGELOG.md` | 發行變更 | 歷史記錄容易被當成現行手冊 | 保留版本、日期與事件 | 待核 |
 | `CLAUDE.md` | 工具轉介 | 只有一行轉介 | 保留 @AGENTS.md 單行指引 | 已核對 |
 | `CONTRIBUTING.md` | 提交、依賴與 CI | Node 版本錯誤，CI 清單漏項 | 分開必要步驟與政策 | 待核 |
-| `README.md` | 選擇與試用 | 重複推銷，前提不清 | 讓第二個外掛改變選項，標示舊影片的 API 世代，連到實作與字幕回放 | 重跑安裝命令比對及兩個環境，19 個應用範例測試通過。新連結待建置 |
+| `README.md` | 選擇與試用 | 重複推銷，前提不清 | 讓第二個外掛改變選項，標示舊影片的 API 世代，連到實作與字幕回放 | 21 個舊錨點、24 個站內連結、兩種發行檔與兩個環境。新字幕連結測 320、375、1280px |
 | `RELEASING.md` | 發行與復原 | 設計和操作前提交錯 | 依流程重排，核對不可逆操作 | 待核 |
 | `STYLE.md` | 英文寫作標準 | 規則與工具範圍交錯 | 精簡查找路徑，保留檢查表 | 待核 |
 | `TERMINOLOGY.md` | 術語及詞彙來源 | 過寬表格 | 分組釋義，保留用字限制 | 待核 |
@@ -31,8 +31,8 @@
 | `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 首個外掛留在原址。另見 batch、configuration、model-files、streaming、events、compliance 與 plugin-entry-points | 3.12 與 3.13 安裝、15 項外掛教材測試及真實串流 |
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 解釋名稱、註冊與封裝差異，指出舊版和漏裝怎麼查，補上交付須知。行為測試見 compliance.md | 重建完整與缺檔的 wheel。交叉測試 pip、CLI、隔離執行和兩種轉錄 |
 | `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 15 項依序校對。核對 #27 路線圖、AR.1、DEP.4、CLI 及 HTTP 規格 |
-| `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按評估、首次轉錄、使用既有應用、開發外掛分流，給整合與查詢入口 | 原站標題已對照，新入口待建置 |
-| `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版與相依衝突 | pip、uv、加裝兩種 extra、PyPI 及 Git 查核。Windows 待原生測試 |
+| `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按評估、首次轉錄、使用既有應用、開發外掛分流，給整合與查詢入口 | 360 與 1280px 各點六個入口，無頁面溢出 |
+| `docs/content/installation.md` | 安裝與額外套件 | 未區分版本 | 開發版、發行版、相依衝突與 Apple 外掛鎖定核心的實例 | pip、uv、兩種 extra、PyPI 與 Git。重現舊匯入失敗。未測原生 Windows |
 | `docs/content/mission.md` | 取捨原則 | 目標寫成保證 | 以實例說明各角色責任 | 核對字幕實例、三類讀者與決策原則 |
 | `docs/content/quickstart.md` | 第一次轉錄 | 時間承諾與不完整串流 | 只裝一個外掛，權重獨立檢查，另引導至選用模型及串流專頁 | 新環境安裝、實測下載失敗和替代引擎推理，從 Markdown 執行測試 |
 
@@ -174,7 +174,7 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/content/app-developers/model-files.md` | 部署和下載（原選用指南 §2 和工件參考前七節） | 捕捉錯誤後未傳回，未顯示新動作 | 依實際操作順序區分檢查、取得、重試和離線 | 十種情境、四種計數及真實外掛禁下載均已驗證 |
+| `docs/content/app-developers/model-files.md` | 部署和下載（原選用指南 §2 和工件參考前七節） | 捕捉錯誤後未傳回，未顯示新動作 | 依實際操作順序區分檢查、取得、重試和離線 | 報告與失敗流程。實測 DashScope 無金鑰，檔案檢查退出 0，轉錄拋 ConfigError |
 | `docs/content/app-developers/audio.md` | 音訊輸入（原選用指南 §3） | 檔案、PCM 和網址未分清 | 六種表示、前置檢查與能力邊界 | 五種本機輸入和遠端路徑判斷，478 項測試 |
 | `docs/content/app-developers/request-options.md` | 每次請求（原選用指南 §4、§5） | 原選定引擎無法執行整組參數 | 依功能查能力與限制，明列例外 | 七種請求各試兩種策略，測試引擎跑全文 |
 | `docs/content/app-developers/results.md` | 讀取結果、輸出字幕（原選用指南 §6） | 型別複本、字幕失敗前就覆寫檔案 | 以雙人對話示範欄位和輸出 | SRT 測試及 Chromium 實際讀取兩條 WebVTT |
@@ -285,7 +285,7 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/content/choose-a-plugin.md` | 手上有應用程式的使用者 | 只說要裝外掛，沒有說要裝在哪裡 | 區分應用程式、Python 環境和伺服器，評估語言與音訊去向 | 兩個安裝環境的 list、show、status，以及網頁入口 |
+| `docs/content/choose-a-plugin.md` | 手上有應用程式的使用者 | 只說要裝外掛，沒有說要裝在哪裡 | 先查應用設定、再選安裝位置。對照本機與服務外掛、權重與帳號，最後才用指令排查 | 終端兩個環境、四種裝置寬度。上游授權及模型說明。Qwen 只連本機測試服務 |
 | `tests/test_docs_apps.py` | 應用程式範例 | 程式碼和指令雖能閱讀，卻可能無法執行 | 用暫存錄音與登錄的測試引擎跑 README、命令、會話和網路請求 | 19 項，含設定表單、首頁事件和字幕修訂 |
 | `docs/content/two-engines.md` | 應用開發者試用第二個引擎 | 舊例只改一個常數並假定模型可用 | 提供測試錄音與可執行的選單，先比較能力再選擇下載 | 重跑 CPython 3.13.18，2→9 個選項，選單檔雜湊相同。仍欠第二種權重 |
 | `docs/examples/pocketsphinx/pyproject.toml` | 直接安裝教學結果 | 從三篇作者文件組合檔案妨礙試用 | 獨立套件，只註冊兩個辨識預設 | 建置、安裝、pip check、CLI 合規 |

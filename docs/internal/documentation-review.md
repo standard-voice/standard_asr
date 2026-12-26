@@ -524,3 +524,9 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 ## 讓 README 能帶人實際試用
 
 原本的 `README.md:19` 把 `standard-asr-live` 當現況示範。用 Python 3.12 在該專案 `339c646` 執行 `uv sync` 後，`uv run standard-asr-live models` 在 `src/standard_asr_live/discovery.py:23` 匯入 `DeclaredCapabilities` 失敗。它的 `pyproject.toml:19` 依賴核心 `main`，實際取到 `4a70a91`，名字已在 `2a9e638` 改為 `Capabilities`。保留影片連結並註明年代，未驗證影片播放。試跑入口改到已用兩個外掛驗證的 `pick.py`。另從 README 直達首頁的字幕回放、從總覽直達表單。建議示範程式作者獨立處理相容性及固定測過的核心版本。
+
+## 安裝、傳送音訊和使用服務是三件事
+
+- 原 `quickstart.md` 沒說下載哪些檔案，也沒有既有應用的安裝路徑。`choose-a-plugin.md` 先查應用的說明與執行位置，再用 `std-faster-whisper@e54f0d5` 的 `_artifacts.py:55–82`、`std-mlx-audio@3f5549f` 的 README、兩者的 `LICENSE-THIRD-PARTY.md` 和下列服務比較硬體、授權與音訊去向。補上拿不到權重時的英語試跑。Apple 硬體僅查文件。
+- `std-qwen3-asr@150edba` 的 `engine.py:85–167` 將連線延至轉錄時。實測無金鑰時，`standard-asr status qwen3-asr/flash --require-ready` 得 `not_applicable`、退出 0，同一個 `pick.py` 建得出引擎，第一次轉錄才拋 `ConfigError`。故在 `settings.md` 和 `model-files.md` 說明另外測一筆。只用回送位址，切成 `qwen3-asr/0.6b` 後，本機假服務確實收到 `/v1/audio/transcriptions` 的模型名與相同錄音樣本，應用印出測試回覆。這證實請求流程，未驗證 Qwen 辨識品質或雲端服務。
+- `std_qwen3asr_ane@b7e3906` 的 `pyproject.toml:16` 固定核心 `97bfdb2`。`plugin.py:33,215` 宣告協議 0.2.0，但匯入舊型別。在本版執行 `from standard_asr.engine import DeclaredCapabilities` 會得到 `ImportError`。保留各套件自行決定依賴的權利，`installation.md` 提醒依照版本安裝，勿把協議號當 Python 相容保證。未在 Mac 上執行此外掛。

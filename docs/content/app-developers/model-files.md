@@ -20,7 +20,9 @@ standard-asr pull faster-whisper/tiny
 standard-asr status faster-whisper/tiny --require-ready
 ```
 
-Check that `pull` finishes successfully. The second command exits 0 for `ready` or `not_applicable`. Use it in a deployment check. Plain `status` can exit 0 with an `unavailable` report. For all exit codes see the [command-line reference](../specification/cli.md#standard-asr-status-enginemodel).
+Check that `pull` finishes successfully. The second command exits 0 for `ready` or `not_applicable`. Plain `status` can exit 0 with an `unavailable` report. For all exit codes see the [command-line reference](../specification/cli.md#standard-asr-status-enginemodel).
+
+Use `--require-ready` to check files during deployment. Test a short recording separately. For example, [the DashScope preset](https://github.com/standard-voice/std-qwen3-asr/blob/150edba907acc5e9efa03a30157f3434610f8197/src/std_qwen3_asr/engine.py#L85-L155) reports `not_applicable` because the service manages the weights. With no API key, `standard-asr status qwen3-asr/flash --require-ready` still exits 0, but the first transcription raises `ConfigError`.
 
 ## Check a specific request {#inspect}
 

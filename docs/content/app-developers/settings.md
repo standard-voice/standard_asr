@@ -79,6 +79,8 @@ if __name__ == "__main__":
 
 Run `python settings.py faster-whisper/tiny`. Enter `cpu` for `device`. Press Enter at the other prompts, including the optional `hf_token`. Expect `Configured faster-whisper/tiny`. If you installed the example plugin too, run `python settings.py my-engine/english`. It has no device or token prompt.
 
+“Configured” means that you created an engine. A service can still need a key when you send the first recording. [Handle configuration errors](./errors.md#setup) on that call too.
+
 The form takes ordinary text for string fields. For a JSON prompt, use a value such as `2` for `cpu_threads` or `true` for `local_files_only`. For a credential, the program asks for hidden input. It stops if the terminal would echo it.
 
 ## Decide what to submit {#values}

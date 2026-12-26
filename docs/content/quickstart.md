@@ -7,7 +7,7 @@ description: Install a plugin, download a small model, and transcribe a local re
 
 Start with a short recording of someone speaking. Save it as `speech.wav` in your working directory. This example runs on your CPU with the [faster-whisper plugin](https://github.com/standard-voice/std-faster-whisper). The recording stays on your machine. You need internet access to install the software and download the model files.
 
-If you need [a sample recording](./two-engines.md#sample), you can use the one there with either recognizer. To try an English model that comes with its plugin, follow [Try two engines](./two-engines.md) instead.
+No recording handy? [Download a short English sample](./two-engines.md#sample). To try a recognizer that comes with its model files, follow [Try two engines](./two-engines.md).
 
 ## Install the plugin {#install}
 
@@ -49,7 +49,7 @@ If the key is missing, [check the installation](./installation.md#verify) before
 
 ## Download the files {#check-what-the-model-needs-on-disk}
 
-The plugin contains the code to run the recognizer. The weights are a separate download. Check which files are present.
+The plugin contains the code to run the recognizer. The `tiny` model needs [weights, configuration, a vocabulary, and a tokenizer](https://github.com/standard-voice/std-faster-whisper/blob/e54f0d58d6cff91ac12e8bd4bcf296b855f3671c/src/std_faster_whisper/_artifacts.py#L55-L82). Check whether the model is available.
 
 ```bash
 standard-asr status faster-whisper/tiny
@@ -61,7 +61,9 @@ On a new machine, expect `unavailable` and a required item marked `missing`. Run
 standard-asr pull faster-whisper/tiny
 ```
 
-If the download fails, check that the machine can reach Hugging Face and that your [download policy](./specification/download-policy.md#1-environment-toggle) allows transfers. Run `status` again after fixing the problem. Continue when it says `ready`.
+If the download fails, check that the machine can reach Hugging Face and that your [download policy](./specification/download-policy.md#1-environment-toggle) allows transfers. If you cannot reach Hugging Face, [try PocketSphinx](./two-engines.md#english) in a separate environment.
+
+After a successful download, run `standard-asr status faster-whisper/tiny` again. Continue when it says `ready`.
 
 ## Transcribe the recording {#transcribe}
 

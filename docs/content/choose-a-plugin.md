@@ -1,31 +1,49 @@
 ---
 title: Use a plugin with your app
-description: Choose a recognizer for your language and device, find where to install it, and check whether your app can use it.
+description: Check whether your app can change recognizers, where to install a plugin, and who gets your recordings.
 ---
 
 # Use a plugin with your app
 
-If your app supports Standard ASR, you may be able to change how it recognizes speech without changing the app itself. Start with the app's instructions for adding an engine. If you just want to transcribe a file from a terminal, follow [First transcription](./quickstart.md).
+Start with your app's help or speech settings. Look for instructions on changing the recognizer or adding a Standard ASR plugin. A plugin gives the app a way to use a particular recognizer. One plugin can add several models to the menu.
+
+The app decides which models you can select. If it has a fixed list or you cannot find setup instructions, ask the app's developer whether you can add a model yourself. Installing a package elsewhere on your computer may have no effect.
+
+To transcribe a file directly from the terminal, use [First transcription](./quickstart.md).
 
 ## Decide what matters for your recordings
 
-Suppose you need captions for a meeting in Spanish. A recognizer that transcribes Spanish recordings may still need the entire recording before it can start. For captions during the meeting, check that both the app and the engine support live audio and show updates before you finish speaking.
+Suppose you need captions for a meeting in Spanish. A recognizer that transcribes Spanish recordings may need the whole recording before it can start. For captions during the meeting, check that the app and the model both support live audio. If you want to see words as you speak, ask whether they show interim results.
 
-For a private meeting, check who receives the audio. A plugin can run a recognizer on your device or send audio to a service. A local engine may still download files the first time you use it. [Turning off model downloads](./specification/download-policy.md) does not prevent a remote engine from sending audio.
+For a private meeting, check two things. Where does the plugin send audio for recognition? What does the app do with the recording and transcript afterward? An app can sync a transcript to the cloud even if the recognizer runs on your laptop.
 
-Read the plugin's requirements before installing it. Check your operating system, the processor or graphics hardware it needs, available memory and disk space, and any account, license, or usage charges. Only install plugins you trust. A plugin can access the same data as the app.
+### What you might need to install {#examples}
+
+These examples illustrate the choices. Check which versions your app supports and read the plugin author's requirements before installing anything.
+
+- [faster-whisper](https://github.com/standard-voice/std-faster-whisper) can recognize speech on your CPU. The `tiny` model needs files from Hugging Face, including the model weights and tokenizer. You can [download them before recording](./quickstart.md#check-what-the-model-needs-on-disk). See the [software and model licenses](https://github.com/standard-voice/std-faster-whisper/blob/main/LICENSE-THIRD-PARTY.md).
+- [MLX Audio](https://github.com/standard-voice/std-mlx-audio) runs on a Mac with Apple silicon and Metal. Check the memory requirements and [license for the particular model](https://github.com/standard-voice/std-mlx-audio/blob/main/LICENSE-THIRD-PARTY.md) you want.
+- [Qwen3-ASR](https://github.com/standard-voice/std-qwen3-asr) sends audio to a server. By default, the `flash` model calls DashScope, a hosted service that requires an API key. Check the service's prices and data policy. The `0.6b` and `1.7b` presets normally connect to a server you or your organization run. The [plugin license](https://github.com/standard-voice/std-qwen3-asr/blob/main/LICENSE) covers the client software. Check model and service terms separately.
+
+Only install plugins you trust. A plugin can access the same data as the app. [Turning off model downloads](./specification/download-policy.md) does not stop a plugin from sending audio to a service.
 
 ## Install it where the engine runs
 
-- **An app with a plugin manager.** Use the app's installer or settings. A separate installation of Python on your computer may have no effect on the app.
-- **An app you installed with Python.** Activate the same environment and follow the [plugin installation instructions](./installation.md#install-an-engine-plugin). Restart the app so it can look for new models.
-- **An app connected to a server.** The server operator installs the plugin and supplies its settings. Ask which models are available on that server.
+If the app has a plugin manager, use its installer or settings. If it connects to a server, the server operator installs the plugin and supplies its settings. Ask the operator which models are available and whether you need an account.
 
-Look for the model in the app's settings. One plugin can add several choices. For example, `std-faster-whisper` is a package you install. `faster-whisper/tiny` is one of the model keys you can select.
+If you installed the app with Python, activate the same environment and follow the [plugin installation instructions](./installation.md#install-an-engine-plugin).
+
+Restart the app and look for the model in its speech settings. The name in the menu can differ from the package name. For example, `std-faster-whisper` is a package you install. `faster-whisper/tiny` is one of the model keys you can select.
 
 ## Check the choice
 
-If you have terminal access to the same Python environment, list the keys and inspect one of them. These commands use the plugin from the first transcription.
+Try a short, non-sensitive recording in your language. Compare the names and numbers you hear with the transcript. For live captions, also try a pause and a correction. Check how long it takes to see the first words and whether the saved text includes what you said last.
+
+If the model is missing, check whether you selected a task it supports. An app may hide a model that only accepts recordings when you open the microphone. If you need help, save the model name and the error message for the app's support team. Remove credentials, private paths, and transcript text before sharing a report.
+
+### If you have terminal access {#terminal}
+
+Run these commands in the same environment as the app. They use the plugin from the first transcription.
 
 ```bash
 standard-asr list
@@ -33,10 +51,4 @@ standard-asr show faster-whisper/tiny
 standard-asr status faster-whisper/tiny
 ```
 
-If `list` does not include the model, [check the installation](./installation.md#verify). If the key appears only in the terminal, confirm that the app uses that environment. The app may also filter out models that cannot do the job you selected.
-
-If `status` reports missing files, [check how to get them](./app-developers/model-files.md#terminal). A `ready` report covers the files. You still need to try the engine.
-
-Use a short, non-sensitive recording in your language. Listen for the names and numbers that matter to you and compare them with the transcript. For live captions, also try a pause and a correction. Check how long it takes to see the first words and whether the saved text includes what you said last.
-
-If the app fails, keep the model key and the error message for [troubleshooting](./app-developers/errors.md). Remove credentials, private paths, and transcript text before sharing a report.
+If `list` does not include the model, [check the installation](./installation.md#verify). If `show` fails, [check whether the plugin loads](./app-developers/errors.md#when-each-exception-fires). If `status` reports missing files, [check how to get them](./app-developers/model-files.md#terminal). A `ready` report covers the files. You still need to try the engine.

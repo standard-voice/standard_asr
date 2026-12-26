@@ -9,7 +9,9 @@ For your [first transcription](./quickstart.md), install the plugin in that guid
 
 ## Choose a version {#core-package}
 
-These pages describe the development version on `main`. It accepts engines that implement [protocol `0.2.x`](./specification/protocol-version.md). A plugin with a package version of `0.1.0` can implement protocol `0.2.0`. Check the plugin's requirements before combining a published release with a development version.
+These pages describe the development version on `main`. It accepts engines that implement [protocol `0.2.x`](./specification/protocol-version.md). A plugin with a package version of `0.1.0` can implement protocol `0.2.0`.
+
+Check which core package the plugin requires. Two plugins can speak the same protocol but import different versions of the Python API. For example, [the Apple Neural Engine adapter at revision `b7e3906`](https://github.com/standard-voice/std_qwen3asr_ane/blob/b7e39069e59e29745dfe97471ff0d035b276b8c6/pyproject.toml#L16) pins the core to `97bfdb2`. Upgrading just the core to `main` would break the adapter’s [import of `DeclaredCapabilities`](https://github.com/standard-voice/std_qwen3asr_ane/blob/b7e39069e59e29745dfe97471ff0d035b276b8c6/std_qwen3asr_ane/src/std_qwen3asr_ane/plugin.py#L33). Follow the plugin's install instructions and [check whether it loads](#verify).
 
 The core requires Python 3.10 or later, NumPy, and Pydantic. An engine can have narrower requirements. Use a virtual environment for each application. Installing two plugins in one environment means they share a Python interpreter and dependencies.
 
