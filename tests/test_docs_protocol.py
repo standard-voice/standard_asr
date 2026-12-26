@@ -71,3 +71,22 @@ def test_standard_requestable_paths_match_the_capability_table() -> None:
         path for path in tree.iter_queryable_paths() if tree.role_at(path) == "requestable"
     }
     assert {f"{mode}.{row}" for row in rows for mode in ("batch", "streaming")} == requestable
+
+
+def test_portable_parameter_table_matches_the_wire_fields_and_gates() -> None:
+    from standard_asr.contract.params import WireRuntimeParams
+    from standard_asr.runtime.gating import (
+        _GATED_PARAMS,  # pyright: ignore[reportPrivateUsage]
+        _SEPARATELY_GATED_REQUESTABLE_SUFFIXES,  # pyright: ignore[reportPrivateUsage]
+    )
+
+    page = (_SPEC / "runtime-parameters.md").read_text(encoding="utf-8")
+    section = page.split("{#rt-3-1}", 1)[1].split("\n### ", 1)[0]
+    rows = re.findall(r"^\| `([^`]+)` \| [^|]+ \| ([^|]+) \|$", section, re.MULTILINE)
+    paths = {name: path.strip("`") for name, path in rows}
+    assert len(rows) == len(paths)
+    assert paths.keys() == WireRuntimeParams.model_fields.keys()
+    for name, suffix in _GATED_PARAMS:
+        assert paths[name] == suffix
+    assert {paths["candidate_languages"]} == _SEPARATELY_GATED_REQUESTABLE_SUFFIXES
+    assert "`" not in paths["on_unsupported"]

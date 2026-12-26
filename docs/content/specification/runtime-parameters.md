@@ -1,200 +1,242 @@
 ---
 title: 请求参数
-description: 标准选项和引擎专用参数的校验、降级与失败方式。
+description: 如何选择每次转写的选项，以及引擎何时拒绝、忽略、截短或转换请求。
 lang: zh-Hans
 ---
 
 # 请求参数 — NORMATIVE {#runtime-parameters}
 
-> **本节定义**：应用在每次转写请求中可以传入哪些参数（可移植标准集 + 引擎特有逃生舱）、引擎如何校验和响应这些参数、以及 `guidance` 引导家族的共享契约与扩展机制。
-> **另见**：[§能力系统](./capabilities.md)（`engine.supports()` 点查）、[§语言选择](./language-selection.md)（`language`/`candidate_languages` 解析）、[§流式协议](./streaming.md)（流式参数冻结）、[§Init Config](./init-config.md)（init/runtime 边界）。
-> **组织**：概述 → 术语 → 声明与参数 → 行为（规范）→ 示例 → 附注与理由。
-> **取代**：idea_docs `spec/options.md` 的子类化方案。
+## 1. 哪些设置随请求传入 {#rt-1}
 
-## 1. 概述（可移植性与灵活性的张力） {#rt-1}
+应用调用 `transcribe`、`transcribe_async` 或 `start_transcription` 时，用 `RuntimeParams` 选择本次转写的语言、时间戳、说话人分离和识别提示。一次请求可以同时使用标准字段和引擎专用参数。换引擎时，标准字段的含义不变，但新引擎未必支持。专用参数则需要换成新引擎发布的类型。
 
-"Runtime 参数"是应用在调用 `transcribe` 或 `start_transcription` 时、随每次请求传入的设置——比如语言、是否需要词级时间戳、或一段引导识别的提示文本。
-
-不同引擎暴露的旋钮千差万别。如果标准允许引擎自由添加字段（旧方案：子类化 `BaseTranscribeOptions`），可移植性从根上被打破。但如果只暴露固定字段，又会扼杀高级功能。
-
-Standard ASR 的解法是**双层设计**：封闭的**可移植标准集**（跨引擎验证过的标准字段，由 capability 门控）+ 受控的 **`provider_params`**（引擎特有的 typed 逃生舱，显式标注为锁定特定引擎）。在此之上，`guidance` 引导家族用**扁平字段 + 共享契约**统一不同引擎的引导能力。
+凭据、默认语言和处理不支持参数的全局策略属于[初始化配置](./init-config.md)。流式请求在[开启会话](./streaming.md#st-3)时提供参数，不能让后续音频块单独携带一份新参数。
 
 ## 2. 术语 {#rt-2}
 
-| 术语 | 含义 |
-|---|---|
-| `RuntimeParams` | 每次请求的参数容器。**封闭的** pydantic 模型（`extra="forbid"`, `frozen=True`）。ASR 作者不得新增顶层字段。 |
-| `provider_params` | `RuntimeParams` 中唯一的引擎特有槽位。typed pydantic 模型（`extra="forbid"`），承载不可移植旋钮。使用即锁定该引擎。 |
-| `guidance` 家族 | 可移植标准集中"引导识别"的一组扁平字段。当前含 `prompt` 和 `phrase_hints`，共享一套行为契约。 |
-| channel | `guidance` 家族中的单个字段。每个在能力树有节点 `capabilities.<mode>.guidance.<channel>`。 |
-| strict / best_effort | 全局处理策略。strict：不支持的标准集参数抛 `UnsupportedFeatureError`。best_effort：忽略+返回结构化 diagnostic（哪个参数被忽略/为什么/最终值）。 |
+`RuntimeParams` 是封闭的 Pydantic 模型（`extra="forbid"`、`frozen=True`）。引擎专用参数只能放入 `provider_params`。
 
-## 3. 声明与参数 {#rt-3}
+`guidance` 指帮助引擎识别特定内容的提示。每种提示占用一个独立的字段（channel）。例如，`prompt` 提供上下文，`phrase_hints` 列出可能出现的词条。引擎是否支持某种提示由[能力树](./capabilities.md#requestable-paths)声明。支持表示引擎能使用提示，不保证输出含有指定的词。
 
-### 3.1 可移植标准集（当前世代） {#rt-3-1}
+`strict` 和 `best_effort` 是两种检查策略。前者通常拒绝不支持的请求，后者尽可能继续并报告哪些参数改变了。Python 的 `BaseConfig.strict` 默认为 `True`，设为 `False` 才使用 `best_effort`。具体规则和例外见 [RT R2](#rt-r2)。
 
-| 字段 | 类型 | 默认 | Capability 路径 | 含义 |
-|---|---|---|---|---|
-| `language` | `str \| None` | `None` | `<mode>.language.runtime_override` | 本次语言（BCP-47 / `"auto"`），覆盖 `default_language`。解析见 [§语言选择 R2](./language-selection.md)。 |
-| `candidate_languages` | `list[str] \| None` | `None` | `<mode>.language.candidate_languages` | 候选语言列表（仅 `auto` 下有意义）。解析见 [§语言选择 R3](./language-selection.md)。 |
-| `word_timestamps` | `WordTimestampGranularity \| None` | `None` | `<mode>.word_timestamps` | 词级时间戳。**枚举**（`word \| segment \| char`），非 bool。 |
-| `diarization` | `DiarizationRequest \| None` | `None` | `<mode>.diarization` | 说话人分离（"谁说了什么"）。**presence = enable**：`DiarizationRequest` 是当前世代的**空 frozen marker**（`extra="forbid"`、无字段）；便利常量 `DIARIZE = DiarizationRequest()`。语义与 wire 映射见 §3.4；结果语义见 [§结果模型 TR.5](./transcription-result.md)。 |
-| `prompt` | `str \| None` | `None` | `<mode>.guidance.prompt` | 自由文本软提示（§3.3）。 |
-| `phrase_hints` | `list[str] \| None` | `None` | `<mode>.guidance.phrase_hints` | 词条 boost 集（§3.3）。 |
-| `on_unsupported` | `Literal["fail", "degrade_to_prompt"]` | `"fail"` | （无——策略指令） | `guidance` 降级策略（§3.3 opt-in 降级）。**无 capability 路径**：它是控制*遇到不支持的 guidance channel 时是否降级*的策略字段，不被能力门控。`"fail"` = **不降级**（按 strict/best_effort 走标准门控：strict 抛错、best_effort 丢弃+diagnostic）——它**不**强制本次请求整体失败，最终行为由全局 strict/best_effort 决定；`"degrade_to_prompt"` = 单向降级 rich→prompt。它是 `RuntimeParams` 顶层字段且**随 wire 可移植集传输**（`WireRuntimeParams`）。 |
+## 3. 字段与能力 {#rt-3}
 
-### 3.2 `provider_params` 逃生舱 {#rt-3-2}
+### 3.1 可移植的标准字段 {#rt-3-1}
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `provider_params` | `<EngineParams> \| None` | 引擎发布的 typed pydantic 模型（`extra="forbid"`）。传错引擎的 params 模型 = 校验错误（swap 安全）。 |
+下表前六项均可省略，默认值为 `None`。查询能力时在路径前加 `batch.` 或 `streaming.`，例如 `engine.supports("batch.guidance.prompt")`。
 
-**类型匹配是精确的（normative）**：swap 安全用**精确类型**核对（`type(provided) is <EngineParams>`），**不是** `isinstance`。`isinstance` 会静默接受 `<EngineParams>` 的**子类**——而同 vendor 引擎家族用继承复用参数模型是自然写法（`EngineBParams(EngineAParams)`），于是把 B 的 params 传给引擎 A 会通过，B 独有的旋钮被静默忽略（正是头号大罪）。因此**每个引擎 MUST 发布独立的终端 params 类型**；继承不是声明跨引擎兼容的通道。引擎 MUST NOT 把裸基类 `ProviderParams` 声明为其 `provider_params` 类型（裸基类无字段、对任何 params 都放行，使 swap 安全归零——合规套件 SHOULD 对此报 error）；调用方传裸基类实例（或被强转成裸基类的 mapping）在构造期即被 `RuntimeParams` 拒绝。
+| 字段 | 非空值 | 对应能力 |
+| --- | --- | --- |
+| `language` | BCP-47 标签或 `"auto"`，见 [LANG R2](./language-selection.md#lang-r2) | `language.runtime_override` |
+| `candidate_languages` | `list[str]`，只在自动检测时生效，见 [LANG R3](./language-selection.md#lang-r3) | `language.candidate_languages` |
+| `word_timestamps` | `WordTimestampGranularity` 枚举，取值为 `word`、`segment` 或 `char`，见 [TR.3](./transcription-result.md#tr-3) | `word_timestamps` |
+| `diarization` | `DiarizationRequest`，可直接传 `DIARIZE` | `diarization` |
+| `prompt` | `str`，提供上下文 | `guidance.prompt` |
+| `phrase_hints` | `list[str]`，提高词条被识别的可能性 | `guidance.phrase_hints` |
+| `on_unsupported` | `"fail"`（默认）或 `"degrade_to_prompt"` | 引导策略，无对应能力 |
 
-要点：错误**始终抛异常**（独立于 best_effort——代码契约，非能力协商）；schema MUST 作 **JSON Schema** 暴露（`GET .../params-schema`，可移植契约是 JSON Schema 非 Python 类）；auto-UI MUST 隔离标注"engine-specific：用了锁定 {engine}"并默认折叠；治理：≥N 独立引擎语义等价 → minor 版本提升为标准集（单向）。
+最后一项决定是否尝试把不支持的词条转换为提示文本。`"fail"` 表示不尝试转换。此时 `best_effort` 仍会丢弃不支持的选项并继续。具体过程见[提示转换](#guidance-fallback)。
 
-### 3.3 `guidance` 引导家族 {#rt-3-3}
+`WireRuntimeParams` 在 HTTP 和 WebSocket 中传输这七个字段。时间戳用枚举值字符串表示，传布尔值会导致校验失败。
 
-**扁平字段**直接在 `RuntimeParams` 上（`params.prompt`/`params.phrase_hints`），不嵌套子对象。对应 capability 在 `capabilities.<mode>.guidance.<channel>` 下。
+### 3.2 引擎专用参数 `provider_params` {#rt-3-2}
 
-**当前 channels:**
+Python 中的 `provider_params` 默认为 `None`。要提供专用参数，应用传入该引擎发布的 Pydantic 模型实例（`extra="forbid"`）。类型匹配条件是 `type(provided) is engine.provider_params_type`。假设 B 的参数类型继承自 A，且多一个 `beam_size`。如果 A 接受 B 的实例，应用就无法知道 A 忽略了这个字段。[RT R3](#rt-r3) 要求这种错误立即可见。
 
-| Channel | 类型 | Capability 约束 | 映射 |
-|---|---|---|---|
-| `prompt` | `str \| None` | `{supported, max_tokens?}` | OpenAI `prompt` / Whisper `initial_prompt` / Qwen `context` / 火山 `context` |
-| `phrase_hints` | `list[str] \| None` | `{supported, max_terms, max_chars_per_term, max_words_per_term}`（**per-mode**，batch/streaming 的约束可不同） | ElevenLabs `keyterms` / faster-whisper `hotwords` / Tencent/FunASR hotwords |
+提供专用参数的每个引擎 MUST 发布各自的具体类型。即使通过继承共享字段，也不能据此声明参数可通用。引擎 MUST NOT 把基类 `ProviderParams` 声明为参数类型，合规套件 SHOULD 将该声明报告为错误。`RuntimeParams` 在构造时拒绝基类实例和被转换成基类的映射。
 
-**共享契约**：每 channel = optional · best-effort · 非绑定 · **正极性** · capability 协商 · **永不静默降级**。
+专用参数的结构 MUST 通过 JSON Schema 发布，供其他语言的客户端读取。参考服务器通过 `GET /v1/params-schema/{model}` 提供该 schema，没有专用参数时返回 `{}`。当前服务器只供查询，转写请求不能携带 `provider_params`。自动生成的界面 MUST 将这些参数单独分组，默认折叠，并明确标注使用后将依赖哪个引擎。
 
-**`prompt.max_tokens` 计数（normative）**：标准层无引擎 tokenizer，故对 `max_tokens` 的强制用一个**保守的、脚本感知的近似**——空白分词数 **加上** 每个**无空格脚本**（CJK / 假名 / 谚文 / 泰文 …）码点各计 1——**不是**引擎的精确 token 数。纯空白词数会把无空格长提示（如下 §5.3 Qwen3 `context`→`prompt`）坍缩成 ~1 token，从而漏过它实际超出的 `max_tokens`；CJK 项消除该漏判。**「无空格脚本」按 Unicode Script 属性界定**（normative）：凡 Script 为 CJK 表意文字、假名（Hiragana/Katakana，**含**半角片假名 U+FF66–FF9F、片假名音标扩展、Kana Supplement/Extended）、谚文（Hangul，**含** NFD 分解出的组合 Jamo U+1100–11FF 与兼容 Jamo）、泰文/老挝文/高棉文/缅甸文、彝文的码点均计入——逐 block 取主干子集是不允许的（半角片假名、NFD 谚文等是真实书写形态而非长尾）。**保证的诚实范围**：该近似相对「空白分词 + 无空格脚本逐码点」的计数永不少计；但相对引擎真实的 **subword（BPE）tokenizer**，长拉丁词 / URL / 长数字串（我们计 1，BPE 可能计 6–17）**可能少计**，超预算的此类 prompt 可能溜过门控。因此作者声明 `max_tokens` 时 SHOULD 在引擎硬上限之下预留余量（headroom），而非贴线声明；标准对声明值 MUST NOT 超出（strict 抛错，best_effort 截断+diagnostic）。
+当至少 N 个独立引擎提供语义等价的参数时，可通过次版本将其提升为标准字段。这个过程是单向的。当前协议没有给出 N 的数值。
 
-**null 语义**：`None`=未请求；`[]`=请求但空（显式"无 hints"）；capability `supported=true`=引擎能 honor。
+### 3.3 识别提示 `guidance` {#rt-3-3}
 
-**`prompt` 截断契约（normative）**：当 best_effort 因超 `max_tokens` 而截断 `prompt` 时，结果 MUST 是原文的一个**前缀**（"丢弃尾部"），**保留原文空白**——不得把保留部分的换行/连续空白重排为单空格（多行提示保留其换行；降级路径用 `\n` 连接原 prompt 与框定 hints 的结构同样保留）。截断点 MUST NOT 落在**组合字符序列**（基码点 + 其后续组合标记，如泰文基辅音 U+0E01 与元音符 U+0E31）内部，以免留下基字符被切去标记的半成品字位（判定用 Unicode general category `M*`，而非 canonical combining class——后者对许多组合标记为 0）。
+请求直接使用 `params.prompt` 和 `params.phrase_hints`。能力树在 `<mode>.guidance.<channel>` 下分别声明 `supported` 和 `constraints`。批量和流式的限制可以不同。
 
-**`phrase_hints` 词条（normative）**：每个词条 MUST 非空且非纯空白（空/纯空白词条无 boost 语义，且会击穿降级存活判定——`"" ∈ 任意串` 恒真——使标准层误报降级成功）；`RuntimeParams` / wire 在构造期拒绝含空白词条的列表（用 `[]` 表达"无 hints"）。
+例如，适配器可以把 Whisper 的 `initial_prompt`、OpenAI 的 `prompt` 或 Qwen 和火山的 `context` 对应到 `prompt`。ElevenLabs 的 `keyterms`、faster-whisper 的 `hotwords` 和腾讯或 FunASR 的热词对应到 `phrase_hints`。这些是字段含义的例子。某个适配器实际接受什么，以当前模式的能力声明为准。
 
-**空哨兵的门控行为（normative）**：list channel 的 `[]`（请求但空）**MUST NOT 参与能力门控**——它不计为一次请求，不被门控、不降级、不报 unsupported diagnostic，标准层原样透传（引擎即便不支持该 channel 也只会收到 `[]`，等同未请求）。这是为了让"用户清空了一个多选框"与"用户没碰它"在不支持的引擎上行为一致（最小惊讶）。与之相对，str channel 的空串 `""`（`prompt=""`）**是一个真实值**，按非空 prompt 一样门控（不支持 channel：strict 抛错、best_effort 丢弃+diagnostic；支持则计入 `max_tokens`）——str 没有独立的"请求但空"哨兵，`""` 即"请求了一个空提示"，显式优于隐式。独立实现 MUST 遵循此归属，否则同一请求跨实现行为分叉。
+#### 空值与空列表 {#guidance-empty}
 
-**未知 channel 不对称**：引擎收到未声明 channel = fail-closed（strict raise / best_effort diagnostic）；app 收到未知 capability 键 = 容忍忽略。
+`None` 表示没有请求该项。应用传 `phrase_hints=[]` 表示明确清空列表。空列表 MUST NOT 参与能力检查，标准层原样传递，不转换，也不报告不支持。即使引擎不支持词条，也可以收到 `[]`，效果等同未请求。
 
-**opt-in 降级**：`on_unsupported="degrade_to_prompt"` 启用单向降级（rich→prompt，框定文本）；默认 fail-closed（直接序列化短语进 prompt 掉精度，禁自动）；每次降级 MUST 发 diagnostic。
+`prompt=""` 则请求使用空字符串。独立实现 MUST 像检查其他字符串一样检查它。支持时仍要检查 `max_tokens`，不支持时按 RT R2 处理。
 
-**明确不进 `guidance`**：verbatim/disfluency/标点/ITN → 标准三态 flag reserve（§4 R6）；profanity-mask/entity-redaction/格式化 → 结果/格式模型；系统指令 → 出 ASR 范围；domain → preset；`bias_resource`(注册词表) → Init Config。
+#### 提示文本的长度 {#prompt-length}
 
-**扩展**：新 channel = additive-minor；`x_<vendor>_<channel>` 实验 + 提升去前缀（RFC 6648）；无 per-channel version；channel 名不复用。
+标准层没有引擎的分词器。检查 `constraints.max_tokens` 时，先按空白分词，再为每个无空格书写系统的码点加一。例如，`人工智能` 含一个连续的非空白串和四个汉字，估算值为 5。`Q3 budget` 的估算值为 2。
 
-**流式**：guidance MAY 进 `capabilities.streaming.guidance.*`；中途可变性由 flag 节点 `capabilities.streaming.guidance.mutable_mid_stream`（`{ supported }`，§C 3.3）声明，经 `engine.supports("streaming.guidance.mutable_mid_stream")` 查询。该 flag **流式专有**（batch guidance 无此节点，单 shot 谈不上中途可变）。默认 `supported=false`=会话锁定（与 fail-closed 一致）；当前**保留**该声明位但不承诺 `update_guidance()` 方法——合规套件不要求任何运行时行为，`covers()` 的集合包含自动拒绝 `declared=false→effective=true` 放宽。
+额外计数的范围由 Unicode 的 Script 属性界定。包括汉字、平假名、片假名、谚文、泰文、老挝文、高棉文、缅甸文和彝文。必须覆盖这些文字的全部书写形式，包括半角片假名 U+FF66–FF9F、片假名音标扩展、Kana Supplement 和 Extended、NFD 分解后的谚文组合 Jamo U+1100–11FF 以及兼容 Jamo。只覆盖常用区块会漏计。
 
-### 3.4 `diarization` 说话人分离请求（空 enable marker） {#rt-3-4}
+估算值不能低于上述计数。对于长拉丁词、网址或连续数字，标准层可能只计一个词，引擎的子词分词器却会产生多个 token。因此引擎作者声明 `max_tokens` 时 SHOULD 在实际硬上限以下预留余量。标准层交给引擎的提示按估算值计算，MUST NOT 超过声明上限。超出时 `strict` 抛出 `UnsupportedFeatureError`，`best_effort` 截短并报告。
 
-`diarization: DiarizationRequest | None` 是可移植标准集字段，**presence = enable**：任何 `DiarizationRequest` 实例 = 请求说话人分离；`None` = 未请求。
+截短后的 `prompt` MUST 是原文前缀，保留其中的换行、连续空格和转换时加入的换行。截断点 MUST NOT 落在基字符与其后组合标记组成的序列内部。判断标记用 Unicode 通用类别 `M*`，因为部分组合标记的规范组合类为 0。例如，泰文 U+0E01 后接 U+0E31 时要一起保留或一起去掉。
 
-- **当前空 frozen marker（normative）**：`DiarizationRequest` 是 `frozen=True`、`extra="forbid"` 的**无字段**模型——它的存在本身即请求。`num_speakers`（说话人数提示）与归属粒度声明**有意 defer**：hint 语义在引擎间不统一（exact / max / hint），且其能力宣告不可验证；将来以 additive 字段毕业进该模型（现有 `DiarizationRequest()` 与 wire `{}` 不受影响）。过渡期各引擎的 count hint 走 `provider_params`。便利常量 **`DIARIZE = DiarizationRequest()`**（平行于语言的保留字 `auto`），常见写法 `RuntimeParams(diarization=DIARIZE)`。
-- **无 `[]`-analogue（与 `phrase_hints` 的三态不同）**：`None` = 未请求；任何实例（wire 上 `{}`）= 请求；**不存在**「请求但空」态。
-- **门控**：feature 级，能力路径 `<mode>.diarization`（marker 无字段，故无子门控）。不支持时按 R2 走标准 strict/best_effort：strict 抛 `UnsupportedFeatureError`；best_effort 丢弃（置 `None`）+ `unsupported_parameter_ignored` diagnostic。**`on_unsupported` 不适用**：它只治理 `guidance` 家族的降级路径；diarization 没有降级目标（支持或不支持，无 rich→prompt 类比）。
-- **三路 wire 映射（normative）**。`WireRuntimeParams` 随可移植集携带该字段：
+实现差异：Python 的 `runtime/gating.py` 用区间表估算，某些标点也会计数。按 Unicode 17.0 比对，该表漏掉缅甸文 U+116D0–116E3 和汉字范围 U+16FF2–16FF6、U+323B0–33479。使用这些字符且有硬上限的引擎应另行检查实际长度。
 
-| Wire JSON | Python 值 | 含义 |
-|---|---|---|
-| `"diarization": {}` | `DiarizationRequest()` | 请求说话人分离 |
-| `"diarization": null` | `None` | 未请求 |
-| 键缺席 | `None`（字段默认） | 未请求 |
+#### 词条限制 {#phrase-limits}
 
-对象内的未知键（如 `{"diarization": {"unknown": true}}`）→ 校验错误（`extra="forbid"`；server 映射 422）——marker 毕业出新字段前，wire 不接受任何内部键。WS 开启（config/handshake 帧，形如 server 规范 §4.1.1 的扁平首帧——无 `type`/`start` 信封，marker 位于 `options` 下）：`{"audio_format": {"encoding": "pcm_s16le", "sample_rate": 16000}, "options": {"diarization": {}}}`；事件随 [§流式协议 4.1](./streaming.md) 携带 `speaker`：`{"type": "final", "segment_id": "seg-3", "text": "I agree.", "speaker": "speaker_1", "start": 12.4, "end": 13.8}`。
+每个词条 MUST 至少含一个非空白字符。`RuntimeParams` 和 `WireRuntimeParams` 在构造时就拒绝 `[""]` 或 `["  "]`。这也避免把任意字符串都包含的空串误判为成功保留的词条。
 
-## 4. 行为（规范） {#rt-4}
+`constraints.max_terms` 限制总条数，`max_chars_per_term` 和 `max_words_per_term` 限制每条的字符数和词数。Python 按码点计字符，按空白分词。超限时 `strict` 抛错。`best_effort` 在有相应限制时依次保留前几条、每条的前几个词和前几个字符，发出 `phrase_hints_truncated`。按词截短时会用单个空格连接保留的词。
+
+实现差异：仅按字符截短可能留下纯空白。例如，`" x"` 限制为一个字符时，当前 Python 实现会交给引擎一个空格。应用可先去掉词条两端的空白，再检查长度。
+
+#### 提示转换 {#guidance-fallback}
+
+只有应用选择 `on_unsupported="degrade_to_prompt"`、引擎不支持非空 `phrase_hints` 且支持 `prompt`，才把词条写成一段带说明的文本。转换是单向的，每次转换 MUST 发出诊断。引擎支持词条但列表超限时，仍按词条限制处理。
+
+Python 运行时将 `["Acme", "Q3"]` 写作 `Relevant terms: Acme, Q3.`。如果原来有非空提示，就另起一行追加。合并后仍检查提示长度，即使调用方只传了词条。若发生截短，`prompt_truncated` 会给出最终文本。追加的词条内容中仍含任一完整词条时，运行时报告 `guidance_degraded_to_prompt`。没有完整词条留下时，报告 `guidance_degrade_phrase_hints_dropped`。原提示里恰好出现相同的词不算保留下来的词条。
+
+#### 扩展与流式支持 {#guidance-extension}
+
+新提示字段通过向后兼容的次版本加入。实验名使用 `x_<vendor>_<channel>`，提升为标准字段时去掉前缀，参见 [RFC 6648](https://www.rfc-editor.org/rfc/rfc6648)。各字段没有独立版本号，名称不再复用。
+
+引擎 MAY 在 `streaming.guidance` 下声明提示能力。`engine.supports("streaming.guidance.mutable_mid_stream")` 查询流式专有的标志节点，默认为 `supported=false`，表示会话期间锁定。`covers()` 会拒绝类声明为假、实例改为真的情况。当前协议只保留这个声明位置，没有规定 `update_guidance()` 方法，合规套件也不要求修改提示的运行时行为。
+
+### 3.4 请求说话人分离 {#rt-3-4}
+
+传入任一 `DiarizationRequest` 实例就请求说话人分离。该模型目前没有字段，使用 `frozen=True` 和 `extra="forbid"`。`DIARIZE = DiarizationRequest()` 是方便调用的常量。`RuntimeParams(diarization=DIARIZE)` 对应 `"diarization": {}`。省略键或传 `null` 都对应 `None`，表示未请求。这里没有类似 `phrase_hints=[]` 的第三种状态。
+
+只检查 `<mode>.diarization`。不支持时，`strict` 抛出 `UnsupportedFeatureError`，`best_effort` 将字段置为 `None` 并报告 `unsupported_parameter_ignored`。`on_unsupported` 对说话人分离没有作用。未请求时仍可能收到说话人信息，见 [TR.5](./transcription-result.md#tr-5)。
+
+目前引擎对说话人数的解释不一致，可能是确切人数、上限或提示。人数提示暂时放入 `provider_params`。将来可为请求模型增加可选字段，保留 `DiarizationRequest()` 和 `{}` 的含义。当前也未规定如何声明说话人归属的粒度。对象中出现 `num_speakers` 等未知键会导致校验失败，HTTP 返回 422。
+
+WebSocket 的第一帧直接带 `audio_format` 和 `options`，没有 `type` 或 `start` 外层对象。
+
+```json
+{
+  "audio_format": {"encoding": "pcm_s16le", "sample_rate": 16000},
+  "options": {"diarization": {}}
+}
+```
+
+返回的[转写事件](./streaming-events.md#st-4-1)可以带 `speaker`。以下为一个事件的主要字段。
+
+```json
+{
+  "type": "final", "segment_id": "seg-3", "text": "I agree.",
+  "speaker": "speaker_1", "start": 12.4, "end": 13.8
+}
+```
+
+## 4. 处理规则 {#rt-4}
 
 ### RT R1 请求类型封闭 {#rt-r1}
 
-`RuntimeParams` 是封闭类型（`extra="forbid"`）。ASR 作者 MUST NOT 新增顶层字段。合规测试强制。
+`RuntimeParams` 拒绝未知字段（`extra="forbid"`）。引擎作者 MUST NOT 增加顶层字段。合规套件检查标准请求类型是否封闭。
 
-### RT R2 strict / best_effort {#rt-r2}
+### RT R2 不支持的标准字段 {#rt-r2}
 
-不支持的标准集参数：strict 抛 `UnsupportedFeatureError`；best_effort 忽略+结构化 diagnostic。`provider_params` 错误不走此策略（R3）。
+对于当前模式不支持的标准字段，`strict` 抛出 `UnsupportedFeatureError`。`best_effort` 忽略该字段并给出结构化诊断，说明字段、原因和最终值。不支持某项时间戳粒度时，也不能擅自选另一种粒度。
 
-### RT R3 `provider_params` 错误模型 {#rt-r3}
+候选语言有单独的[检查顺序与例外](./language-selection.md#lang-r3)。提示的长度限制和应用主动选择的转换见 [§3.3](#rt-3-3)。引擎专用参数的错误按 RT R3 处理。
 
-未知键/类型错/越界 MUST 始终抛 `InvalidProviderParamError`，独立于 strict/best_effort。校验顺序：先 `provider_params`（快失败），再标准集门控；二者 MUST NOT 互相吞掉。
+### RT R3 引擎专用参数的错误 {#rt-r3}
 
-### RT R4 `guidance` 共享契约 {#rt-r4}
+`provider_params` 出现未知键、类型错误或越界值时，无论 `strict` 还是 `best_effort`，都 MUST 抛出 `InvalidProviderParamError`。先检查专用参数，再检查标准字段的能力，之后才解码音频。两类检查 MUST NOT 相互掩盖错误。
 
-每 channel MUST 遵守：optional / best-effort / 非绑定 / 正极性 / capability 协商 / 永不静默降级。未知 channel 不对称（引擎 fail-closed / app 容忍）。降级 opt-in+单向+diagnostic。
+Python 调用方还需要区分构造和调用。构造专用模型或 `RuntimeParams` 时，Pydantic 可先抛出 `ValidationError`。此时请求尚未交给引擎。`EngineBase` 在参数检查时验证实例的确切类型，不会重新校验模型内每个值。用 `model_construct()` 或未经校验的复制绕过构造检查，就不能依赖调用时再发现越界值。协议版本或初始化配置错误也可能在请求参数检查前发生。
 
-### RT R5 流式参数冻结 {#rt-r5}
+### RT R4 所有识别提示共用的规则 {#rt-r4}
 
-流式会话中 `RuntimeParams` 在 `start_transcription` 时锁定，MUST NOT 中途修改（`mutable_mid_stream` 除外，见 §3.3）。
+每种提示 MUST 可选，只表达希望识别出的内容，由引擎尽力采用，不保证命中。每种提示都按能力协商，不得静默降级。只有调用方明确启用时才允许向 `prompt` 单向转换，且要报告诊断。
 
-### RT R6 识别行为三态 flag（当前占位） {#rt-r6}
+引擎收到未声明支持的提示时，按 RT R2 拒绝或报告忽略。应用读到不认识的能力键时可以忽略它。后者不意味着可以把未知字段传入封闭的请求模型。
 
-verbatim/disfluency/punctuation/ITN/profanity-filter 未来作标准三态（`unset | on | off`，capability 门控），不进 `guidance`。当前先走 `provider_params`。
+### RT R5 流式参数的有效期 {#rt-r5}
 
-### RT R7 批量运行时失败错误契约 {#rt-r7}
+`start_transcription` 锁定会话的 `RuntimeParams`，会话期间 MUST NOT 修改。保留的 `mutable_mid_stream` 例外见 [§3.3](#guidance-extension)。Python 模型的 `frozen=True` 禁止重新赋值，但并不冻结列表内容。调用方也不能在会话中向原列表追加元素。
 
-`transcribe` / `transcribe_async` 在引擎执行期（模型推理、网络调用、SDK）发生失败时 MUST 抛 `TranscriptionError`，并以 `raise TranscriptionError(...) from exc` 保留原始异常为 `__cause__`——使应用得以**跨引擎**用单一类型捕获运行时失败，而非各引擎各抛其原生异常（`RuntimeError` / SDK 异常 / `requests.HTTPError`…）。这是流式 [§6.2](./streaming.md) `error` 事件 `engine_error` 码的批量对应物：流式把引擎逃逸异常包装为 `engine_error` 事件，批量把它包装为 `TranscriptionError`。它表示**引擎/运行时故障**，与调用方可修的错误（`ConfigError` / `UnsupportedFeatureError` / `InvalidProviderParamError` / `AudioProcessingError`）属不同故障域，server MUST 映射为 5xx（而非 4xx）。约束作用于引擎模板钩子 `_transcribe`（`EngineBase` 为批量管线提供包装位点）；合规套件无法静态核验引擎是否包装，故本契约由规范 + 模板 + 文档约束，不进运行时强制门控。
+### RT R6 预留的识别开关 {#rt-r6}
 
-**工件错误豁免（normative）。** `ArtifactUnavailableError` 与 `ArtifactAcquisitionError` 是 R7 包装的**显式例外**：它们描述识别前的可用性状态（必需推理工件不可用 / 允许的隐式获取失败），即便从 `_transcribe` 内的原生加载器抛出也 MUST 原样传播、MUST NOT 包成 `TranscriptionError`——应用得以把「pull 或完成外部动作可修」与一般引擎故障区分开。其余引擎执行期失败保持 R7 映射。流式侧同构：两者映射为专用终态码 `artifact_unavailable` / `artifact_acquisition_failed`（[§流式 6.2](./streaming.md)）而非 `engine_error`；server 对两者映射 scrubbed 503（server-api.md §3.7）。契约细节见 [§推理工件生命周期 AR.8](./artifact-lifecycle.md)。
+逐字转写、保留停顿或重复、标点、逆文本规范化（ITN）和粗话过滤计划用三态字段（`unset`、`on`、`off`）表示，并由能力控制。它们不属于 `guidance`，当前只能通过引擎专用参数提供。
 
-### 5.1 OpenAI：prompt + temperature {#rt-5-1}
+### RT R7 批量转写的执行错误 {#rt-r7}
+
+在 `transcribe` 或 `transcribe_async` 执行模型推理、网络调用或 SDK 操作时，发生引擎故障 MUST 抛出 `TranscriptionError`。用 `raise TranscriptionError(...) from exc` 把原始异常保存在 `__cause__`。服务器 MUST 映射到 5xx。流式转写用 [`engine_error` 事件](./streaming-sessions.md#st-6-2)报告相应故障。
+
+`ConfigError`、`UnsupportedFeatureError`、`InvalidProviderParamError` 和 `AudioProcessingError` 用于调用方可修复的问题。另有两个明确的例外。缺少必需工件时的 `ArtifactUnavailableError` 和隐式获取失败时的 `ArtifactAcquisitionError`，即使由 `_transcribe` 内的加载器抛出，也 MUST 原样传播，MUST NOT 包装成 `TranscriptionError`。它们分别对应 `artifact_unavailable`、`artifact_acquisition_failed` 终态码，服务器返回已去除敏感信息的 503。详见 [AR.8](./artifact-lifecycle.md#ar-8)。
+
+实现分工：使用 `EngineBase` 时，引擎作者负责在 `_transcribe` 中包装执行错误。模板把从这个钩子传出的 Pydantic `ValidationError` 转成 `TranscriptionError`，一般的 SDK 异常则可能直接传出。合规套件无法静态证明每个失败分支都已包装。
+
+## 5. 示例 {#rt-5}
+
+### 5.1 同时传入上下文和专用参数 {#rt-5-1}
+
+下面假设引擎发布了 `MeetingParams`。换引擎时可以保留 `language` 和 `prompt`，专用的 `temperature` 要按新引擎的声明处理。
 
 ```python
-result = engine.transcribe(
-    audio,
-    params=RuntimeParams(
-        language="en",
-        prompt="This is a meeting about the Q3 budget review.",
-        provider_params=OpenAIParams(temperature=0.0),  # 引擎特有
-    ),
+from standard_asr import RuntimeParams
+from standard_asr.engine import ProviderParams
+
+
+class MeetingParams(ProviderParams):
+    temperature: float = 0.0
+
+
+request = RuntimeParams(
+    language="en",
+    prompt="The meeting covers the Q3 budget.",
+    provider_params=MeetingParams(temperature=0.0),
 )
 ```
 
-`prompt` → 标准集（可移植）；`temperature` → `provider_params`（不可移植，换引擎会被捕获）。
+### 5.2 传入词条 {#rt-5-2}
 
-### 5.2 ElevenLabs：keyterms → phrase_hints {#rt-5-2}
-
-```python
-result = engine.transcribe(
-    audio,
-    params=RuntimeParams(
-        phrase_hints=["Anthropic", "Claude", "Standard ASR"],
-    ),
-)
-# 适配器内部：phrase_hints → ElevenLabs keyterms
-```
-
-### 5.3 Qwen3：context → prompt {#rt-5-3}
+如果适配器把 `phrase_hints` 映射到 `keyterms`，它会分别收到两个词条。默认策略不会把它们合并为一段提示。
 
 ```python
-result = engine.transcribe(
-    audio,
-    params=RuntimeParams(
-        prompt="前文提到了量子计算和超导材料的最新进展。",
-    ),
-)
-# 适配器内部：prompt → Qwen3 context
+from standard_asr import RuntimeParams
+
+request = RuntimeParams(phrase_hints=["Acme", "Standard ASR"])
+assert request.on_unsupported == "fail"
 ```
 
-### 5.4 provider_params swap 安全 {#rt-5-4}
+### 5.3 传入前文 {#rt-5-3}
+
+提供一段连续的上文时使用 `prompt`。即使这句话不含空格，也不能按一个 token 计算。
 
 ```python
-# 从引擎 A 切到 B，忘了改 provider_params：
-result = engine_b.transcribe(
-    audio,
-    params=RuntimeParams(
-        provider_params=EngineAParams(beam_size=5),  # 类型错！
-    ),
-)
-# → 立即抛 InvalidProviderParamError，不静默忽略
-# （精确类型核对：即便 EngineAParams 恰是 EngineBParams 的父/子类，也照样抛——
-#   继承不豁免 swap 安全，否则 A 独有旋钮会被引擎 B 静默忽略。）
+from standard_asr import RuntimeParams
+
+request = RuntimeParams(prompt="前文提到了量子计算和超导材料的最新进展。")
 ```
 
-合规套件提供 swap 安全探针 `check_provider_params_swap_safety`：以一个**外来** `provider_params` 子类（私有于套件、永不与引擎声明类型重合）调 `transcribe`，断言无论 strict / best_effort 都抛 `InvalidProviderParamError`。因 R3 规定 `provider_params` 先于音频解码校验（快失败），对合规引擎，该探针在触达模型前即返回，**无计费副作用**；它抓的正是绕过 `EngineBase` 模板又忘了校验的引擎，而那样的引擎可能在探针上真的跑起模型或发出收费调用（见 cli.md「Probe honesty」）。
+### 5.4 切换引擎后误用旧类型 {#rt-5-4}
 
-## 6. 附注与理由 {#rt-6}
+用运行时的参数检查函数可以单独验证 RT R3。新引擎只接受 `BasicParams`，旧引擎多一个参数。即便新引擎允许忽略不支持的标准字段，专用参数类型仍要精确匹配。
 
-- **为何拆 prompt 为 prompt + phrase_hints**：Whisper `initial_prompt`(free-text) ≠ ElevenLabs `keyterms`(phrase boost)。单一 `prompt` 字段让同样的值在不同引擎上做不同的事——假可移植。拆开后语义精确，capability 和 constraints 分别门控。
-- **为何 provider_params always-raise**：best_effort 为能力协商设计；`provider_params` 错误是代码 bug（如忘了改 params 就换引擎）。对 bug 快失败，不静默继续。
-- **为何扁平字段而非子对象**：子对象增嵌套无新信息；typed-item list 有 oneof null 歧义+丢可发现性。扁平最简——IDE 补全即可发现 channel。
-- **路由出 guidance 的理由**：识别行为开关有确定可检验效果（开/关），不是建议性引导；格式化/脱敏是输出后处理；系统指令会让 namespace 退化为指令垃圾桶。
-- **reserve 候选**：`context` 独立 channel（当前并入 prompt）；`phrase_hints` 权重（先 provider_params）；`pronunciation_hints`；`negative_phrases`（须先加 polarity 轴）；音频载荷类（音频示例/few-shot → 独立家族）。
+```python
+from standard_asr import InvalidProviderParamError, RuntimeParams
+from standard_asr.engine import Capabilities, ProviderParams
+from standard_asr.runtime.gating import gate_params
+
+
+class BasicParams(ProviderParams):
+    temperature: float = 0.0
+
+
+class ExtendedParams(BasicParams):
+    beam_size: int = 5
+
+
+request = RuntimeParams(provider_params=ExtendedParams())
+try:
+    gate_params(
+        request, Capabilities(), "batch", strict=False,
+        expected_provider_type=BasicParams,
+    )
+except InvalidProviderParamError:
+    print("Pass BasicParams to this engine.")
+```
+
+合规检查 `check_provider_params_swap_safety` 用一个外部参数类型调用 `transcribe`，验证当前策略下是否拒绝它。合规引擎会在解码音频或调用模型前拒绝请求。未执行参数检查的引擎可能真的发起收费调用。运行探测前请阅读[命令行规范](./cli.md)。
+
+## 6. 设计范围 {#rt-6}
+
+早期设计让引擎继承 `BaseTranscribeOptions` 追加字段。当前协议改用固定的顶层字段，使开发者能从编辑器补全中看到所有标准选项，并能在切换引擎时发现专用参数用错。提示文本和词条的用途和限制不同，所以各有一个字段。
+
+结果格式、粗话遮盖和实体脱敏属于输出处理。领域选择属于预设，已注册的词表资源 `bias_resource` 属于初始化配置。系统指令超出转写的范围。
+
+目前上下文由 `prompt` 承载，词条权重由需要它的引擎通过 `provider_params` 提供。独立的 `context`、发音提示 `pronunciation_hints` 和负向词条 `negative_phrases` 尚未标准化。负向词条还需要先定义正负方向。音频样例若要纳入协议，应另行定义音频输入规则。

@@ -81,3 +81,14 @@ IC.8 的路徑工具仍屬可選，檔案與完整性以引擎為準，依 `docs
 待決：`covers()` 不是任意擴充資料的完整檢查器。兩棵樹都以 `x_demo_align` 宣告 `supported=True` 時，`granularities` 從 `["word"]` 變到 `[]`，`contract/capabilities.py:1481–1487` 仍回傳真，但依 C §3.3 空清單代表無上限。另一個例子是在停用的標準節點下加入受支援的實驗節點，直接 `supports()` 可為真，`iter_supported_paths()` 卻不會走到那裡，`covers()` 也可能放行（第 1338–1353 行）。保留只得收窄的契約，說明迭代範圍，建議決定是否拒絕無法驗證的擴充組合。標準時間戳欄位啟用時不允許空清單，並未套用這個例外。
 
 舊 C R6 已提到序列化 schema 少了衍生的 `supported`。實跑還發現 `streaming.guidance` 在 schema 指向 `GuidanceCapabilities`，但伺服器文件會多一個 `mutable_mid_stream`（第 812–851 行）。保留網路介面與 Python 欄位的區別。
+
+## RT 的呼叫錯誤與 Unicode 上限
+
+原協議第 491–672 行把「不轉成提示文字」與「整個請求失敗」寫在過長的表格裡。依 `contract/params.py:153–181,453–480`、`runtime/gating.py:215–280,786–892` 和 `toolchain/server.py:674–704` 拆開說明。`on_unsupported="fail"` 只關閉轉換。`strict=False` 仍可忽略參數。候選語言另有 LANG R3 的例外。專用參數可查 JSON Schema，HTTP 和 WebSocket 不接受這個欄位。新測試直接讀七列，對照網路欄位與能力路徑。四個 Python 範例各自在空命名空間執行，兩份 JSON 交給伺服器首幀、選項和事件模型驗證。請求、語言、介面和伺服器測試共 498 項通過。
+
+保留原規則。另有四點值得決定或修正。
+
+- RT R3 要求一律拋 `InvalidProviderParamError`，但直接建構錯誤的專用模型或傳 `provider_params={}` 會先得到 Pydantic `ValidationError`。`runtime/gating.py:719–730` 只比對型別，連 `strict=False` 都拒絕錯用的模型，卻不會重驗略過建構檢查的欄位值。建議釐清 R3 對建構 API 的適用範圍。
+- RT R7 的責任在外掛。用測試引擎讓 `_transcribe` 拋 `RuntimeError`，原始錯誤直接傳出。`runtime/interface.py:1763–1796` 只在此包裝 Pydantic 校驗錯誤。保留工件錯誤豁免，另在引擎指南示範包裝。
+- `runtime/gating.py:398–474` 的字元範圍表比 Unicode 17.0 小。以 Node 的 Unicode Script 屬性逐一比對九種文字的全部碼位，缺 Myanmar U+116D0–116E3、Han U+16FF2–16FF6 與 U+323B0–33479。各取第一個字元，Python 分別只算 1，規則要求至少 2。建議指定 Unicode 基準版本，產生範圍表與覆蓋測試。未更動執行邏輯。
+- `phrase_hints=[" x"]`、`max_chars_per_term=1`、`strict=False` 會產生 `[" "]`，無法通過同一模型的建構校驗。`runtime/gating.py:599–615,674–688` 截短後用 `model_copy(update=...)` 交付。建議決定丟棄變成純空白的項目時如何診斷。`frozen=True` 也未禁止改動內部串列，會話雙方仍須遵守凍結參數的義務。

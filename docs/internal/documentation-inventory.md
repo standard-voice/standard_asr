@@ -140,7 +140,7 @@
 | `docs/content/specification/audio-input.md` | 音频输入与采样率 | 原第 17–205 行 | 列出轉換優先級、目前無法滿足的取樣率要求、陣列和編碼差異 | 已核對 AI R1–10、186 種組合與編碼實驗 |
 | `docs/content/specification/language-selection.md` | 语言选择 | 原第 209–298 行 | 分開說明請求的逐級比對與精確比對，修正步驟和例子 | 已核對 R1–R4，保留實作差異 |
 | `docs/content/specification/capabilities.md` | 能力系统 | 原第 302–487 行 | 按查詢情境解釋模式、用途和限制。補上擴充節點的差異 | 已核對 C R1–7、實跑範例和查詢表測試 |
-| `docs/content/specification/runtime-parameters.md` | 请求参数 | 原第 491–672 行 | 标准选项和引擎专用参数的校验、降级与失败方式。 | 已拆頁，待核 |
+| `docs/content/specification/runtime-parameters.md` | 请求参数 | 原第 491–672 行 | 分清選項、轉換與錯誤，標出 Unicode 與截短差異 | 已核對七欄、四段 Python、兩份 JSON 及 498 項測試 |
 | `docs/content/specification/transcription-result.md` | 转写结果 | 原第 676–811 行 | 文本、分段、词、时间戳、声道、说话人和字幕的关系。 | 已拆頁，待核 |
 | `docs/content/specification/dependencies.md` | 依赖与兼容性 | 原第 815–856 行 | 區分隔離設計和已有功能，補齊分析未完成的結果 | 已核對 DEP.1–5 與 CI |
 | `docs/content/specification/init-config.md` | 引擎配置 | 原第 860–910 行 | 依輸入、輸出和日誌拆解 IC.3，補上欄位選擇與預熱生命週期 | 已核對 IC.1–11 與假憑據實驗 |
