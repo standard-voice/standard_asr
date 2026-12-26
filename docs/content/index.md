@@ -1,35 +1,30 @@
 ---
 title: Overview
-description: Learn how Standard ASR connects your application to a recognizer and where to start with recordings, live captions, and plugins.
+description: Try the same app with two engines, add a recognizer to an existing app, or bring your own model to Standard ASR.
 ---
 
 # Standard ASR {#standard-asr}
 
-Standard ASR lets a Python application use different speech recognizers through one interface. The application sends audio and reads a transcript. An installed plugin supplies the engine that runs the recognizer or calls a service.
+Standard ASR connects applications to speech recognizers. A plugin makes a recognizer available to Python programs, the command line, and the HTTP and WebSocket server. Applications can list installed models, check what each can do, and handle transcripts in a common format.
 
-[Transcribe your first recording](./quickstart.md) with a small model on your CPU. You can use the terminal or Python. You need a recording and internet access for the initial setup.
+## Where to start {#start-here}
 
-Already using an app with Standard ASR? [Choose a plugin for your device](./choose-a-plugin.md). To make your own recognizer available to apps, [build your first plugin](./engine-authors/adapt-an-asr-system.md).
+- **Evaluating the library?** [Try two engines in one application](./two-engines.md). Add a multilingual recognizer to an English recorder and see which settings change. A sample recording is included in the instructions.
+- **Have a recording?** [Transcribe it on your CPU](./quickstart.md) from the terminal or Python. You need internet access to install the plugin and download the model.
+- **Already use an app?** [Choose a plugin](./choose-a-plugin.md). Find out where to install it and whether your audio leaves your device.
+- **Have a working recognizer?** [Build a plugin](./engine-authors/adapt-an-asr-system.md) in two files, then connect [a batch](./engine-authors/batch.md) or [streaming](./engine-authors/streaming.md) recognizer and [run the compliance checks](./engine-authors/compliance.md).
 
-These pages cover the development version. The API can change before 1.0. If you installed a release from PyPI, [check the version and available commands](./installation.md#core-package).
+These pages describe the development version. The API can change before 1.0. If you installed a release from PyPI, [check the version and available commands](./installation.md#core-package).
 
-## Choose an engine for an application {#who-is-this-for}
+## Build an application {#who-is-this-for}
 
-Suppose you are building a meeting recorder. One person needs a local recognizer to keep audio on their laptop. Another needs a service that supports their language. You can [offer a choice of installed models](./app-developers/discover-and-use.md) and call `engine.transcribe(path)` for either one if both support recordings.
+In Python, [list the installed models](./app-developers/discover-and-use.md). A plugin can tell you [which settings to ask for](./app-developers/settings.md) and [which files it needs](./app-developers/model-files.md) before you send any audio.
 
-A service may require an API key and send audio off the device. A local engine may need [files on disk](./app-developers/model-files.md). Speaker labels, word times, and live captions are optional. Check [what the selected engine supports](./app-developers/discover-and-use.md#5-check-capabilities-before-relying-on-a-feature) before offering those features.
+For a recording, [pass a file, URL, or array of samples](./app-developers/audio.md) and [read the result or export subtitles](./app-developers/results.md). For live captions, [open a session](./app-developers/streaming.md) and [handle corrections](./app-developers/caption-updates.md). Even a segment marked `final` can be replaced.
 
-## Use a recognizer {#start-here}
+From another language, [upload a recording over HTTP](./tools/http.md) or [stream audio over WebSocket](./tools/websocket.md). The server operator installs the plugins and configures credentials.
 
-- For a recording, [run the CLI](./tools/command-line.md) or [send audio from Python](./app-developers/audio.md). Then [read the result or export subtitles](./app-developers/results.md).
-- For live audio, [open a session](./app-developers/streaming.md) and [handle corrections to captions](./app-developers/caption-updates.md).
-- For a client in another language, send a recording over [HTTP](./tools/http.md) or stream audio over [WebSocket](./tools/websocket.md).
-
-If something failed, start with [troubleshooting](./app-developers/errors.md). It covers missing plugins, rejected options, audio errors, and incomplete transcripts.
-
-## Bring your own recognizer
-
-[Build an installable plugin](./engine-authors/adapt-an-asr-system.md) in two files. Verify that an application can find your preset before you connect [a batch recognizer](./engine-authors/batch.md) or [a streaming recognizer](./engine-authors/streaming.md). Then [test the installed package](./engine-authors/compliance.md) and check what it returns for a real recording.
+If a model is missing, an option is rejected, or part of the transcript disappears, start with [troubleshooting](./app-developers/errors.md). You can [reproduce a problem in the terminal](./tools/command-line.md) without running your application.
 
 ## Look up a specific behavior
 

@@ -5,11 +5,11 @@
 <a name="the-problem"></a>
 <a name="why-build-on-standard-asr"></a>
 
-Standard ASR gives Python applications a common interface for automatic speech recognition (ASR). For example, a meeting recorder can list installed models, check which ones accept live audio, and display captions from the one you choose.
+Standard ASR gives speech recognizers a common interface. A recorder that ships with an English model can offer a Spanish option when someone installs a compatible multilingual plugin. The recorder keeps the same code for sending audio, reading results, and updating live captions.
 
-The library defines how to send audio and read transcripts. A [plugin](https://standard-voice.github.io/standard_asr/docs/choose-a-plugin/) supplies the engine that recognizes speech and registers one or more presets. The core package contains no recognizer or model weights.
+[Try two engines in one Python application](https://standard-voice.github.io/standard_asr/docs/two-engines/). Run a short recording through PocketSphinx, install faster-whisper, and run the same model picker again. You can see which new models accept Spanish before downloading their weights.
 
-If you maintain a speech library or service, [build a plugin](https://standard-voice.github.io/standard_asr/docs/engine-authors/adapt-an-asr-system/) to make it available to these applications, the CLI, and the reference server.
+Each [plugin](https://standard-voice.github.io/standard_asr/docs/choose-a-plugin/) supplies an engine and registers one or more presets. The core package contains no recognizer or weights. If you maintain a speech library or service, [write one plugin](https://standard-voice.github.io/standard_asr/docs/engine-authors/adapt-an-asr-system/) to reach Python applications, the CLI, and clients of the HTTP and WebSocket server.
 
 This is an alpha project. The API can change before 1.0. These examples use the development version on `main`. The [installation guide](https://standard-voice.github.io/standard_asr/docs/installation/) explains how it differs from the release on PyPI.
 
@@ -78,7 +78,7 @@ The result includes the transcript and any diagnostics, such as a change to the 
 
 ### Choose another model
 
-Suppose you want users to choose a recognizer for their language. Use `registry.names()` to populate the list. For each selection, [check the settings and capabilities](https://standard-voice.github.io/standard_asr/docs/app-developers/discover-and-use/). Another plugin may need credentials, reject `device`, or only support recordings. Install only plugins you trust. They run with your application's permissions and may send audio to a service.
+Use `registry.names()` to populate a menu. For the engine you created above, check whether you can request word times and send audio in chunks.
 
 ```python
 print(registry.names())
@@ -86,11 +86,15 @@ print(engine.supports("batch.word_timestamps"))
 print(engine.supports("streaming_input"))
 ```
 
-For an example of a model picker, see the [terminal app](https://github.com/standard-voice/standard-asr-live) and its [recorded demo](https://github.com/user-attachments/assets/528f5545-4c79-4a5b-a7fd-562cbf833938).
+When the user picks another model, [check its settings](https://standard-voice.github.io/standard_asr/docs/app-developers/settings/) before calling `create()` again. Another plugin may need credentials, reject `device`, or only support recordings. Install only plugins you trust. They run with your application's permissions and may send audio to a service.
+
+Run [`pick.py`](https://standard-voice.github.io/standard_asr/docs/two-engines/#picker) for a working example. The [recorded demo](https://github.com/user-attachments/assets/528f5545-4c79-4a5b-a7fd-562cbf833938) shows an earlier [terminal app](https://github.com/standard-voice/standard-asr-live/tree/339c6460add853b9ef6407ffad9600d1f0d1ded0) that uses an older Python API.
 
 ### Stream
 
-A caption might change from "turn left" to "turn right". Replace the earlier text when the engine sends another `partial` for the same segment. Even after a `final`, an engine can replace whole segments with `supersede`. The [live captions guide](https://standard-voice.github.io/standard_asr/docs/app-developers/streaming/) shows how to feed audio and apply these updates in order.
+One recognizer guesses “Meet at four” and changes it to “Meet at five.” Another waits for the whole sentence. Your caption display can handle both with the same events.
+
+A `partial` updates a guess. A translator could start on `stable_text` (“Meet at ”) if it can undo that work. A `final` settles the segment against new audio. An engine can still replace it with `supersede` or edit it once more when it closes. [Replay a correction](https://standard-voice.github.io/standard_asr/#captions) or [build a live caption display](https://standard-voice.github.io/standard_asr/docs/app-developers/streaming/).
 
 <a name="optional-extras"></a>
 <a name="fastapi-server"></a>

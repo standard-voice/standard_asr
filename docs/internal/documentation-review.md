@@ -520,3 +520,7 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 原 `discover-and-use.md` 只印欄位名，G.3.1 的應用開發者仍要猜如何處理密碼與預設值。依 IC.3–4、`plugins/discovery.py:555–600` 及 `runtime/config.py:71–91,1349`，補上可操作的 `settings.py`。只用在本機信任環境，保留應用掌握的三個設定，要求終端能關閉密碼回顯。空白輸入省略該鍵。這個簡例無法輸入空字串，也不把任意檔案路徑授權給網路呼叫者。
 
 實際在終端操作，英文範例有兩個提示，`faster-whisper/tiny` 有十三個，含可選遮蔽欄。空白、假憑證、無效 JSON、負執行緒數及無法隱藏輸入都測過。再用作者指南的 `ServiceConfig` 驗證必填項空白觸發 `ConfigurationRequiredError`、首尾空白原樣進入憑證、公開輸出不含原值。沒有使用真實服務憑證。
+
+## 讓 README 能帶人實際試用
+
+原本的 `README.md:19` 把 `standard-asr-live` 當現況示範。用 Python 3.12 在該專案 `339c646` 執行 `uv sync` 後，`uv run standard-asr-live models` 在 `src/standard_asr_live/discovery.py:23` 匯入 `DeclaredCapabilities` 失敗。它的 `pyproject.toml:19` 依賴核心 `main`，實際取到 `4a70a91`，名字已在 `2a9e638` 改為 `Capabilities`。保留影片連結並註明年代，未驗證影片播放。試跑入口改到已用兩個外掛驗證的 `pick.py`。另從 README 直達首頁的字幕回放、從總覽直達表單。建議示範程式作者獨立處理相容性及固定測過的核心版本。

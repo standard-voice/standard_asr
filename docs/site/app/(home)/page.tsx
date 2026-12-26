@@ -197,7 +197,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className={`${column} py-14 md:py-20`}>
+      <section id="captions" className={`${column} scroll-mt-12 py-14 md:py-20`}>
         <h2 className={heading}>When is a caption final?</h2>
         <p className="mt-4 max-w-3xl text-lg leading-relaxed">
           One recognizer revises words as you speak. Another waits for a pause, then splits a
