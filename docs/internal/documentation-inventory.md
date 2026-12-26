@@ -63,15 +63,15 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/internal/design-notes/1 language code 设计.md` | 語言代碼設計 | 早期方案 | 對照現行語言規則 | 待核 |
-| `docs/internal/design-notes/2 runtime_params 设计.md` | 執行期參數 | 早期降級方案 | 對照參數規範 | 待核 |
-| `docs/internal/design-notes/3 feature flag 设计.md` | 功能旗標 | 已演變為能力樹 | 保留當時問題 | 待核 |
-| `docs/internal/design-notes/4 capabilities 调查.md` | 能力調查占位 | 原檔空白 | 標明無正文，不補寫歷史 | 待核 |
-| `docs/internal/design-notes/5 差距分析 2026-06-05.md` | 2026-06-05 差距分析 | 缺口有時效 | 保留方法、編號與日期 | 待核 |
-| `docs/internal/design-notes/6 核心设计决策 2026-06-06.md` | 2026-06-06 核心決策 | 後有修訂 | 串起同期審查 | 待核 |
-| `docs/internal/design-notes/7 设计审查综合 2026-06-06.md` | 2026-06-06 設計審查 | 多個提案有時序 | 對照後續清單 | 待核 |
-| `docs/internal/design-notes/8 验证综合与修订清单 2026-06-06.md` | 2026-06-06 驗證 | 結論仍待當時修訂 | 保留驗證軸 | 待核 |
-| `docs/internal/design-notes/9 审查清单 2026-06-06.md` | 2026-06-06 清單 | 舊路徑與未來工作 | 標明用途 | 待核 |
+| `docs/internal/design-notes/1 language code 设计.md` | 語言代碼設計 | 早期方案 | 對照現行語言規則 | 史料，LANG R4 與語言測試 |
+| `docs/internal/design-notes/2 runtime_params 设计.md` | 執行期參數 | 早期降級方案 | 對照參數規範 | 史料，RT R2–3 與請求測試 |
+| `docs/internal/design-notes/3 feature flag 设计.md` | 功能旗標 | 已演變為能力樹 | 保留當時問題 | 史料，改查能力規格和 AR.1 |
+| `docs/internal/design-notes/4 capabilities 调查.md` | 能力調查占位 | 原檔空白 | 標明無正文，不補寫歷史 | 史料，原檔只有空白 |
+| `docs/internal/design-notes/5 差距分析 2026-06-05.md` | 2026-06-05 差距分析 | 缺口有時效 | 保留方法、編號與日期 | 史料，三個基準與階段界線 |
+| `docs/internal/design-notes/6 核心设计决策 2026-06-06.md` | 2026-06-06 核心決策 | 後有修訂 | 串起同期審查 | 史料，含 D10 節末更正 |
+| `docs/internal/design-notes/7 设计审查综合 2026-06-06.md` | 2026-06-06 設計審查 | 多個提案有時序 | 對照後續清單 | 史料，D1–D10 與審查結果 |
+| `docs/internal/design-notes/8 验证综合与修订清单 2026-06-06.md` | 2026-06-06 驗證 | 結論仍待當時修訂 | 保留驗證軸 | 史料，V1–V4 當時的檢驗 |
+| `docs/internal/design-notes/9 审查清单 2026-06-06.md` | 2026-06-06 清單 | 舊路徑與未來工作 | 標明用途 | 史料，未沿用待辦與舊路徑 |
 
 ## 功能設計
 
@@ -105,12 +105,12 @@
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/internal/misc.md` | 待討論構想 | 部分已有答案 | 分開已解與未決 | 核對 discovery.py:825–882、CLI、下載策略和 6 個舊錨點 |
-| `docs/internal/research/1 大規模 ASR 調查 2026-05-09.md` | 2026-05-09 跨服務調查 | 觀察有時效 | 保留樣本、證據與結論 | 待核 |
-| `docs/internal/research/2 FireRedASR.md` | FireRedASR 摘記 | 單一系統研究 | 保留研究範圍 | 待核 |
-| `docs/internal/research/3 streaming 补充调查 2026-06-05.md` | 2026-06-05 串流補充調查 | 原生能力未必是規格 | 保留可信度和待查項目 | 待核 |
-| `docs/internal/research/4 採樣率調查報告.md` | 採樣率調查 | 原生率與預設值有別 | 連到協商規則 | 待核 |
-| `docs/internal/research/5 流式活性与超时业界调查 2026-06-12.md` | 2026-06-12 活性與逾時 | 外部計時與預設不同 | 對照各階段期限 | 待核 |
-| `docs/internal/research/6 mlx-audio 模型原生能力調查 2026-06-18.md` | 2026-06-18 mlx-audio 調查 | 原生與外掛宣告不同 | 保留當時矩陣 | 待核 |
+| `docs/internal/research/1 大規模 ASR 調查 2026-05-09.md` | 2026-05-09 跨服務調查 | 觀察有時效 | 保留樣本、證據與結論 | 史料，保留未確認項 |
+| `docs/internal/research/2 FireRedASR.md` | FireRedASR 摘記 | 單一系統研究 | 保留研究範圍 | 史料，模型參數摘記 |
+| `docs/internal/research/3 streaming 补充调查 2026-06-05.md` | 2026-06-05 串流補充調查 | 原生能力未必是規格 | 保留可信度和待查項目 | 史料，保留 §4 待實測項 |
+| `docs/internal/research/4 採樣率調查報告.md` | 採樣率調查 | 原生率與預設值有別 | 連到協商規則 | 史料，AI R6–8 及協商測試 |
+| `docs/internal/research/5 流式活性与超时业界调查 2026-06-12.md` | 2026-06-12 活性與逾時 | 外部計時與預設不同 | 對照各階段期限 | 史料，ST §6.1 及 _iterate |
+| `docs/internal/research/6 mlx-audio 模型原生能力調查 2026-06-18.md` | 2026-06-18 mlx-audio 調查 | 原生與外掛宣告不同 | 保留當時矩陣 | 史料，2026-06-18 模型與框架範圍 |
 
 ## 早期工作筆記
 

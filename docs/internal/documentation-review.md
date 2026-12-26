@@ -596,3 +596,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 設計案的狀態
 
 `feat_plan/` 有四份容易讓人誤判進度的文件。`diarization.md:3` 與 `model-management.md:3` 分別停在 #31 與 #69 合併前。`diarization-decisions.md:349` 仍用撤回時不再適用的舊承諾（見 #107）。`streaming-cadence-and-tuning.md:106–136` 的 D1、D3、D4 已定案，但查 `StreamingCapabilities`、`RuntimeParams`、`BaseProperties` 的 `model_fields` 均無這些欄位。加上狀態與替代查詢入口，保留原文。另三份已有更正，從索引說明如何讀。版本、能力、工件、中繼資料、串流及規格範例共 577 項測試通過。
+
+## 早期調查與決策的界線
+
+`design-notes/1–3` 的精確語言比對、環境別參數策略與逐功能版本均可能被誤當規格。現行 LANG R4 允許查找較短標籤，RT R3 的錯誤不因降級而消失，版本按 AR.1。`research/5:31` 還把結束輸入後的計時視為固定窗口，與 `runtime/streaming.py:3163` 不符。四處只補導讀，按問題編入索引。另五份研究、六份設計資料維持原貌。音訊、語言與請求測試 198 項通過。逐檔移除新增提示後，16 份加註原稿與基準逐位元組相同，另 21 份未編輯。未重新調查當時的外部服務。

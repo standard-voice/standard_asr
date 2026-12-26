@@ -1,3 +1,5 @@
+> 下文按功能记录开关和版本的字典是早期方案。实现插件时看[能力声明](../../content/specification/capabilities.md)。有些能力可以请求，有些只描述引擎的行为，还有些给出限制。
+
 
 初衷:
 feature flag:

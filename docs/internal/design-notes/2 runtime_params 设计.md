@@ -1,3 +1,5 @@
+> 这份草稿解释为什么应用需要拿到诊断。生产环境也可能必须拒绝不能满足的请求。选择策略前，先看[请求参数 RT R2](../../content/specification/runtime-parameters.md)中两种策略的例外。
+
 
 >[!note] 之前叫 options，但不直觉。
 

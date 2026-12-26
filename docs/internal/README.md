@@ -18,6 +18,18 @@
 - **能否指定引擎多久交付一次字幕？** [串流頻率與調校](./feat_plan/streaming-cadence-and-tuning.md)已選定設計。`0.2.0.dev0` 沒有這些欄位。現有的[逾時設定](../content/specification/streaming-sessions.md)控制應用等待多久。
 - **為何發版要先查每個站點的狀態？** [發版工作流](./feat_plan/release-pipeline-redesign.md)記錄 0.1.0 的事故與後續修正。是否啟用額外保護要另查儲存庫設定，不能從提案推定。實際值班時用[發版手冊](../../RELEASING.md)。
 
+## 回查 2026 年 6 月的設計審查
+
+最早的三份筆記各問一個問題。[語言標籤](./design-notes/1%20language%20code%20设计.md)應該比對到多細？[請求參數](./design-notes/2%20runtime_params%20设计.md)無法生效時，應用如何得知？[功能開關](./design-notes/3%20feature%20flag%20设计.md)要不要附版本？[第四份檔案](./design-notes/4%20capabilities%20调查.md)原本只有空白。
+
+6 月 5 日的[差距分析](./design-notes/5%20差距分析%202026-06-05.md)拿三個系統檢驗草案。6 月 6 日的[決策 D1–D10](./design-notes/6%20核心设计决策%202026-06-06.md)有些標題仍寫著草案，要連同節末修訂和[審查結論](./design-notes/7%20设计审查综合%202026-06-06.md)一起看。[驗證與修訂](./design-notes/8%20验证综合与修订清单%202026-06-06.md)記錄當時比對規格的結果。[審查清單](./design-notes/9%20审查清单%202026-06-06.md)的路徑和待辦都屬於那一輪。
+
+## 查當初看過哪些引擎
+
+[5 月 9 日調查](./research/1%20大規模%20ASR%20調查%202026-05-09.md)列出服務和模型當時的介面與查不到的資訊。[FireRedASR 摘記](./research/2%20FireRedASR.md)只比較兩種模型的參數。[6 月 5 日串流補充調查](./research/3%20streaming%20补充调查%202026-06-05.md)的 §4 仍須實測。[6 月 18 日 mlx-audio 調查](./research/6%20mlx-audio%20模型原生能力調查%202026-06-18.md)區分原始框架和外掛。今天要選模型，請[查實際安裝的外掛](../content/app-developers/discover-and-use.md)。
+
+有兩份研究常用來追溯預設值。[採樣率調查](./research/4%20採樣率調查報告.md)區分模型原生採樣率與服務可接受的格式。要決定是否重採樣，查[音訊協商](../content/specification/audio-input.md)。[6 月 12 日逾時調查](./research/5%20流式活性与超时业界调查%202026-06-12.md)解釋為何不能把一段沉默當作斷線。設定停止條件時，請分清[不活動計時與會話總時限](../content/specification/streaming-sessions.md)。
+
 ## 原型與專案起源
 
 [原型規格索引](./legacy/README.md)收錄 2026 年 6 月 10 日封存的八份草稿，並連到各自的替代文件。初期的 `StreamChunk.is_final` 和今天的 `final` 有不同承諾。不要把這些範例移入新外掛。
