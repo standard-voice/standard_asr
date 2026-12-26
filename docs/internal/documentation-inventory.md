@@ -111,8 +111,8 @@
 | 位置 | 用途 | 原有問題或來源 | 處理與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/cli.md` | 命令與退出狀態 | 長段落中藏有例外 | 按命令整理，另給操作流程 | 表格與解析器一致，212 項測試和 44 次 CLI 呼叫，另驗證實際伺服器 |
-| `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 保留 §1–3，§4 到 websocket.md，欄位見 wire-values.md。§1、§3.7 的維運要求到 server-safety.md | 36 次 HTTP 請求、十種上傳、八條路由與 OpenAPI 成敗分別核對，建站和 6 個錨點通過 |
-| `docs/content/specification/websocket.md` | ＋串流協議 §4（原伺服器第 146–235 行） | 握手、事件、錯誤和關閉混讀 | 按連線階段重寫，保留 §4.1–4.4 | 16 次連線，ASGI 與 Uvicorn 上限、提早結束與錯誤時序、JSON 範例 |
+| `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 保留 §1–3，§4 到 websocket.md，欄位見 wire-values.md。§1、§3.7 的維運要求到 server-safety.md | 36 次 HTTP、十種上傳、八條路由、OpenAPI 成敗、表單及 JSON 各四輪選項和 6 個舊錨點 |
+| `docs/content/specification/websocket.md` | ＋串流協議 §4（原伺服器第 146–235 行） | 握手、事件、錯誤和關閉混讀 | 按連線階段重寫，保留 §4.1–4.4 | 16 次 Uvicorn 連線、ASGI 上限、提早結束與錯誤時序、JSON 範例和四輪各 22 組選項 |
 | `docs/content/specification/wire-values.md` | ＋跨語言開發者解析結果和事件 | OpenAPI 未涵蓋 WebSocket，空值與預設易誤讀 | 完整訊息、詞與聲道、重連、診斷。引用 TR 和 ST，不新增協議條件 | 逐欄來回驗證、兩個 POST 與 WebSocket 九個事件 |
 | `docs/content/specification/server-safety.md` | ＋原伺服器 §1、§3.7 的存取、上限與日誌 | 混淆客戶端與維運輸出 | 保存原義務，列出已驗證的實作差異 | 八組 8 MiB 邊界實測、HTTP 與 WebSocket、日誌與例外規則 |
 | `docs/content/specification/download-policy.md` | 下載與路徑 | 網路與預熱混淆 | 區分檢查、預熱和本機操作 | 核對 14 組環境值，Windows 分支模擬，94 個測試及實際外掛的離線結果 |

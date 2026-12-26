@@ -41,23 +41,45 @@ An engine can require an exact sample rate. [AI R7.1](./audio-input.md#ai-r7-1) 
 
 ### 2.1 Portable request options (D5) {#portable-options}
 
-Both HTTP endpoints and the WebSocket configuration accept the same `options` object. Omit it or use `null` for the engine's defaults. All fields are optional. The first six also accept `null`.
+Both HTTP uploads and the WebSocket configuration accept the same `options` object. Omit it or use `null` for the engine's defaults. All fields are optional. Every field except `on_unsupported` also accepts `null`.
 
-| Field | JSON value |
-| --- | --- |
-| `language` | A BCP-47 language tag such as `"en"`, or `"auto"` |
-| `candidate_languages` | An array of tags for automatic language detection |
-| `word_timestamps` | `"word"`, `"char"`, or `"segment"` |
-| `diarization` | `{}` to request speaker labels |
-| `prompt` | A string giving the recognizer context |
-| `phrase_hints` | An array of terms to favor |
-| `on_unsupported` | `"fail"` (default) or `"degrade_to_prompt"` |
+Read the model's [capabilities](#35-get-v1capabilitiesmodel) for the relevant mode. The paths below start inside `batch` for HTTP and `streaming` for WebSocket. For example, to let someone choose a language for a recording, check `batch.language.runtime_override.supported`.
+
+| Field | JSON value | Capability within the mode |
+| --- | --- | --- |
+| `language` | A BCP-47 tag such as `"en"`, or `"auto"` | `language.runtime_override` |
+| `candidate_languages` | An ordered array of tags for language detection | `language.candidate_languages` |
+| `word_timestamps` | `"word"`, `"char"`, or `"segment"` | `word_timestamps` |
+| `diarization` | `{}` to request speaker labels | `diarization` |
+| `prompt` | A string giving the recognizer context | `guidance.prompt` |
+| `phrase_hints` | An array of terms to favor | `guidance.phrase_hints` |
+| `on_unsupported` | `"fail"` (default) or `"degrade_to_prompt"` | No capability |
+
+For `word_timestamps`, check both `supported` and `granularities`. An engine that lists only `"segment"` cannot give a time for each word.
 
 For `diarization`, omitting the field or setting it to `null` makes no request. An engine may label speakers anyway. Any key inside the marker object is invalid.
 
-`on_unsupported` controls whether to try folding unsupported phrase hints into the prompt. With `"fail"`, the engine's strictness still determines whether the request fails or proceeds with a diagnostic. See [portable parameters](./runtime-parameters.md#rt-3-1) and [guidance](./runtime-parameters.md#rt-3-3) for the interactions.
-
 `WireRuntimeParams` rejects every other field. The server converts a valid object to `RuntimeParams`. For example, sending `provider_params`, even with a null value, fails with HTTP 422 or WebSocket `bad_request`. A client can read the [parameter schema](#36-get-v1params-schemamodel). Sending engine-specific parameters requires a typed object in the Python API. Validation against a discovered schema over the wire is deferred.
+
+### 2.2 Which options take effect? {#effective-options}
+
+An invalid value gives HTTP 422 or WebSocket `bad_request`. A valid option the engine cannot honor can give HTTP 422 or WebSocket `unsupported`. The engine can also proceed with a change. Check `result.diagnostics` on an upload and [diagnostics frames](./websocket.md#ws-4-1-2) on a stream.
+
+#### Choosing a language {#language-options}
+
+Suppose the model detects English and Spanish, and the operator has limited detection to English. With `"language": "auto"`, omitting `candidate_languages` or sending `null` keeps that limit. Sending `[]` clears it for this request. Sending `["es", "en"]` asks the model to consider Spanish first. A fixed language such as `"es"` makes the list irrelevant, but the server still rejects a malformed tag or `"auto"` in the list.
+
+An engine that offers English as `"en"` can accept `"en-US"` as a more specific language choice. Detection candidates must match the detectable tags exactly after normalization. Ask the operator for both lists. The [model response](#32-get-v1models) omits them.
+
+During automatic detection, a model without candidate support ignores a nonempty list and reports `candidate_languages_ignored` even in strict mode. If you rely on the restriction, check for that diagnostic before accepting the result. See [LANG R3](./language-selection.md#lang-r3) and [LANG R4](./language-selection.md#lang-r4).
+
+#### Providing context {#guidance-options}
+
+With `"phrase_hints": []` you clear the terms. An empty or whitespace-only term inside the array makes the request invalid. An empty `prompt` string still requests prompt support.
+
+`on_unsupported` controls only the conversion of unsupported hints into a prompt. With `"fail"`, the standard layer skips this conversion. A strict engine rejects unsupported hints. In best-effort mode the engine can drop them and report `unsupported_parameter_ignored`.
+
+With `"degrade_to_prompt"`, a model that accepts prompts can receive `["Acme"]` as `"Relevant terms: Acme."` instead. That wording comes from the Python implementation. The combined prompt must still fit the model's limit. Look for `guidance_degraded_to_prompt` if at least one full term survives, or `guidance_degrade_phrase_hints_dropped` if truncation removes them all. See the [guidance rules](./runtime-parameters.md#rt-3-3).
 
 ## 3. Endpoints {#3-rest-endpoints}
 

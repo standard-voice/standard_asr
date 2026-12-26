@@ -32,7 +32,7 @@ This example describes signed 16-bit little-endian PCM at 16 kHz, with one chann
 
 - `audio_format` is required. Its `encoding` MUST be one of the engine's `wire_encodings`. The Python implementation trims and lowercases the name. An engine that omits its list leaves that check to the engine itself.
 - `sample_rate` is a required positive integer in Hz. `channels` is a positive integer that defaults to 1. The standard streaming interface accepts mono input. It neither mixes channels nor resamples chunks. An engine can require an exact rate. See [AI R7.2](./audio-input.md#ai-r7-2).
-- `options` may be absent, `null`, or a [portable request object](./server-api.md#portable-options). The settings apply to the whole session. Engine configuration and `provider_params` cannot be sent here.
+- `options` may be absent, `null`, or a [portable request object](./server-api.md#portable-options). Check the model's `streaming` declarations and read diagnostics to see [which options took effect](./server-api.md#effective-options). The settings apply to the whole session. Engine configuration and `provider_params` cannot be sent here.
 
 A malformed format, such as a sample rate of zero, gives `bad_request`. A valid 8 kHz format sent to an engine that requires 16 kHz gives `unsupported`. The server validates the frame before resolving the model.
 

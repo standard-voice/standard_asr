@@ -126,7 +126,8 @@ def test_portable_parameter_table_matches_the_wire_fields_and_gates() -> None:
 
     page = (_SPEC / "runtime-parameters.md").read_text(encoding="utf-8")
     section = page.split("{#rt-3-1}", 1)[1].split("\n### ", 1)[0]
-    rows = re.findall(r"^\| `([^`]+)` \| [^|]+ \| ([^|]+) \|$", section, re.MULTILINE)
+    option_row = re.compile(r"^\| `([^`]+)` \| [^|]+ \| ([^|]+) \|$", re.MULTILINE)
+    rows = option_row.findall(section)
     paths = {name: path.strip("`") for name, path in rows}
     assert len(rows) == len(paths)
     assert paths.keys() == WireRuntimeParams.model_fields.keys()
@@ -134,6 +135,12 @@ def test_portable_parameter_table_matches_the_wire_fields_and_gates() -> None:
         assert paths[name] == suffix
     assert {paths["candidate_languages"]} == _SEPARATELY_GATED_REQUESTABLE_SUFFIXES
     assert "`" not in paths["on_unsupported"]
+
+    wire = (_SPEC / "server-api.md").read_text(encoding="utf-8")
+    table = wire.split("{#portable-options}", 1)[1].split("\n### ", 1)[0]
+    wire_paths = dict(option_row.findall(table))
+    assert "`" not in wire_paths.pop("on_unsupported")
+    assert wire_paths == {name: path for name, path in rows if name != "on_unsupported"}
 
 
 def test_result_fields_and_examples_match_tr() -> None:

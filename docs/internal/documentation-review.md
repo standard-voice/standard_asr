@@ -92,6 +92,7 @@
 
 ### 命令與網路
 
+- 原 `server-api.md` 的選項說明不足以讓其他語言的用戶端判斷哪些設定會生效。依 `contract/params.py:383–490`、LANG R3、RT §3.1–3.3，在 §2 補入兩種模式的能力路徑、空值和降級診斷。兩種能力組合各用嚴格及寬鬆模式，對表單、JSON 與 WebSocket 各送 22 組選項。候選清單 `null` 保留預設，`[]` 清除，`["auto"]` 即使固定語言也遭拒。錯字給 422 或 `bad_request`，有效但不支援的值則可能給 422 或 `unsupported`，也可能成功並有診斷。兩張表的路徑由測試相互核對。
 - 原 `cli.md:11–134` 混用一般錯誤和合規報告。`tests/test_docs_cli.py` 比對解析器，另做 44 次命令呼叫。`--set` 的字串不論位置都蓋過 `--config`。`show` 部分無效可回 0，`pull --json` 失敗時 stdout 可空。嚴格探索有壞入口時，`compliance entrypoints` 記錯後重試回 1，`run` 直接回 2，未知模型回 1。`toolchain/cli.py` 的 `main([])` 回 0，但 `-h` 與錯誤旗標各拋 `SystemExit(0)`、`SystemExit(2)`。
 - 舊 §2 說只收 URL 也能從 HTTP 上傳。對五種單一宣告各送表單和 JSON。只有位元組與陣列四次成功，其他六次 400。§3 增補逐段編碼。以模型 `v%31` 測試，未編碼查到 `v1`，傳 `v%2531` 才成功。`/openapi.json` 實列八條 HTTP 路由，沒有 WebSocket，`info.version` 為 `0.1.0`。送 `provider_params` 可過外層模型，`WireRuntimeParams` 再拒絕。補版本和錯誤表，兩版 OpenAPI 僅描述變動。
 - 原 §4 的 JSON 不能直接剖析。引擎第一個回應就能是錯誤事件，送音訊中途也可能收到帶 `message` 的錯誤。依 `toolchain/server.py` 改按欄位判斷，讀完終態後的診斷。實跑 Uvicorn 36 次 HTTP 和 16 次 WebSocket，含 14 次串流拒絕。另以 `tests/test_docs_server.py`、回放引擎與兩個 POST 對照 JSON 和九個事件。新增 [JavaScript 教學](../content/tools/javascript.md)，用 Node 24 從客戶端完成兩種請求。
