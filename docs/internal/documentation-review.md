@@ -35,3 +35,13 @@
 待決：原 R1 說沒有語言選項時生效語言為 `None`，R3 因而沒有候選限制。`EngineBase._resolve_language_axis` 遇到空的 `selectable_languages` 直接傳回檢查過的參數，可能仍保留選項，見 `tests/test_asr_interface.py:1228` 附近。保留規格和現有行為，各自說明。後續要決定這類引擎可否宣告支援覆寫，以及是否清空候選列表。
 
 原協議第 815–856 行把 `doctor` 的結論簡化成「有衝突或無衝突」，也讓讀者以為可直接啟用隔離。`toolchain/doctor.py:685–975` 有無法證明交集是否為空的結果。改寫 DEP.4–5，區分單一外掛、與核心衝突、多外掛衝突和分析不完整。保留隔離層的定址要求，標明尚未提供自動轉送。按 `.github/workflows/canary.yml:65–73` 修正預發行版失敗會開議題的說法。以上兩章核對了五組測試，共 415 項通過。
+
+## 憑據、配置和預熱
+
+舊 IC.2 要求入口點決定引擎名稱，又說作者不需要寫這個值。`plugins/discovery.py:757–792` 直接把參數交給工廠，`runtime/config.py:859,1679` 沒有注入 `engine`。外掛 `std-faster-whisper` 在 `_config.py:78` 明列 `Literal`。保留身份來自入口點的要求，補上 Python 中的具體寫法。同時區分嚴格發現把錯誤轉成報告、寬鬆發現跳過無效名稱及兩種模式都要報告身份衝突，依據 `compliance.py:386–440`。
+
+舊 IC.3 把預設匯出、脫敏和 REST 輸入放在同一句。用假值 `" example "` 驗證，`model_dump()` 保留可解包的 Python 物件，`public_dump()` 只留下遮罩，重新載入遮罩也取不回原憑據。`toolchain/server.py:478–726` 提供結構查詢，沒有接收初始化配置的 POST 路由。改為分述協議的寫入限制與參考服務實際提供的端點。按 `runtime/config.py:1318–1431,1588–1769,1829–1889` 補上唯讀映射、別名方向、明確傳入 `None`、純粹缺值和無效值的差別。`SerializeAsAny` 實際在定義類別時就被拒絕，舊 `public_dump` 說明誤稱沒檢查，見 `tests/test_config.py:1838`。
+
+待修：舊 IC.3 要求例外摘要逐節限長且合併換行。`runtime/redaction.py:413–440` 只對一般例外呼叫 `_one_line`，校驗錯誤直接接上 `sanitized_validation_message`，而且只比對去掉首尾空白後至少 16 個字元的原文行。以 `field_validator` 對數字 2 拋出含換行與 501 個 a 的訊息，實測 `safe_exception_summary` 為 544 字元、兩行。保留協議義務，註明現況和插件注意事項。建議另外修正此分支並加上不同換行符號、長訊息與多項校驗錯誤的迴歸測試。未改日誌或安全政策。
+
+IC.8 的路徑工具仍屬可選，檔案與完整性以引擎為準，依 `docs/internal/feat_plan/model-management.md:1559,1689` 的第 12 項決定。IC.9–11 區分工件和程序內預熱。舊 `runtime.allow_downloads()` 無法從該套件匯入，公開來源為 `standard_asr.engine`。`toolchain/cli.py:890–947` 除了檢查協程函式，也拒絕回傳可等待物件的同步方法。五組相關測試共 741 項通過。

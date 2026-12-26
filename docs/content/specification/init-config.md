@@ -1,55 +1,165 @@
 ---
 title: 引擎配置
-description: 模型身份、配置来源、凭据保护、延迟加载和预热。
+description: 引擎身份、凭据、环境变量、配置校验和进程内预热。
 lang: zh-Hans
 ---
 
 # 引擎配置 — NORMATIVE {#init-config}
 
-> 定稿。对应 D7。pydantic v2，UI-discoverable。
+## IC.1 一个实例用一份配置 {#ic-1}
 
-## IC.1 结构 {#ic-1}
-`BaseConfig` = 判别器 `engine` + 「相关才用」可选标准字段（IC.5 mixin）+ 引擎声明字段。
+引擎在构造时读取配置，实例在整个生命周期内使用这些设置。应用选择模型后，可以先查 `ModelRegistry.config_schema()`，再根据返回的 JSON Schema 生成表单。没有声明 `config_type` 时，这个方法返回 `None`。
 
-## IC.2 判别器（解碰撞 + 解身份混淆） {#ic-2}
-`engine` MUST = **entrypoint 派生的 `engine_id`**（registry 唯一、PEP503 规范化），作者**不手写**；跨插件路由是 **registry 查找**，**不是**宇宙级 pydantic `Union`（开放世界无法枚举）。发现层 MUST 检测重复 `engine_id`（两分发包归一同名）→ fail-loud / 标记 shadowed。
+Python 配置继承基于 Pydantic v2 的 `BaseConfig`（由 `standard_asr.engine` 导出）。基类提供引擎标识 `engine`、参数策略 `strict` 和私有地址开关 `allow_private_urls`。引擎再加入适用的[标准字段](#ic-5)和自有字段。
 
-**两层 fail-loud（normative）。** 标记与报告分两层，互补：发现层把碰撞记入 `ModelRegistry.shadowed_engine_ids` 并在默认（非 strict）发现时 `logger.warning`、strict 发现时抛 `EntrypointValidationError`（实现：`discover_models`）；**合规套件 MUST 把每个 shadowed `engine_id` 报告为 error**（实现：`check_entrypoints`，code `engine_id_collision`），且 MUST 在默认运行中也报告它——碰撞使 `config.engine` 路由依赖安装顺序，是协议级身份混乱，不能仅以一行日志放行。无效 entrypoint 名（strict 发现会抛 `EntrypointValidationError`）同样 MUST 由合规套件转为 error issue 而非异常：合规检查永远返回报告（`check_entrypoints` 承诺 `Raises: None`），并随后以宽松模式重新发现，使同环境内合法引擎仍被检查。
+## IC.2 入口点与引擎身份 {#ic-2}
 
-## IC.3 凭证安全（normative） {#ic-3}
-- 凭证字段 MUST 用 **`SecretStr`**（或 `SecretBytes`），且 MUST 是 `BaseConfig` 的**顶层标量字段**（mask `repr`/`str`/默认 `model_dump`）。注解 MUST 恰好解析为**唯一一个** carrier（`SecretStr` 或 `SecretBytes`，可选与 `None` 成 union，**不得含其他成员**）：明文 union 成员（如 `SecretStr | int`）让构造值绕过遮蔽（schema 标 password、`repr`/`model_dump` 出明文）；双 carrier（`SecretStr | SecretBytes`）令原始字符串包裹不可判定。字段 **default 同受约束**（pydantic 不校验 default）：必填、`None`（仅当注解容纳 `None`）、或 carrier 实例——明文字符串 default 与 `default_factory` 均在类定义期 fail-loud 拒绝。空白保留 validator 按字段自身 carrier 包裹原始字符串**与 bytes-like 输入**（`SecretStr` ← str 原样 / bytes 经 UTF-8 解码（非法 UTF-8 响亮失败、绝不猜编码）；`SecretBytes` ← str 经 UTF-8 编码 / bytes 原样——与 pydantic lax 强转方向一致，exact-contents 契约对两类输入同等成立）；该 validator 对**任意 `Mapping` 输入**成立（`model_validate` 接受 `MappingProxyType` 等只读映射，仅认 `dict` 会让这些输入静默绕过包裹被全局 strip 改写）。carrier 与标记 MUST 成对出现：凡注解中出现 carrier（`SecretStr`/`SecretBytes`，任意深度）的顶层字段 MUST 携带 secret-field 标记——未标记的 carrier 是半保护状态：dump 虽被 pydantic 遮蔽，但空白保留 validator 不覆盖它（原始字符串输入被 `str_strip_whitespace` 静默改写——正是本管线禁止的凭证重写），schema 也不渲染 password/write-only。secret-field 标记与裸 carrier 都 MUST NOT 出现在嵌套 submodel 或 secret 容器（如 `list[SecretStr]`）上：脱敏管线（类定义期强制、空白保留 validator、`public_dump` 按名遮蔽、`reveal_dump` 解包）只覆盖顶层标量字段，嵌套标记 secret 会静默泄漏明文、嵌套裸 carrier 则半坏（空白被剥、reveal 不可达）——参考实现在**类定义期 fail-loud 拒绝**这些形态（`__pydantic_init_subclass__`），指引把凭证提升为顶层标量。**config 的输入面与序列化面都是封闭的，由类定义期的枚举守卫建立**（accident 模型，见 AGENTS.md 信任模型；此前的 core-schema 闭合证明按硬预算移除——经 `__get_pydantic_core_schema__` 在普通字段上走私 serializer 的通道需要作者**主动**绕过枚举，是敌手，超出信任模型，不防）。**(1) 输入面 MUST 封闭**：`extra="forbid"`（`BaseConfig` 默认；子类覆写在类定义期拒绝）——扁平输入键词汇表、absent-vs-invalid 分类器、「点名被拒键」的 typo DX 与 `public_dump` 的按名遮蔽都以「每个被接受的键都属于已声明字段」为前提：`allow` 会把未声明的调用方数据存上实例并原样 dump（按名遮蔽只认识已声明字段，够不到它），`ignore` 静默吞掉拼错的凭证键（读起来等同凭证缺失）。封闭作用于**任意深度**：schema 可达的每个嵌套输入容器（submodel、`TypedDict`、dataclass）都 MUST 拒绝未声明键——pydantic 对三者的默认都是**静默丢弃**未知键，嵌套选项的 typo（`{"decode": {"baem": 8}}`）在调用方读来「已生效」而引擎实际跑在字段默认值上，正是顶层规则要杀死的 silent wrong result 下移一层。该守卫读取 core schema 上的**有效**策略键（`config.extra_fields_behavior`，2.5 下界与当前版本同键；这是读一个策略键，不是证明），pydantic 的 config 传播规则被如实继承而非重推：裸 `TypedDict` 与 stdlib dataclass 继承外层 config 的 `forbid`（免费封闭），pydantic dataclass 持有自己的 config（须自行 `config=ConfigDict(extra="forbid")`），嵌套 `BaseModel` 须自带 `model_config = ConfigDict(extra="forbid")`；非 `forbid`（含默认缺席与 `ignore`）及读不出策略的未来形状一律类定义期 fail-closed 拒绝。**(2) 序列化面按声明枚举**（参考实现 `runtime.config._annotation_serialization_gap`：walk 声明注解——union、泛型容器、`Annotated` 元数据，嵌套 submodel 递归——加上类自身的 decorator 扫描），类定义期以精确消息拒绝四类形态：**未声明的值形状**（`Any`/`object`/未参数化容器/`dict[str, Any]`）——pydantic 把这种字段的运行期对象按**该对象自己的**规则序列化（存进去的 submodel 会输出其 computed field，凭证随之外泄），其 JSON Schema 为空、与 G3.1 的「可渲染配置表单」直接冲突，env 值亦无定义读法；异构映射改以联合声明（`dict[str, str | int | bool | None]`）或具名 submodel 表达。**`SerializeAsAny` 标记**——dump 跟随**运行时**对象，声明类型不再界定 `public_dump` 输出。**作者序列化钩子**——`@computed_field`/`@model_serializer`/`@field_serializer`（本类声明或继承，嵌套 submodel 任意深度同查——嵌套钩子在父层 dump 内运行）与字段上的 `PlainSerializer`/`WrapSerializer` Annotated 元数据：它们运行在 `model_dump` **内部**（即脱敏 dump 内部），能把兄弟 secret 以按名遮蔽永远碰不到的 key 重新材料化为明文（computed `authorization`、读 `self.api_key` 的 field_serializer），且其输出偏离已声明的输入字段（`extra="forbid"` 下 computed key 无法回读；auto-UI 渲染的是 `model_fields`）；派生值用普通 `@property` 或在引擎内推导。**`exclude=True`**——dump 丢失已声明输入 = 持久化后重载静默改变配置。**(3) 守卫的边界是声明**，值层面的封套始终是 carrier 契约（IC.3）：把 secret 拷出 carrier 的作者代码（after-validator 把 `get_secret_value()` 写进声明为 `str` 的字段）原理上不可由任何声明或 schema 审计拦截——泄漏值是一个普通 `str`，其内容没有机制能判为 secret。凭证 MUST 存于 secret 标记的 carrier 字段、由按名遮蔽覆盖，且 MUST NOT 被拷出 carrier 进入任何其他字段或对象状态（frozen config 使天真的字段赋值响亮失败，这是真实缓解，但值状态的变异不在 frozen 覆盖内）。`public_dump` = `model_dump` + 按名遮蔽这一等式的可靠性正建立在以上封闭之上。
-- 序列化：`/v1/models`、持久化、telemetry 用**脱敏 dump**（参考实现 `BaseConfig.public_dump()`，亦是默认 `model_dump`/`model_dump_json` 行为）；仅显式调用**专门的 reveal-dump API**（参考实现 `BaseConfig.reveal_dump()`——独立命名方法，比布尔开关更易 grep 审计）在进程内调引擎 SDK 时材料化明文。该明文结果 MUST NEVER 被日志/持久化/下发 `/v1/models`/telemetry。**operator 日志同为传输面**：一般异常文本可进 operator 日志（排障需要真实消息），但 pydantic `ValidationError` 的 input 回显 MUST NEVER 落日志——含经 `__cause__`/`__context__` 链被 `logger.exception` 的 traceback 间接渲染的情形（标准层本就把原始错误链在脱敏包装之下，`raise ... from exc`，链是回显进日志的常规路径）。规则（参考实现 `runtime.redaction.log_exception_safely`）：沿链走（有 `__cause__` 走 `__cause__`，否则走 `__context__`——`from None` 只抑制**显示**，被抑制的错误仍在 `__context__`；有界且防环）；链上无 `ValidationError` ⇒ 原生 traceback 照常（operator 保留全部栈帧）；有 ⇒ 改记单行脱敏摘要（`safe_exception_summary`）：逐链节 `TypeName: text`，`ValidationError` 节以脱敏 loc/msg 条目渲染（点名字段、绝不回显值——与 422 body 同一套条目规则：条目仅由 `type`/`loc`/`msg` 重建，`input`/`ctx`/`url` 整体丢弃；凭证命名字段、以及**内容上含有 offending 值**的 validator 消息（cross-field model validator 的 `loc` 为空，凭证名检查够不着，故按内容比对，含 model 级 input mapping 的各字段值）redact 为 `[redacted]`；非字段名形状的 `loc` 组件——粘贴的 key 材料长或含标点——掩码为 `[redacted-key]`，pydantic 结构标记与非字符串组件保留），其余节用自身 `str()`——但消息**逐字节**含有链上 `ValidationError` 文本之行的包装节（`raise RuntimeError(f"...: {exc}") from exc` 的诚实作者事故：`str(ve)` 被原样复制进包装消息，普通子串比对即可捕获）消息扣留。摘要有界且行安全：链节封顶、逐节折叠为单行（多行消息不得在面向行的日志/报告中伪造第二条记录；折叠按全部 `str.splitlines` 行边界，NEL 与 `U+2028`/`U+2029` 在内）并限长，节自身 `str()` 抛异常降级为占位文本——做日志的收容层绝不因此崩溃。**接受的残差（AGENTS.md 信任模型）**：改写/重编码的回显、复制文本后丢弃链的包装、显式良性 `__cause__` 遮住 `__context__` 中 `ValidationError` 的包装、恰为字段名形状的敏感值，均可能到达日志——关闭它们需要对第三方代码做证明、内省 pydantic/CPython 内部，按硬预算不做：插件是受信代码，防御目标是诚实失误，此前试图关闭这些残差的机器自身产生的缺陷多于它关闭的残差。残差真咬人时，答案是 `runtime.redaction` 里一条针对性规则，不是 prover。与 server spec §3.7 的 operator-log redaction 规则一致。
-- secret-field 标记（`json_schema_extra`）→ auto-UI 渲染 password / write-only；REST POST 收、GET 不回。
-- **密（`api_key`/token） vs 端点路由（`base_url`/`region`/`org_id`，非密）分两类**：后者可日志/UI/序列化。
+配置中的 `engine` MUST 等于模型入口点决定的 `engine_id`。取 `<engine_id>/<model_name>` 的左段，按 PEP 503 转为小写，把连续的 `-`、`_` 和 `.` 换成一个 `-`。例如，`My_ASR/tiny` 对应 `my-asr`。注册表按这个标识查找引擎，插件不能另起一个路由名。插件可以独立安装，应用无需把所有配置类列进同一个 `Union`。
 
-## IC.4 env 回退（normative） {#ic-4}
-- **`STANDARD_ASR_<NORMENGINE>__<NORMFIELD>`**（引擎段与字段段之间用**双下划线** `__` 分隔）。normalization = 大写、把每个非字母数字**连续段**折成**单个** `_`（非每字符一个 `_`），故任一段不含 `__`，使 `__` 边界唯一可解析。**为何双下划线**：单下划线分隔下 `(engine="openai", field="api_key")` 与 `(engine="openai-api", field="key")` 都归一为 `STANDARD_ASR_OPENAI_API_KEY`，引擎边界不可恢复——两个引擎可能静默读到彼此凭证。**碰撞检测**：单 config 类内拒绝两字段归一同名（跨引擎碰撞已由 `__` 边界根治）。
-- 一约定 per 字段名（引擎 native 名如 EL `xi-api-key` 在适配器映射到标准名——仅允许**纯字符串** alias：字符串 `alias`/`validation_alias` 或全字符串 `AliasChoices`；`AliasPath`（及含其的 `AliasChoices`）在类定义期 fail-loud 拒绝——平面 env 约定与 absent-vs-invalid 分类器均以单一字符串 token 解析字段，嵌套路径别名无法表达）。平面输入键词汇表 MUST **跨字段唯一**：一字段的 alias/choice 与另一字段的 canonical 名或 alias 相撞，会让单个调用方键静默填充两个独立设置（`populate_by_name` 两者皆填）并使 loc-token 解析歧义——任何跨字段键碰撞在类定义期 fail-loud 拒绝（同字段内重复键去重即可）。**覆盖范围**：env 回退覆盖 config 的**所有字段**——标准 mixin 字段（凭证/端点路由/device/语言/download root）**与**引擎声明字段（如 `beam_size`、`model_path`）均获得对应 env 入口，这是有意的全表 DX。**仅排除三个 fail-loud 安全/身份字段**：`engine`（entrypoint 派生身份，绝不由 env 设）、`strict` 与 `allow_private_urls`（env 不得静默翻转 best_effort 或放宽 SSRF 守卫）。
-- **复合（非标量）字段的 env 值先按 JSON 解析**：env 变量恒为裸字符串，无法强转为 `list`/`dict` 等（如标准字段 `default_candidate_languages: list[str]`），故对复合字段先 `json.loads`，**解析失败保留原串**让构造期**响亮失败**（绝不静默丢值）。标量字段（含凭证 `SecretStr`、`Path`）**原样透传**、不被重解释。该分类 MUST 由字段的 **core schema** 判定，而非注解的 origin 白名单：白名单已被证伪为**残缺**——`Mapping[str, int]`、`Sequence[str]`、`TypedDict`、dataclass 全都通过所有类定义期守卫（它们是完全声明的普通 config 形态），却因无 origin 条目而**无法经自己的 env 约定构造**；继续加白名单只会推迟下一次遗漏（named tuple、type alias、未来的 pydantic kind），与本规范其他证明已放弃枚举、改扫实际执行之 artifact 的理由相同。规则：走字段 schema，穿过包装（`nullable`/`default`/union/`json-or-python`/validator 函数），遇到**结构化 kind**（list/set/frozenset/tuple/dict/typed-dict/model/dataclass/generator）即判定为 JSON 并**停止下降**（其成员描述的是文档的**内容**，不是文档如何抵达）。**`Json[T]` 注解字段是唯一的「结构化形、raw 读」**：该注解的契约就是输入**即** JSON 文档文本（由 pydantic 自有 `json` validator 解码——显式构造器取字符串而**拒绝**解码后的值），故其 core-schema kind `json` 必须与结构 kind 一样**终止行走**、但判定为 raw（其内层 schema 描述的也是解码后文档的内容，不是 env 串如何抵达）；沿内层判为「先 JSON 解码」会把解码值喂给 `json` validator 而构造失败——字段可定义、显式构造可用、却经自己的 env 约定不可达，与上述残缺白名单的病根相同。两个错误方向**不对称**，故偏置是刻意的：把结构化误判为 raw 会在构造期**响亮失败**（pydantic 拒绝该字符串），而把标量误判为 JSON 会**静默重解释**——`"123"` 变整数 123、`"null"` 变 `None`——正是本规范定义的 cardinal sin；故 JSON 只在**正面证据**下返回，未识别形状一律留在 raw。**同时到达标量与结构化的字段**（如 `str | list[str]`）没有可定义的 env 读法（无规则能判断 `"123"` 是该字符串还是该 JSON 数字，且任一选择都会与显式构造器分歧——后者恒取字符串），MUST 在**类定义期**响亮拒绝，而非在某个 env var 恰好被设置时才静默选边。
-- 优先级：**显式 config > env > （必填缺失）报错**。「显式」= 该字段以**任一平面输入键**（canonical 名、字符串 alias/`validation_alias`、`AliasChoices` 任一 choice——与空白保留 validator、absent-vs-invalid 分类器共用同一 alias 词汇表）**作为键出现**在显式入参中：以 alias 显式供值同样压过该字段的 canonical env 回退（否则 `extra="forbid"` 下 alias 值与 env canonical 键相撞、响亮误拒）。显式传入的 `None` **是一个值**、压过 env（规则是「显式即胜」，非「显式非 None 才胜」）；包装层若以 `None` 默认透传可选 kwargs，需先剔除 `None` 键才能让 env 回退生效。调用方对同一字段同时传两个键仍由 pydantic 响亮拒绝。多账户：保留 profile 段 hook（当前不实现）。
+Python 作者在配置类中把 `engine` 限定为这个值，例如 `engine: Literal["my-asr"] = "my-asr"`。`ModelRegistry.create()` 将参数传给入口点工厂，不会自动注入 `engine`。应用只需选择预设。
 
-## IC.5 适用性谓词（applicability —— 跨 §C/§AI/IC 同一规则） {#ic-5}
-可选标准字段用 **capability-bearing config mixin**（`DeviceConfigMixin`/`LanguageConfigMixin`/`DownloadConfigMixin`…）：**字段出现在模型里 ⇒ 适用**——auto-UI 据此渲染正确表单，无需逐字段隐藏。「缺失 ⇒ 不适用」；「present-with-default ⇒ 适用-默认」。
+发现层 MUST 检测两个发行包使用同一规范化 `engine_id` 的情况。即使模型名不同，或重复模型键按 `on_conflict` 只保留了一项，也要检测。否则安装顺序可能改变路由。
 
-## IC.6 `default_language`（解与语言设计的矛盾） {#ic-6}
-**适用 ⇒ 必填或标准默认**：按语言设计 R1，只要引擎暴露语言轴（`selectable_languages` 非空，哪怕只含一种语言或仅含 `["auto"]`），Init Config 就 MUST 提供 `default_language`（可为 `auto`）——保 `effective_language` 算法 total。`<mode>.language.runtime_override` 只决定单次请求能否覆盖默认语言，不决定语言轴是否存在。D7 **不**放松已定稿语言设计（取代原「对所有引擎非强制」表述）。
+- `discover_models()` 默认记录警告，把冲突的标识放入 `ModelRegistry.shadowed_engine_ids`。严格发现抛出 `EntrypointValidationError`。
+- `check_entrypoints()` MUST 为每个冲突标识生成级别为 `error` 的 `engine_id_collision`，且 MUST 在默认检查中也报告。
+- 对无效入口点名称，合规检查 MUST 把严格发现抛出的 `EntrypointValidationError` 转为 `entrypoint_invalid` 错误，再以宽松模式重新发现并检查其他有效引擎。调用方得到一份报告。默认的宽松发现本身只记录警告并跳过无效名称。传入已有注册表会跳过发现。
 
-## IC.7 init / runtime 边界 {#ic-7}
-init = 实例存续期固定、属安装/部署选择（权重/路径、device、凭证、batch size、aligner 装配、默认语言）；runtime = 每请求可变。**Tie-breaker：能按请求变 ⇒ runtime（`provider_params`），不进 init**（即便引擎也接受构造期传）。模型选择 = **entrypoint preset**，非 init `model` 字段。
+## IC.3 凭据保护 {#ic-3}
 
-## IC.8 多 artifact {#ic-8}
-nested 引擎声明 submodel（按 model-family）表达多文件 bundle 的 init 配置；标准**不**标准化 bundle 形状。工件的就绪、布局与完整性判定**归引擎所有**（[§推理工件生命周期](./artifact-lifecycle.md)）：核心 MAY 提供路径拼接类的可选便利 helper，但它不是存在性/checksum 的权威——早先「标准 artifact 路径解析 helper（存在性、可选 checksum）」的承诺已按审批撤回（决策记录：`model-management`，docs/internal/feat_plan/，审批项 12）。多文件依赖对外呈现为**逻辑需求**：一个可用的识别器可能需要多个协调文件（如 sherpa-onnx 的 tokens/encoder/decoder/joiner），路径存在不等于就绪，引擎报告逻辑依赖而非逐文件清单。
+### 声明和输入 {#credentials}
 
-## IC.9 lazy 纯度不变量 {#ic-9}
-`__init__` 捕获 config MUST 纯——无 FS 创建 / 路径探测 / GPU init / 网络。后续副作用 MUST 落在其所属路径：工件的状态观察与获取服从 AR.2 至 AR.9，进程内预热服从 `prepare()`，推理路径 MAY 惰性加载。插件 MAY 用自有的私有守卫复用加载逻辑；第一方插件惯例命名为 `_ensure_model_loaded`，它不是 core hook。`allow_downloads()` 只门控 AR.9 定义的网络获取，不阻断已在本地的工件的读取、校验、复制、解压、转换或加载。download/cache 走 `DownloadConfigMixin`（`resolve_download_root()` 优先级：显式 `download_root` > `STANDARD_ASR_MODEL_DIR` > 库默认缓存——引擎声明 `has_library_default=True` 时以 **`None` 透传**给原生库，零配置情形因此并**不**使用共享缓存目录 > `resolve_cache_dir()` 共享缓存；与 download-policy.md §3 同一契约）。该纯度不变量正是实例级 `artifact_status()` 可行的前提：构造廉价且无副作用，观测才能落在配置解析之后（[§推理工件生命周期 AR.2](./artifact-lifecycle.md)）。
+API 密钥和令牌属于凭据。`base_url`、`region` 和 `org_id` 用于路由，可以显示、序列化和记录。不要把凭据放进这些字段。
 
-## IC.10 `bias_resource` 归这里 {#ic-10}
-注册词表/模型句柄（Aliyun `vocabulary_id`、Tencent `HotwordId`…）= 引擎声明 init 字段（账户级资源）；如需 per-request 选择，薄 `provider_params` 旋钮（资源**身份**仍在 init）。
+凭据字段 MUST 使用 `SecretStr` 或 `SecretBytes`，且 MUST 是 `BaseConfig` 的顶层标量字段。注解 MUST 只选其中一种类型，可以再允许 `None`。例如，`SecretStr | int` 允许明文绕过保护，`SecretStr | SecretBytes` 无法确定如何处理传入的字符串，两者都不合法。
 
-## IC.11 `prepare()` 预热钩子（optional，normative） {#ic-11}
-**可选**的实例方法，供 `standard-asr prepare` 与生产/CI 预热显式触发**进程内预热**（把权重加载进内存、初始化加速器、编译 kernel、执行安全的本地 priming），把 IC.9 的 lazy 副作用从首次转写挪到一个无计费、无转写的调用点。**持久化工件的获取不是它的定义职责**——那归 `acquire_artifacts()`（[§推理工件生命周期 AR.3](./artifact-lifecycle.md)；CLI 上 `pull` 调用后者、**从不**调用 `prepare()`）。原生库无法分离获取与加载时，`prepare()` MAY 先走同一获取路径再继续预热，并服从同一下载门控与工件错误契约。契约：
-- **签名 MUST 为零参同步方法** `def prepare(self) -> None`：**MUST NOT** 是 coroutine function（`async def`）——否则零参调用只得到未 await 的 coroutine，工具链会误报"预热完成"（静默假成功）。`EngineBase` 提供默认 **no-op** 实现；声明语义不同的同名 `prepare` 即违规。
-- **幂等**：重复调用安全（内部应短路到已加载的模型，复用 `_ensure_model_loaded` 之类的守卫）。
-- **下载门控与错误（替换旧 `DiscoveryError` 义务）**：需要网络获取时 MUST 自查 `runtime.allow_downloads()`；禁止下载且必需工件缺失时 MUST 抛 `ArtifactUnavailableError`，允许的获取尝试失败时抛 `ArtifactAcquisitionError`（[§推理工件生命周期 AR.8](./artifact-lifecycle.md)）。`DiscoveryError` 自协议 0.2（工件生命周期落地）起**仅**保留给插件发现与工厂加载，MUST NOT 用于缺失权重。**绝不**静默跳过或以真实转写代跑（云引擎会被计费；`prepare` 与 `pull` 均不伪造音频）。
-- **无钩子 = reported no-op**：未覆盖 `prepare` 的引擎（落到 `EngineBase` 默认实现）视为"无需预热"，工具链报告 no-op 而非失败。
-- 合规：`compliance` 套件检查 `prepare` 存在时**零参且非 coroutine function**；CLI 对 coroutine function 显式报错（不静默）。
+```python
+from typing import Literal
+
+from pydantic import SecretStr
+from standard_asr.engine import BaseConfig, secret_field
+
+
+class Config(BaseConfig[Literal["demo"]]):
+    engine: Literal["demo"] = "demo"
+    key: SecretStr = secret_field(default=...)
+```
+
+类型和 `secret_field` 标记 MUST 成对出现。顶层字段注解中任何位置出现凭据类型，该字段 MUST 带标记。标记或未标记的凭据类型 MUST NOT 藏在子模型或 `list[SecretStr]` 等容器中。多项凭据分别声明为顶层标量。否则按字段名遮蔽、保留空白和读取原值都可能失效。
+
+凭据可以是必填项（如上例），也可以默认使用同类型的实例。只有注解允许 `None` 时才能默认使用 `None`。Pydantic 通常不校验默认值，配置类在定义时就拒绝明文默认值、`default_factory` 和以上不合法的声明。
+
+对任何 `Mapping` 输入，包括 `MappingProxyType` 这样的只读映射，先按字段类型包装凭据，再做普通字符串的空白处理。保留凭据首尾的空白。`SecretStr` 保留字符串原文，按 UTF-8 解码 `bytes` 和 `bytearray`，非法编码报错。`SecretBytes` 保留字节内容，按 UTF-8 编码字符串。Python 的 `model_validate_json()` 和 `model_validate_strings()` 也经过映射校验。不能从任意对象的属性提取配置。
+
+### 未声明的键和序列化 {#config-shape}
+
+配置输入 MUST 限于已声明的键。保留 `BaseConfig` 的 `extra="forbid"`。若接受额外字段，遮蔽逻辑可能漏掉其中的凭据。若忽略额外字段，用户把 `beam` 拼成 `baem` 就会在不知情时用上默认值。
+
+各层子模型、`TypedDict` 和 dataclass 也 MUST 拒绝未声明的键。Python 在定义类时检查 Pydantic 核心 schema 的有效 `config.extra_fields_behavior`。找不到策略或策略不是 `forbid` 就拒绝定义。普通 `TypedDict` 和标准库 dataclass 可以继承外层配置。嵌套的 `BaseModel` 需声明 `model_config = ConfigDict(extra="forbid")`，Pydantic dataclass 需设置 `config=ConfigDict(extra="forbid")`。
+
+输出要能由已声明的输入字段解释。Python 在定义类时检查本类、继承的声明、联合类型、容器、`Annotated` 元数据和嵌套子模型，拒绝以下情况。
+
+1. 字段没有完整类型，如 `Any`、`object`、未指定元素类型的容器和 `dict[str, Any]`。改用具名子模型或明确的联合类型，如 `dict[str, str | int | bool | None]`。先定义或导入被引用的类型，避免无法解析的前向引用。
+2. `SerializeAsAny` 会让运行时对象决定输出，子类可能带入未声明的内容。
+3. `@computed_field`、`@model_serializer`、`@field_serializer`、`PlainSerializer` 和 `WrapSerializer` 能在遮蔽前把其他字段的凭据写入新键。派生值用普通 `@property` 或在引擎内计算。Python 还禁止直接或经由基类覆盖 `public_dump`、`reveal_dump`、`model_dump`、`model_dump_json` 和 `__iter__`。
+4. `exclude=True` 会使持久化时丢失配置，重载后使用不同的值。
+
+这些检查防止受信插件的常见失误。它们不会证明自定义 `__get_pydantic_core_schema__` 或任意插件代码的安全性。凭据 MUST 保存在带标记的凭据字段里，MUST NOT 复制到其他字段或对象状态中。冻结配置只能阻止直接赋值，不能阻止修改嵌套值，普通字符串也无法说明自己是否来自凭据。
+
+### 对外输出与进程内使用 {#credential-output}
+
+`secret_field` 用 `json_schema_extra` 声明 `format="password"`、`writeOnly=true` 和 `secret=true`。界面用只写的密码输入框。如果 REST 接口接受凭据，只能通过 POST 提交，GET 不回传。当前参考服务器只提供 `GET /v1/config-schema/{model}` 查询声明，没有提交引擎配置的路由。转写请求不接受这些凭据。
+
+`/v1/models`、持久化和遥测只使用脱敏数据。需要序列化配置时调用 `public_dump()`。它按 JSON 模式导出，再按字段名把每个值不为 `None` 的凭据替换为 `SECRET_MASK`。重新加载配置时另行提供凭据，遮蔽后的值无法还原。
+
+`repr`、`str` 和默认 `model_dump_json()` 不显示凭据明文。默认 `model_dump()` 的 Python 对象仍含可解包的凭据，不能把它交给外部。仅在进程内调用需要明文的引擎 SDK 时显式调用 `reveal_dump()`。其结果 MUST NEVER 写入日志、持久化、发往 `/v1/models` 或进入遥测。
+
+### 异常链和运维日志 {#credential-logs}
+
+普通错误消息可以帮助运维人员定位故障。Pydantic `ValidationError` 回显的输入 MUST NEVER 进入日志，包括包装异常的堆栈。`runtime.redaction.log_exception_safely` 采用以下规则。
+
+1. 从当前异常沿 `__cause__` 追溯。没有显式原因时沿 `__context__` 追溯，即使 `raise ... from None` 抑制了显示。限制链长并检查循环。
+2. 链中没有 `ValidationError` 时记录原生堆栈。只要有一个这样的错误，就改用 `safe_exception_summary`，逐项给出类型与消息，省去原始堆栈。
+3. 校验错误与 [HTTP 422](./server-api.md) 共用脱敏规则。只重建 `type`、`loc` 和 `msg`，丢弃 `input`、`ctx`、`url`。位置包含凭据名，或消息逐字含有出错的输入值时，消息改为 `[redacted]`。模型级校验的位置可能为空，因此也比对输入字典中各字段的值。位置中不像字段名的字符串替换为 `[redacted-key]`，保留 Pydantic 的结构标记和非字符串部分。
+4. 其他异常用 `str()`。若包装消息逐字复制了链上校验异常的文本行，扣留该消息。`str()` 自身失败时用占位文本。每项都要限长并折成单行，按 `str.splitlines()` 处理包括 NEL、`U+2028`、`U+2029` 在内的行边界。
+
+实现限制：当前 Python 实现最多追溯 8 项，只用去掉首尾空白后至少有 16 个字符的校验错误行查找复制的文本。普通消息会折行并截断，但直接拼接的校验消息仍可能跨行或过长。插件不要在校验消息里插入原始数据和换行。
+
+这些规则不能可靠识别改写或重编码的值、复制消息后丢弃的异常链、显式 `__cause__` 遮住的 `__context__` 或外形正好像字段名的敏感值。记录异常时也要检查自己传给日志函数的消息和参数。
+
+## IC.4 用环境变量补齐配置 {#ic-4}
+
+### 字段值的来源 {#config-precedence}
+
+调用 `Config.from_env(engine_id, **explicit)` 时，先看调用方是否给出了这个字段，再查对应环境变量，最后才使用字段默认值。必填字段仍缺失就报错。直接调用配置类的构造器不会读取环境变量。引擎工厂应在构造配置时应用这项规则。
+
+显式传入 `None` 也算给了值，会阻止环境变量生效。想让环境变量生效的包装函数应省略这个键。显式传入非法值时直接报错，不从环境变量补救。同一字段同时传入两个键也会报错。
+
+`from_env` 只有在所有错误都是可从环境读取、确实没给值的顶层必填字段缺失时，才抛 `ConfigurationRequiredError`。其他校验错误（包括子模型缺字段）抛 `ConfigError`。单独调用 `env_overrides()` 返回的字典可能含明文凭据，不要记录。
+
+### 名称与别名 {#config-names}
+
+变量名为 `STANDARD_ASR_<NORMENGINE>__<NORMFIELD>`。把引擎标识与字段名分别转成大写，将每段连续的非 `A–Z`、非 `0–9` 字符替换为一个 `_`，再用双下划线连接两段。例如，`openai` 的 `api_key` 对应 `STANDARD_ASR_OPENAI__API_KEY`，`openai-api` 的 `key` 对应 `STANDARD_ASR_OPENAI_API__KEY`。单下划线无法区分这两个变量。同一配置类中两个字段对应同一变量时，读取环境变量会报错，即使该变量未设置。
+
+所有标准和引擎自有字段都按字段名查找，包括 `device`、`download_root`、`beam_size` 和 `model_path`。只排除三项。`engine` 由入口点决定，`strict` 和 `allow_private_urls` 只能显式配置，防止环境变量改变参数策略或放宽地址检查。多账户的 profile 段留待以后定义。
+
+引擎负责把供应商的名字（如 `xi-api-key`）映射到配置字段。判断是否已显式给值、保留凭据空白和定位缺失字段时，用同一组输入键。
+
+- 规范字段名始终可用。另可使用字符串 `validation_alias` 或全部为字符串的 `AliasChoices`。没有单独指定 `validation_alias` 时，字符串 `alias` 也可用于输入。单独指定后，`alias` 只用于输出。
+- 定义类时拒绝 `AliasPath`，包括出现在 `AliasChoices` 中的路径。输入键 MUST 跨字段唯一。同一字段的重复声明只计一次。显式给出任一输入键就会阻止该字段的环境变量生效。
+
+### 字符串与 JSON {#config-env-codec}
+
+环境变量总是字符串。对 `SecretStr`、`Path` 等标量，把原串交给字段校验。对列表、字典和子模型，先调用 `json.loads`。例如 `default_candidate_languages` 可以用 `["en","ja"]`。解码失败时保留原串交给构造器报错，不丢弃这个值。
+
+分类 MUST 依据 Pydantic 的核心 schema。仅查看注解的类型名会漏掉 `Mapping`、`Sequence`、`TypedDict` 和 dataclass 等合法声明。穿过 `nullable`、`default`、联合类型、`json-or-python` 以及校验函数等包装后，按下列规则处理每个分支。
+
+1. 遇到 `list`、`set`、`frozenset`、`tuple`、`dict`、`typed-dict`、`model`、`dataclass` 或 `generator`，按 JSON 解码，停止向内检查。成员类型只描述文档内容。
+2. 遇到 `Json[T]` 对应的 `json` 节点，也停止检查，保留原串。该类型自行解析 JSON，不能预先解码。
+3. 只有明确的结构化类型才预先解码。未知形态保留原串，避免把字符串 `"123"`、`"null"` 误解为整数或空值。
+4. 如果一个字段既能接收标量又能接收结构化输入（如 `str | list[str]`），MUST 在定义类时拒绝，不能等到读取环境变量时再猜测。
+
+## IC.5 如何判断一个设置是否适用 {#ic-5}
+
+在配置类中加入相应的 mixin 就引入一组标准字段。`DeviceConfigMixin` 提供设备选项，`LanguageConfigMixin` 提供默认语言和候选语言，`DownloadConfigMixin` 提供下载目录，`CredentialsConfigMixin` 提供凭据和路由设置。
+
+界面只显示配置类声明的字段。没有这个字段表示不适用。有字段且有默认值表示适用，用户可以接受默认值。单次请求可用哪些功能则看[实例能力](./capabilities.md#c-3-1)。
+
+## IC.6 默认语言 {#ic-6}
+
+只要 `selectable_languages` 非空，配置 MUST 提供 `default_language`，可以由类给出默认值。即使只有一种可选语言或只有 `["auto"]` 也一样。`<mode>.language.runtime_override` 只决定请求能否覆盖这个值。见 [LANG R1](./language-selection.md#lang-r1)。
+
+## IC.7 配置和请求参数的分界 {#ic-7}
+
+权重路径、设备、凭据、固定批量大小、对齐器和默认语言等实例存续期间不变的选择放入配置。模型由入口点的预设确定，配置中不设 `model` 选择器。
+
+一个引擎选项即便可以传给构造器，只要能逐次请求改变，就作为请求参数传入。没有对应标准参数时用 [`provider_params`](./runtime-parameters.md#rt-r3)。
+
+## IC.8 一个模型需要多个文件时 {#ic-8}
+
+引擎可以按模型系列声明嵌套子模型，描述一组文件的位置。协议不规定这组字段的结构。核心 MAY 提供路径拼接工具。文件如何布局、是否完整、能否使用，由引擎判断。
+
+例如，识别器可能需要词表、编码器、解码器和连接网络四个相互匹配的文件。即使某条路径存在，也不能据此断言模型可用。引擎按一个[逻辑需求](./artifact-lifecycle.md#ar-section-3-3)报告这组文件的状态。
+
+## IC.9 构造与延迟加载 {#ic-9}
+
+`__init__` 读取配置时 MUST 保持无副作用。不能创建文件或目录、探测路径、初始化 GPU 或访问网络。这样应用可以先解析配置、构造实例，再调用 `artifact_status()` 观察实际需要的工件。
+
+后续操作产生的副作用 MUST 限于相应的步骤。工件检查与获取遵守 [AR.2–9](./artifact-lifecycle.md#ar-2)，进程内预热见 IC.11。推理路径 MAY 延迟加载。插件 MAY 用私有方法在预热和推理之间复用加载逻辑。第一方插件常用的 `_ensure_model_loaded` 没有对应的核心钩子。
+
+`allow_downloads()` 只限制 [AR.9](./artifact-lifecycle.md#ar-9) 定义的网络获取。本地读取、校验、复制、解压、转换和加载仍可进行。使用 `DownloadConfigMixin` 的引擎按[下载政策 §3](./download-policy.md#3-cache-location)选择目录。`resolve_download_root()` 依次考虑配置的 `download_root`、`STANDARD_ASR_MODEL_DIR`、原生库默认缓存、`resolve_cache_dir()` 的共享缓存。前两项均未设置且 `has_library_default=True` 时返回 `None`，引擎把它传给原生库。
+
+## IC.10 注册词表和模型句柄 {#ic-10}
+
+`bias_resource` 这类账户级资源的身份由引擎自有配置字段给出，例如 Aliyun 的 `vocabulary_id` 或 Tencent 的 `HotwordId`。需要逐次请求选择其中一项时，用 `provider_params` 指定选择。
+
+## IC.11 进程内预热 `prepare()` {#ic-11}
+
+可选的 `prepare()` 把首次转写中的加载权重、初始化加速器、编译内核或安全的本地预运行移到单独的步骤。预热不能计费，不能用真实转写或伪造音频代替。应用要缩短首个请求的等待时间，应在提供服务的进程中预热该实例。单独运行 `standard-asr prepare` 只能检查这一步能否完成，进程退出后不会替下一个进程保留已加载的模型。
+
+签名 MUST 是不需要调用方参数的同步方法 `def prepare(self) -> None`，MUST NOT 定义成 `async def`。重复调用应安全，已加载时可以直接返回。同名方法不能另作他用。没有此方法或沿用 `EngineBase` 默认空实现时，工具报告无需预热。
+
+持久工件由 [`acquire_artifacts()`](./artifact-lifecycle.md#ar-3) 获取。`standard-asr pull` 只调用这条路径，不调用 `prepare()`。原生库不能把获取和加载分开时，`prepare()` MAY 先走同一获取路径再预热。
+
+需要网络获取时，引擎 MUST 自行检查 `standard_asr.engine.allow_downloads()`。禁止下载且缺少必需工件时 MUST 抛 `ArtifactUnavailableError`。已获准的获取尝试失败时抛 `ArtifactAcquisitionError`，不能默默跳过。自协议 0.2 起，`DiscoveryError` 只用于插件发现和工厂加载，MUST NOT 用于权重缺失。见 [AR.8](./artifact-lifecycle.md#ar-8)。
+
+合规检查验证该方法可无参调用且不是协程函数。CLI 还检查属性是否可调用、返回值是否为 `None`，对协程函数和返回可等待对象的同步函数都报错。
