@@ -141,5 +141,14 @@
     "how-the-fields-relate": "/docs/app-developers/results/#speakers",
     "what-resultdiagnostics-tells-you": "/docs/app-developers/results/#diagnostics",
     "7-streaming": "/docs/app-developers/streaming/#opening-a-session"
+  },
+  "/docs/app-developers/streaming": {
+    "the-core-reduce": "/docs/app-developers/caption-updates/#the-core-reduce",
+    "stable-text": "/docs/app-developers/caption-updates/#stable-text",
+    "where-stable-text-ends": "/docs/app-developers/caption-updates/#where-stable-text-ends",
+    "finality": "/docs/app-developers/caption-updates/#finality",
+    "synchronous-bridge": "/docs/app-developers/session-control/#synchronous-bridge",
+    "deadlines": "/docs/app-developers/session-control/#deadlines",
+    "diagnostics-mid-stream": "/docs/app-developers/session-control/#diagnostics-mid-stream"
   }
 }

@@ -27,7 +27,7 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/app-developers/discover-and-use.md` | 選用與切換模型 | 音訊、參數、輸出擠在一起 | 原址保留 §1、§2、§5，設定、音訊、結果各有專頁，§7 接串流教學 | 兩個辨識引擎切換實測與註冊表測試 |
 | `docs/content/app-developers/errors.md` | 定位失敗 | 先列類別，缺少症狀 | 按階段導向處置及完整例外參考 | 匯出例外逐項比對，十種失敗、兩種策略與 666 項測試通過 |
-| `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 先跑範例，另述事件與工作階段 | 待核 |
+| `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 原址改為串流程式。另兩頁分述畫面與會話控制 | 從 WAV 實跑，合規事件與音訊缺口測試，七個舊錨點到達新頁 |
 | `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 可安裝的最小專案，另述實作與串流 | 待核 |
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 聚焦識別、工廠與封裝，獨立驗證指南 | 待核 |
 | `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 待核 |
@@ -178,3 +178,5 @@
 | `docs/content/app-developers/audio.md` | 音訊輸入（原選用指南 §3） | 檔案、PCM 和網址未分清 | 六種表示、前置檢查與能力邊界 | 五種本機輸入和遠端路徑判斷，478 項測試 |
 | `docs/content/app-developers/request-options.md` | 每次請求（原選用指南 §4、§5） | 原選定引擎無法執行整組參數 | 依功能查能力與限制，明列例外 | 七種請求各試兩種策略，測試引擎跑全文 |
 | `docs/content/app-developers/results.md` | 讀取結果、輸出字幕（原選用指南 §6） | 型別複本、字幕失敗前就覆寫檔案 | 以雙人對話示範欄位和輸出 | SRT 測試及 Chromium 實際讀取兩條 WebVTT |
+| `docs/content/app-developers/caption-updates.md` | 更新顯示（原串流第 68–187 行） | 分段次序、撤銷與穩定文字混讀 | 可單獨重播的句子修訂和取消工作示範 | 逐行顯示、合規、歸約、空字串改寫 |
+| `docs/content/app-developers/session-control.md` | 控制會話（原串流開頭和第 204–249 行） | 沒有處理傳送中提前結束、輸入與事件佇列 | 完整輸入、手動、同步、連線與逾時分流 | 三條本機語音路徑、兩種終態、三種計時器及來源失敗 |

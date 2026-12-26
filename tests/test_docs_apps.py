@@ -5,8 +5,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+import sys
 import wave
+from collections.abc import AsyncIterator
 from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
 from typing import Any, ClassVar, Literal
@@ -16,6 +19,7 @@ import pytest
 from standard_asr import RuntimeParams, TranscriptionResult
 from standard_asr.engine import (
     NO_ARTIFACT_LIFECYCLE,
+    AudioFormat,
     BaseConfig,
     BaseProperties,
     BatchCapabilities,
@@ -31,7 +35,12 @@ from standard_asr.engine import (
     PhraseHintsCapability,
     PreparedAudio,
     PromptCapability,
+    ReconnectCapability,
     Segment,
+    StreamingCapabilities,
+    TraitFlagCapability,
+    TranscriptionEvent,
+    TranscriptionSession,
     Word,
     WordTimestampGranularity,
     WordTimestampsCapability,
@@ -51,6 +60,28 @@ class _Config(LanguageConfigMixin, DeviceConfigMixin, BaseConfig[Literal["faster
     default_language: str | None = "auto"
 
 
+class _CaptionSession(TranscriptionSession):
+    """Revise an earlier segment, lose audio and leave a guess unfinished."""
+
+    def __init__(self, prepared: PreparedAudio | None) -> None:
+        super().__init__()
+        self.prepared = prepared
+
+    async def _produce(self) -> AsyncIterator[TranscriptionEvent]:
+        if self.prepared is None:
+            pcm = b"".join([chunk async for chunk in self.audio_chunks()])
+            assert pcm == b"\x00\x80\x00\x40" + bytes(31996)
+        else:
+            assert self.prepared.array is not None and self.prepared.array.size == 16000
+        yield TranscriptionEvent.partial("a", "Tea")
+        yield TranscriptionEvent.final("a", "Tea")
+        yield TranscriptionEvent.final("b", " now.")
+        yield TranscriptionEvent.supersede(["a"], ["c"])
+        yield TranscriptionEvent.closed("c", "Coffee")
+        self.note_reconnect(0.7, 0.8, content_lost=True)
+        yield TranscriptionEvent.partial("d", " Or")
+
+
 class SampleEngine(EngineBase):
     """Count samples so each example has to find and decode the correct file."""
 
@@ -66,6 +97,13 @@ class SampleEngine(EngineBase):
     )
     config_type: ClassVar[type[BaseConfig[str]] | None] = _Config
     declared_capabilities: ClassVar[Capabilities] = Capabilities(
+        streaming_input=TraitFlagCapability(supported=True),
+        streaming_output=TraitFlagCapability(supported=True),
+        streaming=StreamingCapabilities(
+            emits_partials=TraitFlagCapability(supported=True),
+            re_segments=TraitFlagCapability(supported=True),
+            reconnect=ReconnectCapability(mode="lossy"),
+        ),
         batch=BatchCapabilities(
             language=LanguageCapabilities(
                 runtime_override=LanguageOverrideCapability(supported=True)
@@ -77,7 +115,7 @@ class SampleEngine(EngineBase):
                 prompt=PromptCapability(supported=True),
                 phrase_hints=PhraseHintsCapability(supported=True),
             ),
-        )
+        ),
     )
     declared_metadata: ClassVar[DeclaredEngineMetadata] = DeclaredEngineMetadata(
         artifacts=NO_ARTIFACT_LIFECYCLE
@@ -85,6 +123,15 @@ class SampleEngine(EngineBase):
 
     def __init__(self, **kwargs: Any) -> None:
         self.config = _Config(**kwargs)
+
+    def _start_transcription(
+        self,
+        *,
+        gated_params: RuntimeParams,
+        audio_format: AudioFormat | None,
+        prepared_audio: PreparedAudio | None,
+    ) -> TranscriptionSession:
+        return _CaptionSession(prepared_audio)
 
     def _transcribe(self, prepared: PreparedAudio, params: RuntimeParams) -> TranscriptionResult:
         assert prepared.array is not None
@@ -282,3 +329,77 @@ def test_troubleshooting_covers_library_errors(
     assert "The transcript has no speaker labels." in lines
     assert "labeled" not in example
     assert example["result"].text == "Decoded 16000 samples"
+
+
+def test_live_captions_distinguish_done_from_a_complete_recording(
+    recording: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    example = _run_guide("streaming")
+    asyncio.run(example["main"]())
+    lines = capsys.readouterr().out.splitlines()
+    assert "Tea now." in lines
+    assert " now." in lines
+    assert "Coffee now. Or" in lines
+    assert "Stream warning content_lost" in lines
+    assert "warning segment_timestamps_unavailable" in lines
+    assert lines[-2].startswith("Some audio is missing.")
+    assert lines[-1] == "Result Coffee now."
+
+
+def test_caption_trace_matches_the_display_and_the_final_result(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from standard_asr.compliance import check_event_sequence
+    from standard_asr.runtime.streaming import StreamReducer
+
+    example = _run_guide("caption-updates")
+    output = capsys.readouterr().out
+    page = (_PAGES / "app-developers/caption-updates.md").read_text(encoding="utf-8")
+    (trace,) = re.findall(r"```text\n(.*?)```", page, re.DOTALL)
+    assert output.startswith(trace)
+    assert "Cancel a\n" in output and "Cancel d\n" in output
+    events = example["events"]
+    assert check_event_sequence(events).passed
+    reducer = StreamReducer()
+    for event in events:
+        reducer.add(event)
+    assert reducer.result().text == example["caption"] == "Meet at 5 on Friday."
+    assert example["processed"] == example["texts"]
+
+    # A closed final can replace earlier stable text with an empty string.
+    canceled: list[str] = []
+    example["update_work"](
+        example["processed"], TranscriptionEvent.closed("b", ""), print, canceled.append
+    )
+    assert canceled == ["b"] and "b" not in example["processed"]
+
+
+def test_session_controls_receive_the_same_events(recording: None) -> None:
+    from standard_asr import discover_models
+
+    example = _run_guide("session-control")
+    engine = discover_models().create("faster-whisper/tiny")
+    events: list[TranscriptionEvent] = []
+    whole, _ = asyncio.run(example["watch_recording"](engine, "speech.wav", events.append))
+    assert events[-1].type == "done"
+    assert any(e.code == "content_lost" for e in events)
+    with wave.open("speech.wav", "rb") as source:
+        chunks = list(iter(lambda: source.readframes(1600), b""))
+
+    other: list[TranscriptionEvent] = []
+    session, fmt = example["open_input"](engine, example["limits"])
+    assert session.max_session_seconds == 3600
+    assert fmt.sample_rate == 16000
+    sync, _ = example["run_sync"](session, chunks, other.append)
+    assert sync == whole and events == other
+
+    if sys.version_info >= (3, 11):
+
+        async def microphone() -> AsyncIterator[bytes]:
+            for chunk in chunks:
+                yield chunk
+
+        other.clear()
+        session, _ = example["open_input"](engine)
+        manual, _ = asyncio.run(example["run_manual"](session, microphone(), other.append))
+        assert manual == whole and events == other

@@ -74,7 +74,7 @@ A batch engine reports inference or service failures as `TranscriptionError`. Th
 
 An error before the session opens can raise an exception. Once the session is running, read the events. An `error` event with `recoverable=True` means you can keep reading. For `content_lost`, mark a gap in the transcript. A nonrecoverable error ends the session. See [stream error codes](../specification/streaming-sessions.md#st-6-2).
 
-`StreamClosedError` can mean you sent audio after the end of input or after a terminal event. Stop sending. `InvalidSessionUseError` means a calling sequence is invalid. Choose either `feed()` or manual input, call `feed()` at most once, and use one event reader. The [synchronous bridge](./streaming.md#synchronous-bridge) can also raise a built-in `TimeoutError`.
+`StreamClosedError` can mean you sent audio after the end of input or after a terminal event. Stop sending. `InvalidSessionUseError` means a calling sequence is invalid. Choose either `feed()` or manual input, call `feed()` at most once, and use one event reader. The [synchronous bridge](./session-control.md#synchronous-bridge) can also raise a built-in `TimeoutError`.
 
 ## Subtitles are missing or differ from the text {#subtitle-errors}
 

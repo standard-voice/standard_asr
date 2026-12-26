@@ -7,8 +7,11 @@
     "audio",
     "request-options",
     "results",
-    "streaming",
     "errors",
+    "---Live captions---",
+    "streaming",
+    "caption-updates",
+    "session-control",
     "..."
   ]
 }
