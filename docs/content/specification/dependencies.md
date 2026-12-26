@@ -1,46 +1,56 @@
 ---
 title: 依赖与兼容性
-description: 核心依赖、插件冲突及 doctor 的诊断范围。
+description: 核心依赖的版本下限、插件冲突、进程隔离和 doctor 的诊断范围。
 lang: zh-Hans
 ---
 
 # 依赖与兼容性 — NORMATIVE {#dependencies}
 
-> 定稿。对应 D4。
+核心和同一进程内的插件共用一份 NumPy。判断冲突时先看每个插件能否与核心共存，再看这些插件能否共用一个环境。两种冲突的处理方法不同。
 
 ## DEP.1 核心依赖 {#dep-1}
-核心 = `pydantic` + `numpy`（仅此）。numpy 用 **interpreter-conditional 下界、无硬上限、只用长期稳定 API 子集**：
-```
+
+核心只依赖 `pydantic` 和 `numpy`。项目在 `pyproject.toml` 中按解释器版本声明 NumPy 的下限，不设上限。Python 3.13 没有 NumPy 1.x 的官方 wheel。
+
+```text
 numpy>=1.26; python_version <  "3.13"
 numpy>=2.1;  python_version >= "3.13"
 ```
-（1.24/1.26 无 cp313 wheel；Python 3.13+ 起需 numpy 2.x。）**无上限 cap**（遵 numpy 下游指南 / SPEC-0）。
 
-## DEP.2 稳定子集强制 {#dep-2}
-核心只用 numpy 1&2 行为一致的 API；**`clip`/`astype` 等有行为变化的点 MUST 防御**（编码路径**先 `clip` 再 cast**；禁 `copy=False`，用 `np.asarray`）。
+## DEP.2 兼容 NumPy 1.x 和 2.x {#dep-2}
 
-CI MUST 守住 numpy 1.x↔2.x 的兼容面,通过以下并行通道(实现见 `.github/workflows/`,策略见 `CONTRIBUTING.md`「Dependency policy」):
-- **ruff NPY201** —— 静态拦截 numpy 2.0 移除/改名的 API。
-- **warnings-as-errors** —— `pytest` `filterwarnings=["error", …]`,把 numpy(及其他)的 deprecation 升级为失败(取代旧的逐 job `-W error`)。
-- **锁定通道**(`--locked`,py3.10–3.14):跑提交的 `uv.lock`,即当前 numpy 2.x。
-- **下界通道**(`--resolution lowest-direct`,py3.10):贴 `numpy>=1.26` 下界跑,守住 numpy 1.x 兼容面。
-- **core floor 通道**(py3.10,不装任何 extra):按包元数据把每个核心依赖钉在声明的下界(今天是 `numpy==1.26.0` 与 `pydantic==2.5.0`)并跑核心测试。下界通道装着 server extra,fastapi 会把 pydantic 抬到 2.7,碰不到核心下界。
-- **numpy floor 通道**(py3.13 钉从包元数据读出的精确下界,今天是 `numpy==2.1.0`):守住 `numpy>=2.1` 这一 interpreter-conditional 下界(下界通道在 3.10 上不会触及它)。
-- **每日 canary**(两轴):`latest` 稳定 + `prerelease`(`uv lock --upgrade [--prerelease allow]`)。prerelease 轴是旧 **numpy-nightly canary 的后继**,提前捕捉 NEP 50 等尚未发布的上游行为变更;非 PR 门禁,失败仅开追踪 issue。
+核心只使用两个系列行为一致的 API。对 `clip`、`astype` 等可能因版本而改变结果的操作，核心 MUST 主动消除差异。编码时先 `clip` 再转换为整数。用 `np.asarray` 转换数组，禁止依赖 `copy=False`。
 
-> 旧表述「numpy 1.26 与最新 2.x 双测 + numpy-nightly canary lane」由上述锁定/下界/core-floor/numpy-floor/canary 五通道等价替代(对应 D1/D4 与依赖管理规格)。
+CI MUST 通过以下检查覆盖两个系列。
 
-## DEP.3 不强制 numpy 2+ {#dep-3}
-标准固定 **numpy-float32-ndarray 类型**，不固定版本；不排除仍绑 numpy 1 的引擎（如 FunASR）。
+- Ruff 的 `NPY201` 检查 NumPy 2.0 删除或改名的 API。pytest 通过 `filterwarnings` 把弃用警告等警告视为错误，个别例外见项目配置。
+- 锁定版本的测试在 Python 3.10–3.14 上以 `--locked` 使用提交的 `uv.lock`。下限测试在 Python 3.10 上用 `--resolution lowest-direct` 安装直接依赖的最低可用版本，覆盖 NumPy 1.x。
+- 核心下限测试在 Python 3.10 上不安装额外功能，按元数据固定 `numpy==1.26.0` 和 `pydantic==2.5.0`。安装服务器会引入 FastAPI，把 Pydantic 的下限提高到 2.7。
+- 单独的 NumPy 下限测试在 Python 3.13 上按元数据精确固定 `numpy==2.1.0`，其余依赖使用锁定版本。
+- 每日 canary 分别运行 `uv lock --upgrade` 和 `uv lock --upgrade --prerelease allow`，覆盖稳定版与预发布版，接替原先的 NumPy 每夜构建测试。两者都不阻塞拉取请求。稳定版失败会创建或更新跟踪议题，预发布版只报告测试结果。
 
-## DEP.4 硬冲突 = 进程隔离 {#dep-4}
-插件-插件 numpy1-vs-2 **无法在单进程共存**（Python 事实，非设计可消除）。逃生舱：**subprocess + UDS + `shared_memory`**（轻于 FastAPI；避免文本序列化、保零拷贝）为首选；FastAPI server 留给真·远程/跨语言。MUST 定义 `engine_id → endpoint` 寻址；提供薄 **isolation shim**（fast-follow）使 app 代码不变。
+检查命令见仓库的 `.github/workflows/ci.yml` 和 `.github/workflows/canary.yml`。依赖版本的维护规则见 `CONTRIBUTING.md` 的 Dependency policy。
+
+## DEP.3 数组类型 {#dep-3}
+
+引擎接收的音频数组是元素类型为 `float32` 的 `numpy.ndarray`。在满足 DEP.1 的解释器上，插件仍可依赖 NumPy 1.x。见[音频输入与采样率](./audio-input.md#ai-3-1)。
+
+## DEP.4 冲突与进程隔离 {#dep-4}
+
+如果两个插件分别要求 NumPy 1.x 和 2.x，就要在独立环境的不同进程中运行。每个进程仍要安装核心。若某个插件和核心的版本范围没有交集，在同一解释器上另开进程也无济于事。
+
+本地隔离方案优先使用子进程、Unix 域套接字（UDS）和 `shared_memory`，以便不经文本序列化就能共享音频。远程或跨语言调用可用[参考服务器](./server-api.md)。
+
+隔离层 MUST 定义 `engine_id → endpoint` 的寻址方式。设计还要求提供一层转发接口，让应用继续按引擎调用。
+
+当前核心没有内置的进程隔离或自动转发功能。部署者需要自行启动进程并配置路由。
 
 ## DEP.5 `standard-asr doctor` {#dep-5}
-只读诊断：枚举已装插件 entrypoint，读各自 `Requires-Dist`，按**运行解释器**求值环境标记（PEP 508 marker；只取标记成立或缺失的行），算 numpy 版本区间交集，空交集报冲突 + 一行补救（含「3.13 上 `numpy<2` 无 wheel」）。**不做** resolve/install。
 
-**当前范围（诚实声明）**：doctor **只精确诊断 `numpy`**——它是标准本身唯一的共享原生依赖（DEP.1），其 1.x↔2.x 是干净的 C-ABI 断层、且冲突完整编码在版本区间里，故版本区间交集可判定。其余共享原生库的冲突当前**明确未覆盖（known-uncovered）**，因为其冲突模型与 numpy 根本不同、无法用同一套版本区间交集判定：
-- **torch**：冲突是 CUDA 构建*变体*（`cpu`/`cu118`/`cu121`…），**不**体现在版本号 specifier 里。
-- **onnxruntime vs onnxruntime-gpu**：是包*身份*冲突（两个不同分发包），非版本区间冲突。
+`doctor` 枚举已安装的插件入口点，读取发行包的 `Requires-Dist`，并按正在运行的解释器求值 PEP 508 环境标记。只有未带标记或标记为真的 NumPy 约束参与分析。命令只读，不解析完整依赖图，也不安装软件。
 
-把 numpy 的版本交集逻辑泛化到上述库会给出**自信而错误**的诊断（本工具的基数罪），故当前不做。对这些库的硬冲突，依 **DEP.4** 的通用进程隔离（subprocess + UDS + `shared_memory`）逃生舱处理。未来若要精确诊断，需为每类库引入其特有的冲突模型，而非复用 numpy 的版本交集。
+检查先找单个插件自相矛盾的约束，再找插件与核心的冲突，最后检验其余插件和核心是否有共同可用的版本。只接受 NumPy 1.x 的插件在 Python 3.13 及以上还会收到无兼容 wheel 的提示。遇到冲突，报告指出相关发行包及处理方法。
+
+分析有三种结论。能证明交集为空时才报告冲突。找到一个满足约束的版本就能证明交集非空。既无法证明为空又找不到可用版本时，报告分析不完整。可选依赖 `packaging`、元数据读取失败及退出状态见 [CLI 规范](./cli.md#standard-asr-doctor)。
+
+诊断范围限于 NumPy。`torch` 的 CPU 和 CUDA 构建差异可能没有体现在版本约束中。`onnxruntime` 和 `onnxruntime-gpu` 涉及不同发行包之间的冲突。NumPy 版本相容并不能排除这些问题。遇到此类硬冲突，按 DEP.4 隔离进程。

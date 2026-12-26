@@ -138,11 +138,11 @@
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/audio-input.md` | 音频输入与采样率 | 原第 17–205 行 | 输入类型、转换顺序、远程地址的安全检查和重采样责任。 | 已拆頁，待核 |
-| `docs/content/specification/language-selection.md` | 语言选择 | 原第 209–298 行 | 指定语言、自动检测和候选语言列表的解析顺序。 | 已拆頁，待核 |
+| `docs/content/specification/language-selection.md` | 语言选择 | 原第 209–298 行 | 分開說明請求的逐級比對與精確比對，修正步驟和例子 | 已核對 R1–R4，保留實作差異 |
 | `docs/content/specification/capabilities.md` | 能力系统 | 原第 302–487 行 | 能力树、节点用途、查询方法和实例可收窄的范围。 | 已拆頁，待核 |
 | `docs/content/specification/runtime-parameters.md` | 请求参数 | 原第 491–672 行 | 标准选项和引擎专用参数的校验、降级与失败方式。 | 已拆頁，待核 |
 | `docs/content/specification/transcription-result.md` | 转写结果 | 原第 676–811 行 | 文本、分段、词、时间戳、声道、说话人和字幕的关系。 | 已拆頁，待核 |
-| `docs/content/specification/dependencies.md` | 依赖与兼容性 | 原第 815–856 行 | 核心依赖、插件冲突及 doctor 的诊断范围。 | 已拆頁，待核 |
+| `docs/content/specification/dependencies.md` | 依赖与兼容性 | 原第 815–856 行 | 區分隔離設計和已有功能，補齊分析未完成的結果 | 已核對 DEP.1–5 與 CI |
 | `docs/content/specification/init-config.md` | 引擎配置 | 原第 860–910 行 | 模型身份、配置来源、凭据保护、延迟加载和预热。 | 已拆頁，待核 |
 | `docs/content/specification/artifact-lifecycle.md` | 推理工件与协议版本 | 原第 914–989 行 | 协议版本兼容性、工件状态、获取、刷新、进度和失败优先级。 | 已拆頁，待核 |
 | `docs/content/specification/streaming.md` | 流式接口与能力 | 原第 993–1114、1479–1587 行 | 流式输入和输出、会话入口、能力声明及示例。 | 已拆頁，待核 |
