@@ -123,7 +123,7 @@ Check whether the installed plugins and core can share a NumPy version. The comm
 
 The exact check uses `SpecifierSet.is_unsatisfiable()` in `packaging` 26.1 or later. With an older version the command can find a version that satisfies the constraints. Failing to find one leaves the question open.
 
-Exit 0 means the analysis completed without a conflict or there are no plugins to check. Exit 1 means a proven conflict or incomplete analysis. Check the report before reinstalling anything. Missing `packaging`, unreadable metadata, or a relation the tool cannot decide can all prevent a conclusion.
+Exit 0 means the analysis completed without a conflict or there are no plugins to check. Exit 1 means the tool reported a conflict or could not finish its analysis. Missing `packaging`, missing core metadata or an undecided version range can prevent a conclusion. Check the original declarations before reinstalling anything. In particular, the comparison of NumPy 1.x and 2.x can misread `!=2.*` as `<2`. See the [known limits](./dependencies.md#doctor-limitations) and the [Python report fields](../reference/cli.md#DoctorReport).
 
 ### `standard-asr compliance entrypoints` {#standard-asr-compliance-entrypoints}
 

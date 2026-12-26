@@ -142,7 +142,7 @@
 | `docs/content/specification/capabilities.md` | 能力系统 | 原第 302–487 行 | 按查詢情境解釋模式、用途和限制。補上擴充節點的差異 | 已核對 C R1–7、實跑範例和查詢表測試 |
 | `docs/content/specification/runtime-parameters.md` | 请求参数 | 原第 491–672 行 | 分清選項、轉換與錯誤，標出 Unicode 與截短差異 | 已核對七欄、四段 Python、兩份 JSON 及 498 項測試 |
 | `docs/content/specification/transcription-result.md` | 转写结果 | 原第 676–811 行 | 區分建構、交付、合規檢查與顯示，保留 TR.1–7 | 已核對九個欄位、兩段程式、字幕解析與 962 項測試 |
-| `docs/content/specification/dependencies.md` | 依赖与兼容性 | 原第 815–856 行 | 區分隔離設計和已有功能，補齊分析未完成的結果 | 已核對 DEP.1–5 與 CI |
+| `docs/content/specification/dependencies.md` | 依赖与兼容性 | 原第 815–856 行 | 保留 DEP.1–5，區分交集定義、其他依賴與版本分類誤判 | 依賴上下限、NumPy 版本排除式及缺少 metadata 的實際判讀 |
 | `docs/content/specification/init-config.md` | 引擎配置 | 原第 860–910 行 | 依輸入、輸出和日誌拆解 IC.3，補上欄位選擇與預熱生命週期 | 已核對 IC.1–11 與假憑據實驗 |
 | `docs/content/specification/artifact-lifecycle.md` | 推理工件与协议版本 | 原第 914–989 行 | AR.1 移至 protocol-version.md，按宣告、狀態、取得、錯誤和安全整理 | 已核對 AR.2–10，工件測試 159 項通過 |
 | `docs/content/specification/streaming.md` | 流式接口与能力 | 原第 993–1114、1479–1587 行 | 分開輸入與輸出，字幕依閱讀順序更新並處理終止錯誤 | 已核對簽名、16 組呼叫、三段程式與七個診斷碼 |
@@ -270,3 +270,7 @@
 | `src/standard_asr/toolchain/server.py` | Python 伺服器及 FastAPI 說明 | 對 413、健康狀態和錯誤過度承諾 | 改寫模組、模型、公開函式和路由說明 | 15 個 docstring，OpenAPI 3.1 結構比對及真實服務 |
 | `docs/content/reference/server.md` | 自行部署和驗證請求 | 只有 CLI 和協議入口 | 新增嚴格發現的應用工廠與可攜選項範例 | 以 Uvicorn 啟動、上限兩側的實測和 CI |
 | `tests/test_docs_server.py` | 伺服器文件驗證 | JSON、路由、選項和限制容易過期 | 核對 HTTP、WebSocket 和應用工廠 | 五項測試 |
+| `src/standard_asr/toolchain/__init__.py` | 工具入口 | 含糊的定位 | 說明各工具與額外套件 | 模組和安裝測試 |
+| `src/standard_asr/toolchain/cli.py` | Python 內呼叫 CLI | 誤稱不拋例外 | 說明 argv、輸出和 SystemExit | 六種實際呼叫、連接埠衝突及測試 |
+| `src/standard_asr/toolchain/doctor.py` | NumPy 相依診斷 | 高估版本範圍檢查的能力 | 說明分析未完成、核心限制與版本排除式 | 有無 packaging，模擬和暫時安裝中繼資料 |
+| `docs/content/reference/cli.md` | 從 Python 使用指令與診斷 | 遺漏 CLI 和 doctor 的介面 | 新增解析、狀態和診斷讀法 | 379 項相關檢查和兩種環境 |

@@ -450,3 +450,11 @@ API 產生器已能解析當時收錄的 287 個頂層成員、1,333 個符號�
 - 從 `reference/server.md` 直接抽取工廠及命令啟動 Uvicorn。兩個實際安裝的本地引擎出現在清單，`/docs` 和 `/openapi.json` 回應 200。JSON 和 multipart 各以宣告長度及分塊傳輸測試。8,388,608 位元組通過大小檢查到達模型查詢，刻意提供不存在的鍵所以是 404。宣告或實收多一個位元組就得到 413。再用真實語音重跑兩種 HTTP 輸入、WebSocket 及各種失敗情境。CI 另外驗證範例的註冊表和宣告長度檢查。
 - 以代碼基準版與修改版各建立空註冊表的 FastAPI 應用，比對除 `description` 外的完整 OpenAPI 3.1 文件，八個路徑、十二個資料模型和欄位均相同。路由說明不再把內部 Google docstring 的 `Args: None` 和私有函式當成操作指示。FastAPI 只自動列出部分回應，請以 HTTP 規格的完整狀態表為準。請求模型可先接受錯誤的選項，端點再用 `WireRuntimeParams` 檢查，補上兩層的區別。
 - 實測 Uvicorn 0.54.0，本機連接埠已被占用時，`run` 拋出 `SystemExit`，`standard-asr serve` 退出碼為 3。關閉正常服務則為 0。啟動和關閉紀錄走 stderr，預設存取紀錄卻在 stdout，與 `AGENTS.md` 的輸出規則衝突。測試 `--log-level warning` 可使資訊級別紀錄不顯示，但也會少掉其他資訊。只揭露實作差異，不改輸出規則，日後應評估調整 Uvicorn 的存取紀錄輸出與啟動失敗處理。
+
+## 指令入口與 NumPy 相容性判斷
+
+原 `toolchain/cli.py:523–534,2301–2312` 將 `main` 描述成不會拋例外。以同一處理程序分別呼叫，空參數列回傳 0，`["-h"]` 拋 `SystemExit(0)`，無效旗標和缺少子命令的 `["compliance"]` 都拋 `SystemExit(2)`。補上改變輸出編碼的副作用，以及需要隔離時使用子處理程序的做法。`reference/cli.md` 合併兩個小模組的 Python 用法，命令本身仍查 CLI 規格。
+
+原 DEP.5 要求只在能確定版本交集為空時報衝突。`toolchain/doctor.py` 的一般交集判斷和 1.x、2.x 分類支線不同。實測 Python 3.13.5 配 `packaging 26.3`，在暫存目錄加一份 `std_example-1.0.dist-info`，註冊 `example/base` 並宣告 `Requires-Dist: numpy!=2.*`。指令回傳 1，錯把條件說成 `numpy<2`，還說缺少 wheel。`SpecifierSet(">=2.1,!=2.*").is_unsatisfiable()` 回傳假，`3.0`、`3.1` 都滿足版本條件。這只能證明版本範圍有交集，不代表這些 wheel 確實存在。相同測試改用 `numpy>=3` 卻回傳 0。建議未來判定「只支援 1.x」時檢查整個補集，並在報告版本衝突前確認完整交集。
+
+另測不合法的 `numpy>=not-a-version` 會被忽略並回傳 0，直接參照網址的條件會顯示 `(any)`。缺外掛套件中繼資料時可能只顯示未知名稱，與缺少核心套件資料或 `packaging` 導致 `analysis_unavailable` 不同。保留 DEP.5 原則，把差異明列於「Python 实现的限制」與診斷參考。以無 `packaging` 的隔離外掛環境、受標記條件限制的資料、實際執行 `uv pip check` 和 `python -m pip check` 及 379 項相關測試交叉核對。

@@ -1,23 +1,11 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Read-only dependency conflict diagnostic (``standard-asr doctor``).
+"""Compare NumPy requirements declared by installed plugins and Standard ASR.
 
-Enumerates installed Standard ASR plugins, reads each plugin distribution's
-declared ``numpy`` requirement, and reports conflicts that cannot coexist in a
-single process -- most importantly the numpy 1.x-vs-2.x split. It
-never resolves or installs anything; it only diagnoses and suggests remediation
-(out-of-process isolation when a conflict is real).
-
-Scope: doctor diagnoses ``numpy`` ONLY. numpy is the single shared native
-dependency the standard itself has, and its 1.x-vs-2.x break is a clean C-ABI
-split whose conflict is fully encoded in version specifiers -- so a version-range
-intersection decides it. Other shared native libraries (torch CUDA build
-variants; onnxruntime vs onnxruntime-gpu package identity) have fundamentally
-different conflict models that version intersection cannot decide, so they are
-explicitly known-uncovered today; their hard conflicts fall under the general
-out-of-process isolation guidance.
-See the per-library seam in :func:`_numpy_spec_for` for the rationale.
+Use :func:`diagnose` for a structured report and :func:`format_report` for the text printed by
+``standard-asr doctor``. These checks read package metadata without importing the plugins. They do
+not install anything, inspect model files or test binary compatibility.
 """
 
 from __future__ import annotations
@@ -90,12 +78,16 @@ def _empty_strs() -> list[str]:
 
 @dataclass
 class PluginNumpy:
-    """A plugin and its declared numpy requirement.
+    """A model entry point and the NumPy requirement of its distribution.
 
-    Args:
-        entrypoint: The plugin entry-point name.
-        distribution: The distribution package name.
-        numpy_spec: The raw numpy version specifier (for example, ``"<2"``), or ``None``.
+    Attributes:
+        entrypoint: Registered name. The report uses ``"(core)"`` for Standard ASR itself.
+        distribution: Name of the installed package or ``"<unknown>"`` when its distribution is
+            missing.
+        numpy_spec: Combined version constraints that apply on this interpreter. ``"(any)"`` means
+            there is no version constraint. ``None`` means the check found no applicable
+            declaration. Without ``packaging`` this is only a display value and can include a
+            requirement for a different interpreter.
     """
 
     entrypoint: str
@@ -105,37 +97,23 @@ class PluginNumpy:
 
 @dataclass
 class DoctorReport:
-    """The result of a dependency diagnosis.
+    """What the installed requirements say about sharing a NumPy version.
 
-    Args:
-        python_version: The running interpreter version (``X.Y``).
-        plugins: The discovered plugins and their numpy requirements.
-        core: The standard-asr core's own effective numpy requirement, as a
-            conflict participant. ``None`` in four states: no plugins are
-            installed (nothing to conflict with); the core distribution's
-            metadata is unreadable (non-clean, ``analysis_unavailable``); the
-            metadata is readable but declares no interpreter-applicable numpy
-            line (disclosed via a note); or ``packaging`` is unavailable (the
-            marker-blind display fallback would show the wrong floor, so no
-            row is shown; ``analysis_unavailable`` covers it). Core is ALWAYS
-            in the process, so its
-            interpreter-conditional numpy floor MUST join the intersection: a
-            plugin whose numpy range excludes the core floor can never run
-            with standard-asr on this interpreter, and omitting core from the
-            analysis let doctor report such an environment clean.
-        conflicts: Human-readable conflict descriptions.
-        notes: Supplementary remediation hints (non-verdict footer lines).
-        analysis_unavailable: Whether conflict analysis could not (fully) run
-            with plugins installed -- the optional ``packaging`` distribution
-            is missing, the core's own distribution metadata is unreadable so
-            the plugin-vs-core relation never ran, or one or more range
-            relations came back :attr:`Satisfiability.UNKNOWN` (an older
-            ``packaging`` without the exact ``is_unsatisfiable`` oracle,
-            where witness probing found no satisfying version but cannot
-            prove emptiness) -- so the environment cannot be proven
-            conflict-free. This is a non-clean state distinct from "no
-            conflicts detected"; the accompanying note names the specific
-            gap.
+    Check :attr:`is_clean` for the overall verdict. When it is false, read both ``conflicts`` and
+    ``notes``. Analysis can be incomplete even when the check found a conflict.
+
+    Attributes:
+        python_version: Major and minor version of the running interpreter, such as ``"3.13"``.
+        plugins: One row for each entry point. A distribution that registers several presets can
+            appear more than once.
+        core: The applicable Standard ASR requirement. This row is absent when there are no
+            plugins, the core metadata is missing, no NumPy requirement applies or ``packaging``
+            is unavailable.
+        conflicts: Problems the check identified, with suggested remedies.
+        notes: Further information, including reasons a comparison could not finish.
+        analysis_unavailable: The check could not complete at least one comparison. Examples
+            include a missing ``packaging`` installation, missing core distribution metadata and
+            an undecided version range.
     """
 
     python_version: str
@@ -147,39 +125,29 @@ class DoctorReport:
 
     @property
     def has_conflict(self) -> bool:
-        """Whether any conflict was detected.
+        """Whether the report lists a conflict.
 
-        Returns:
-            ``True`` if there is at least one conflict.
+        A false value alone leaves open the possibility of incomplete analysis. Use
+        :attr:`is_clean` for the CLI verdict.
         """
         return bool(self.conflicts)
 
     @property
     def is_clean(self) -> bool:
-        """Whether the environment is proven conflict-free (the verdict).
+        """Whether the report lists no conflicts and analysis was available.
 
-        The single source of the doctor verdict, consumed by both the CLI exit
-        code and the :func:`format_report` headline: clean requires BOTH no
-        detected conflict AND that conflict analysis actually ran
-        (``analysis_unavailable`` is a non-clean state -- an unprovable
-        environment must not read as clean). A future non-clean state is
-        wired in here once, not re-derived in every consumer.
-
-        Returns:
-            ``True`` when no conflict was detected and analysis ran.
+        The CLI exits successfully in this case. A system with no plugins passes because there is
+        nothing to compare. This property cannot tell you whether a matching wheel exists or the
+        installed NumPy satisfies the declarations.
         """
         return not self.has_conflict and not self.analysis_unavailable
 
 
 def packaging_available() -> bool:
-    """Return whether the optional ``packaging`` library is importable.
-
-    ``packaging`` is NOT a core dependency (core = pydantic + numpy only);
-    doctor uses it for precise specifier analysis when present and degrades
-    gracefully otherwise.
+    """Check whether the optional ``packaging`` dependency can be imported.
 
     Returns:
-        ``True`` if ``packaging`` can be imported.
+        ``True`` if ``packaging.specifiers`` imports successfully.
     """
     try:
         import packaging.specifiers  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -420,15 +388,10 @@ def _segment_neighbor_candidates(parsed: Version) -> set[str]:
 
 
 class Satisfiability(Enum):
-    """Three-state satisfiability verdict for a specifier intersection.
+    """Whether the version constraints admit a common version.
 
-    A finite witness search can PROVE satisfiability (a witness exists) but
-    can never prove emptiness (PEP 440 release tuples are unbounded, so no
-    finite candidate set is a completeness oracle). Collapsing "no witness
-    found" into "unsatisfiable" is the logic error that once misreported
-    perfectly runnable environments (an epoch range such as ``>1!1.0,<1!1.1``)
-    as hard conflicts -- so the verdict is three-state, and only the exact
-    oracle may ever produce :attr:`UNSAT`.
+    ``SAT`` means some version satisfies the constraints. ``UNSAT`` means their intersection is
+    empty. ``UNKNOWN`` means neither conclusion was established.
     """
 
     SAT = "sat"
@@ -683,34 +646,31 @@ def _core_numpy_spec() -> str | None:
 
 
 def diagnose(*, group: str = ENTRYPOINT_GROUP) -> DoctorReport:
-    """Diagnose numpy compatibility across installed plugins AND the core.
+    """Compare the NumPy version ranges declared in installed distribution metadata.
 
-    Four conflict sources are analyzed, because their remediations differ and
-    conflating them misdirects the user. First, a distribution whose OWN numpy
-    declaration is internally unsatisfiable gets its own conflict (fix the
-    plugin), and on Python 3.13+ a plugin requiring ``numpy<2`` gets a
-    no-wheel conflict (use an older-Python worker). Then the two relations
-    below, in order:
+    With ``packaging`` available, the check evaluates environment markers and combines the NumPy
+    requirements that apply to the current interpreter. It checks each plugin's own requirements
+    and compares them with the core. It then checks whether the remaining plugins and the core can
+    share a version. Isolating plugins can resolve a conflict between them. Each process still
+    needs a plugin compatible with its own copy of Standard ASR.
 
-    1. **Plugin vs core** (see :func:`_core_numpy_spec`): core is in every
-       process -- including any isolated worker -- so a plugin whose numpy
-       range has no version in common with the core floor can never run with
-       standard-asr on this interpreter AT ALL. Each such distribution gets
-       its own dedicated conflict, and is then EXCLUDED from the
-       environment-level analysis below: it cannot run in any process layout,
-       so letting it participate would pollute the isolation advice (for example, a
-       plugin-vs-plugin message telling the user to isolate a plugin that is
-       equally dead in the isolated worker).
-    2. **Environment level** among the remaining (core-compatible) plugins,
-       plus core: the 1.x-vs-2.x split and the general empty-intersection
-       check, whose remediation is out-of-process isolation.
+    On Python 3.13 and later the check also reports plugins that it believes require NumPy 1.x
+    because that series lacks wheels for those interpreters. Inspect exclusions carefully. The
+    comparison of major versions looks only at 1.x and 2.x. It can mistake ``!=2.*`` for ``<2``
+    even though the former allows 3.x.
+
+    Missing plugin metadata or malformed requirements can leave a row without a constraint. Direct
+    URLs do not supply a version range. A clean report cannot prove the packages are installable
+    together.
 
     Args:
-        group: The entry-point group to inspect.
+        group: Entry point group to inspect. The default is :data:`ENTRYPOINT_GROUP`, the model
+            group used by :func:`discover_models`.
 
     Returns:
-        A :class:`DoctorReport` describing plugins, the core requirement, and
-        any conflicts.
+        A :class:`DoctorReport`. When ``packaging`` is absent, the check can still list plugins
+        but cannot compare their requirements. An older version may find a matching version
+        without being able to prove that none exists. Read the notes when analysis is incomplete.
     """
     py = f"{sys.version_info.major}.{sys.version_info.minor}"
     report = DoctorReport(python_version=py)
@@ -976,13 +936,14 @@ def diagnose(*, group: str = ENTRYPOINT_GROUP) -> DoctorReport:
 
 
 def format_report(report: DoctorReport) -> str:
-    """Render a doctor report as human-readable text.
+    """Format a dependency report for display without printing it.
 
     Args:
-        report: The report to render.
+        report: Findings from :func:`diagnose`.
 
     Returns:
-        The formatted report.
+        A string with the Python version, plugin and core requirements when available,
+        the verdict and any notes. Use the report fields for program decisions.
     """
     lines = [f"Standard ASR doctor (Python {report.python_version})", ""]
     if not report.plugins:

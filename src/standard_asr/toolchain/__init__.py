@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The toolchain built on top of the standard: CLI, doctor, and HTTP/WS server.
+"""Tools for running and inspecting installed engines.
 
-Everything here is a consumer of the library -- it talks to engines only
-through the same public interface applications use.
+Use ``cli`` for the command line and ``doctor`` to inspect NumPy requirements. The optional
+``server`` extra supplies the HTTP and WebSocket dependencies for ``toolchain.server``.
 """

@@ -1,7 +1,12 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Command line entry point for Standard ASR utilities."""
+"""Parse and run ``standard-asr`` commands.
+
+Use :func:`build_parser` to inspect the available commands. Use :func:`main` only when the program
+wants the CLI's output, exit codes and handling of process streams. An application that needs a
+result object can call :func:`discover_models` and create an engine directly.
+"""
 
 from __future__ import annotations
 
@@ -521,16 +526,12 @@ def _add_serve_subcommand(subparsers: Any) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Construct the root argument parser for the CLI.
-
-    Args:
-        None.
+    """Build a fresh parser for the installed command line.
 
     Returns:
-        Configured argument parser.
-
-    Raises:
-        None.
+        An argument parser with all commands and their help. Long flags require exact spellings.
+        Parsing help or invalid arguments can print a message and raise ``SystemExit``. Building
+        the parser alone does not discover or construct engines.
     """
     parser = argparse.ArgumentParser(
         prog="standard-asr",
@@ -2299,16 +2300,25 @@ def _parse_options(raw: str | None) -> RuntimeParams | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point used by ``python -m standard_asr.toolchain.cli`` or console script.
+    """Run the command line in the calling process.
+
+    This can reconfigure standard output and standard error to use UTF-8. Results go to stdout and
+    command errors to stderr. A compliance report includes its own failure details on stdout. The
+    ``serve`` command can also write Uvicorn access logs to stdout.
 
     Args:
-        argv: Optional list of CLI arguments.
+        argv: Arguments without the program name. For example, ``["list", "--json"]`` lists
+            installed model keys. Use ``[]`` to print help or ``None`` to read the process
+            arguments.
 
     Returns:
-        Exit code.
+        The command's exit code. Zero usually means success. A nonzero code can be part of the
+        requested check, such as a model whose files are missing with ``status --require-ready``.
+        Check the individual command's exit rules.
 
     Raises:
-        None.
+        SystemExit: The parser exits with zero for explicit help and two for invalid arguments.
+            Uvicorn can also exit the process if the server fails to start.
     """
     # Force UTF-8 on the output streams before anything is printed so a
     # transcript (or any non-ASCII text) survives a redirected/piped stream on
