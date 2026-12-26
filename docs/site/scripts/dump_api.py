@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import json
+import math
 import re
 import sys
 from importlib.metadata import version as dist_version
@@ -143,6 +144,43 @@ def _annotation_tokens(
     return tokens
 
 
+def _constant_default(value: str | griffe.Expr | None) -> dict[str, str]:
+    """Read a module constant without importing the documented code.
+
+    Byte limits use products of integers. Leave calls, imported names and
+    other expressions in source form. A cycle has no usable value.
+    """
+    if not isinstance(value, griffe.ExprName):
+        return {}
+    seen: set[str] = set()
+    while isinstance(value, griffe.ExprName):
+        if value.canonical_path in seen or not isinstance(
+            value.parent, (griffe.Class, griffe.Module)
+        ):
+            return {}
+        seen.add(value.canonical_path)
+        constant = value.parent.module.members.get(value.name)
+        if not isinstance(constant, griffe.Attribute) or constant.path != value.canonical_path:
+            return {}
+        value = constant.value
+    if value is None:
+        return {}
+    text = str(value)
+    if re.fullmatch(r"[0-9]+(?: *\* *[0-9]+)+", text):
+        return {"resolved_default": str(math.prod(int(n) for n in text.split("*")))}
+    try:
+        return {"resolved_default": repr(ast.literal_eval(text))}
+    except (SyntaxError, ValueError):
+        return {}
+
+
+def _parameter_default(value: str | griffe.Expr | None, *, variadic: bool) -> dict[str, str]:
+    """Omit the synthetic defaults Griffe supplies for ``*args`` and ``**kwargs``."""
+    if value is None or variadic:
+        return {}
+    return {"default": str(value), **_constant_default(value)}
+
+
 def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
     """Serialize an object's parsed docstring into neutral sections.
 
@@ -181,10 +219,9 @@ def _docstring_sections(obj: griffe.Object) -> list[dict[str, Any]]:
                             "name": item.name,
                             "annotation": _annotation_tokens(item.annotation),
                             "description": _fence_literals(item.description),
-                            **(
-                                {"default": str(item.value)}
-                                if getattr(item, "value", None) is not None
-                                else {}
+                            **_parameter_default(
+                                getattr(item, "value", None),
+                                variadic=item.name.startswith("*"),
                             ),
                         }
                         for item in section.value
@@ -278,15 +315,12 @@ def _parameters(function: griffe.Function) -> list[dict[str, Any]]:
         if param.name in {"self", "cls"}:
             continue
         kind = param.kind.value if param.kind else "positional or keyword"
-        # griffe synthesizes "()" / "{}" defaults for *args / **kwargs;
-        # rendering them would publish invalid Python.
-        has_default = param.default is not None and not kind.startswith("variadic")
         params.append(
             {
                 "name": param.name,
                 "kind": kind,
                 "annotation": _annotation_tokens(param.annotation),
-                **({"default": str(param.default)} if has_default else {}),
+                **_parameter_default(param.default, variadic=kind.startswith("variadic")),
             }
         )
     return params
@@ -375,13 +409,7 @@ def _attribute_value_facts(value: str | griffe.Expr | None) -> dict[str, Any]:
             # A literal ``...`` default is pydantic's required marker.
             facts["default"] = None if text == "..." else text
             expr = argument.value if isinstance(argument, griffe.ExprKeyword) else argument
-            if isinstance(expr, griffe.ExprName) and isinstance(expr.parent, griffe.Class):
-                constant = expr.parent.module.members.get(text)
-                if isinstance(constant, griffe.Attribute) and constant.path == expr.canonical_path:
-                    try:
-                        facts["resolved_default"] = repr(ast.literal_eval(str(constant.value)))
-                    except (SyntaxError, ValueError):
-                        pass  # Keep the name for expressions that need runtime evaluation.
+            facts.update(_constant_default(expr))
         elif name == "default_factory":
             facts["default"] = _factory_default(text)
         elif name == "description":

@@ -46,7 +46,8 @@ export function parameterParts(parameters: ApiParameter[]): string[] {
     if (param.kind === 'variadic positional') sawKeywordOnly = true;
     let text = `${paramPrefix(param)}${param.name}`;
     if (param.annotation) text += `: ${annotationText(param.annotation)}`;
-    if (param.default !== undefined) text += `${param.annotation ? ' = ' : '='}${param.default}`;
+    const value = param.resolved_default ?? param.default;
+    if (value !== undefined) text += `${param.annotation ? ' = ' : '='}${value}`;
     parts.push(text);
   }
   if (inPositionalOnly) parts.push('/');
@@ -87,16 +88,13 @@ function stripXrefs(markdown: string): string {
   return markdown.replace(/\[(`[^`]+`)\]\(xref:[^)]+\)/g, '$1');
 }
 
-function itemLine(item: {
-  name?: string | null;
-  annotation: Annotation;
-  description: string;
-  default?: string;
-}): string {
+function itemLine(item: NamedItem): string {
   const name = item.name ? `${item.name}` : '';
   const annotation = annotationText(item.annotation);
   const head = [name, annotation && `(${annotation})`].filter(Boolean).join(' ');
-  const suffix = item.default !== undefined ? ` Default: \`${item.default}\`.` : '';
+  const value = item.resolved_default ?? item.default;
+  const source = item.resolved_default ? ` (\`${item.default}\`)` : '';
+  const suffix = value !== undefined ? ` Default: \`${value}\`${source}.` : '';
   return `- ${head ? `${head}: ` : ''}${stripXrefs(item.description)}${suffix}`;
 }
 
@@ -182,8 +180,8 @@ export function mergedAttributeRows(cls: ApiClass): NamedItem[] {
       name: attr.name,
       annotation: attr.annotation ?? doc?.annotation ?? null,
       description,
-      default: attr.resolved_default ?? attr.default ?? undefined,
-      defaultName: attr.resolved_default ? (attr.default ?? undefined) : undefined,
+      default: attr.default ?? undefined,
+      resolved_default: attr.resolved_default,
       status: required ? 'Required' : attr.labels.includes('property') ? 'Property' : undefined,
       constraints: attr.constraints.length > 0 ? attr.constraints : undefined,
     });
@@ -198,8 +196,13 @@ export function mergedAttributeRows(cls: ApiClass): NamedItem[] {
 function fieldSignature(row: NamedItem): string {
   let sig = row.name ?? '';
   if (row.annotation) sig += `: ${annotationText(row.annotation)}`;
-  if (row.default !== undefined) sig += ` = ${row.default}`;
-  const details = [row.status, row.defaultName, ...(row.constraints ?? [])].filter(Boolean);
+  const value = row.resolved_default ?? row.default;
+  if (value !== undefined) sig += ` = ${value}`;
+  const details = [
+    row.status,
+    row.resolved_default && row.default,
+    ...(row.constraints ?? []),
+  ].filter(Boolean);
   if (details.length > 0) sig += `  # ${details.join(', ')}`;
   return sig;
 }

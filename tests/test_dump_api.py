@@ -212,6 +212,35 @@ def test_variadic_parameters_carry_no_synthetic_default(record: dict[str, Any]) 
     assert "default" not in by_name["kwargs"]
 
 
+def test_named_defaults_in_signatures_and_parameter_descriptions(tmp_path: Path) -> None:
+    """Explain byte limits without executing calls, including in the parameter list."""
+    (tmp_path / "sizes.py").write_text(
+        '''LIMIT = 2 * 1024 * 1024
+ALIAS = LIMIT
+OTHER = read_setting()
+
+def read(limit=ALIAS, other=OTHER, **options):
+    """Read a file.
+
+    Args:
+        limit: Maximum bytes.
+        other: Another option.
+        **options: Additional options.
+    """
+''',
+        encoding="utf-8",
+    )
+    pkg = griffe.load("sizes", search_paths=[tmp_path], docstring_parser=griffe.Parser.google)
+    entry = dump_api._serialize_function(pkg["read"], "read")
+    descriptions = next(s for s in entry["docstring"] if s["kind"] == "parameters")
+    for limit, other, options in (entry["parameters"], descriptions["items"]):
+        assert limit["default"] == "ALIAS"
+        assert limit["resolved_default"] == str(2 * 1024 * 1024)
+        assert other["default"] == "OTHER"
+        assert "resolved_default" not in other
+        assert "default" not in options
+
+
 def test_positional_only_kind_is_published(record: dict[str, Any]) -> None:
     """The renderer needs the kind to emit the / marker."""
     combine = _member(record, "combine")
@@ -494,6 +523,37 @@ def test_reference_matches_model_fields(reference: list[dict[str, Any]]) -> None
     assert {"DiarizationCapability", "StreamDeadlines", "TranscriptionResult"} <= {
         cls.__name__ for cls in checked
     }
+
+
+def test_reference_matches_callable_signatures(reference: list[dict[str, Any]]) -> None:
+    """Check names, argument kinds and optionality, including inherited constructors."""
+    import inspect
+    from importlib import import_module
+
+    def check(function: Any, record: dict[str, Any]) -> None:
+        if record["kind"] == "class":
+            for method in record["methods"]:
+                check(getattr(function, method["name"]), method)
+            if not record["parameters"]:
+                return
+        actual = [
+            param
+            for param in inspect.signature(function).parameters.values()
+            if param.name not in {"self", "cls"}
+        ]
+        documented = record["parameters"]
+        assert [param["name"] for param in documented] == [p.name for p in actual], function
+        for row, param in zip(documented, actual, strict=True):
+            assert row["kind"] == param.kind.description, (function, param)
+            assert ("default" in row) == (param.default is not param.empty), (function, param)
+            if "resolved_default" in row:
+                assert row["resolved_default"] == repr(param.default), (function, param)
+
+    for module in reference:
+        public = import_module(module["path"])
+        for record in module["members"]:
+            if record["kind"] in {"class", "function"}:
+                check(getattr(public, record["name"]), record)
 
 
 def test_reference_includes_plugin_hooks(reference: list[dict[str, Any]]) -> None:

@@ -114,6 +114,16 @@
   line-height: 1.65;
 }
 
+/* Keep a wrapped default further in than its four-space parameter indent.
+   The original line breaks and whitespace stay intact when copied. */
+.api-signature pre.shiki .line {
+  display: inline-block;
+  max-width: 100%;
+  padding-inline-start: 6ch;
+  text-indent: -6ch;
+  vertical-align: top;
+}
+
 /* Shiki blocks embedded in docstring prose (Prose / callout content in
    components/api.tsx). The typography layer styles bare `code` as an
    inline chip, which fragments a wrapped code line into per-line boxes;

@@ -17,7 +17,7 @@ export interface NamedItem {
   description: string;
   default?: string;
   status?: 'Required' | 'Property';
-  defaultName?: string;
+  resolved_default?: string;
   constraints?: string[];
 }
 
@@ -40,6 +40,7 @@ export interface ApiParameter {
   kind: string;
   annotation: Annotation;
   default?: string;
+  resolved_default?: string;
 }
 
 export interface ApiFunction {

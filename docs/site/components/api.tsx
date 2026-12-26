@@ -54,7 +54,7 @@ async function Signature({ code }: { code: string }) {
   });
   return (
     <div
-      className="api-signature not-prose overflow-x-auto rounded-lg border bg-fd-card px-4 py-3 text-[13px]"
+      className="api-signature not-prose overflow-x-auto rounded-lg border bg-fd-card px-3 py-3 text-[13px] min-[360px]:px-4"
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
@@ -109,11 +109,11 @@ async function NamedItems({
                   <div className="flex flex-wrap gap-x-4 text-[13px] text-fd-muted-foreground">
                     {item.default !== undefined ? (
                       <span>
-                        Default <code>{item.default}</code>
-                        {item.defaultName ? (
+                        Default <code>{item.resolved_default ?? item.default}</code>
+                        {item.resolved_default ? (
                           <>
                             {' '}
-                            (<code>{item.defaultName}</code>)
+                            (<code>{item.default}</code>)
                           </>
                         ) : null}
                       </span>

@@ -397,3 +397,11 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 - 實測教材的批量外掛 `my-engine/base`。推薦格式為單聲道、16 kHz 的 `pcm_s16le`，`streaming_input` 仍為 `False`。嚴格與盡力處理都拒絕增量會話。兩種設定的工件檢查都略過不支援的提示詞並附診斷，嚴格設定在批量轉寫才拒絕它。依 ST §3、AR.2、`runtime/interface.py` 的模式檢查和 `tests/test_docs_apps.py`，將這兩種「有值仍不能直接使用」的情況寫入例子。
 - 使用等待訊號才結束的 `_transcribe` 替身。取消 `transcribe_async` 的等待後收到 `CancelledError`，工作執行緒仍然在跑，釋放訊號後才完成。依 `asyncio.to_thread` 實作，補上重試與資源競爭的風險，未承諾取消底層服務請求。這是 `EngineBase` 的行為，其他實作可能不同。
 - `EngineBase.start_transcription` 建立會話時若外掛覆寫了保留欄位，`_ensure_reserved_attrs_checked` 拋出 `TypeError`。這和回傳類別錯誤時的 `EngineContractError` 要分開處理。另核對初始診斷、有效能力、明確設的期限覆寫順序，以及 `finalize_result` 只處理文字一致性和缺失詞列表，單獨呼叫不補說話人。
+
+## 查參數能否省略和省略後的值
+
+`runtime/streaming.py:2417–2424` 的會話建構式引用多個常數。原本讀者得循著名稱找數值，手機自動換行又難以分辨哪裡開始下一個參數。另一個問題是 Griffe 替 `**kwargs` 補的空字典在參數說明看起來像真有預設值。
+
+讓簽名、搜尋和 Markdown 顯示同一模組裡可以靜態讀出的常數值，參數說明也保留常數名。只循名稱、讀 Python 字面值，或相乘定義容量的正整數。遇到匯入或呼叫保留原式，文件產生時不執行它。兩處都排除可變參數的假預設值。簽名換行時多縮排兩格，讓一個參數的末尾與下一個開頭容易辨識。
+
+在完整模組清單初查 209 個可呼叫物件，涵蓋 403 個參數及 170 個預設值。以 `inspect.signature` 自動核對已收錄的名稱、參數種類、是否可省略及展開後的值。另查 320、360 與 900 像素的六組方法和建構式，包括最長的會話建構式。
