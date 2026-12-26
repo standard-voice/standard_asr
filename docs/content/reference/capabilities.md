@@ -6,7 +6,9 @@ api_module: standard_asr.contract.capabilities
 
 # Engine capabilities {#standard_asrcontractcapabilities}
 
-For a model you have already created, start with `engine.supports(path)`. For decisions you can make before loading the engine, use its [class declaration](../app-developers/discover-and-use.md#inspect-declarations). The [list of standard paths](../specification/capabilities.md#c-3-2) gives the exact names.
+For a model you have already created, start with [`engine.supports(path)`](./interface.md#StandardASR.supports). Before loading the engine, use its [class declaration](../app-developers/discover-and-use.md#inspect-declarations). The [list of standard paths](../specification/capabilities.md#c-3-2) gives the exact names.
+
+For example, `batch.guidance.prompt` tells you whether to offer a text box for [`RuntimeParams.prompt`](./params.md#RuntimeParams.prompt). Check [`constraints.max_tokens`](#PromptConstraints.max_tokens) for a limit on the prompt. The [length estimate](../specification/runtime-parameters.md#prompt-length) counts `Q3 budget` as two units. For `人工智能` it counts one unbroken string plus one unit for each of the four Chinese characters, for a total of five.
 
 ## Can the user ask for speaker labels?
 

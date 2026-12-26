@@ -11,7 +11,7 @@ We want to make it practical to [choose a different recognizer without changing 
 
 ### G.1.1 Make the same calls {#g-1-1}
 
-Keep the core small enough to use without a particular model or inference framework. Python applications use [`StandardASR`](./reference/interface.md) to transcribe a recording with `transcribe()` or `transcribe_async()`. For live audio, check streaming support before calling `start_transcription()`. Even a batch engine exposes that method.
+Keep the core small enough to use without a particular model or inference framework. Python applications use [`StandardASR.transcribe()`](./reference/interface.md#StandardASR.transcribe) for a recording or [`transcribe_async()`](./reference/interface.md#StandardASR.transcribe_async) to await the result. For live audio, check streaming support before calling [`start_transcription()`](./reference/interface.md#StandardASR.start_transcription). Even a batch engine exposes that method.
 
 ### G.1.2 Adapt the audio and keep the same result type {#g-1-2}
 

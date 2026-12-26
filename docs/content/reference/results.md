@@ -6,7 +6,9 @@ api_module: standard_asr.contract.results
 
 # Transcription results {#standard_asrcontractresults}
 
-[`TranscriptionResult`](#TranscriptionResult) holds the transcript from a batch request or a streaming session. You can import it, [`Segment`](#Segment), [`Word`](#Word), [`ChannelResult`](#ChannelResult) and [`Diagnostic`](#Diagnostic) from `standard_asr`. See [read a result](../app-developers/results.md) to work with timing and speakers or [subtitle renderers](./subtitles.md) to export a file.
+Read [`TranscriptionResult.text`](#TranscriptionResult.text) for the transcript from a batch request or a streaming session. Check [`diagnostics`](#TranscriptionResult.diagnostics) before relying on details such as word times.
+
+You can import [`TranscriptionResult`](#TranscriptionResult), [`Segment`](#Segment), [`Word`](#Word), [`ChannelResult`](#ChannelResult), and [`Diagnostic`](#Diagnostic) from `standard_asr`. See [read a result](../app-developers/results.md) to work with timing and speakers or [subtitle renderers](./subtitles.md) to export a file.
 
 ## Check a result before using its details
 

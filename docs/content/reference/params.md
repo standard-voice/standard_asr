@@ -14,7 +14,7 @@ For help choosing settings, see [options for a recording](../app-developers/requ
 
 ## Check an option against a mode
 
-This batch engine declares no support for prompts. Even an empty prompt requests the feature. With `strict=False` the runtime drops it and tells you what changed.
+This batch engine declares no support for prompts. Even setting [`RuntimeParams.prompt`](#RuntimeParams.prompt) to the empty string requests the feature. With `strict=False` the runtime drops it and tells you what changed.
 
 ```python
 from standard_asr import InvalidProviderParamError, RuntimeParams

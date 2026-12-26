@@ -6,11 +6,11 @@ api_module: standard_asr.contract.language
 
 # Language selection
 
-Use [`RuntimeParams`](./params.md#RuntimeParams) to choose a language for a call. To build a language menu, list the engine's `selectable_languages`. A second list, `detectable_languages`, tells you what it can recognize when the selection is `"auto"`.
+Set [`RuntimeParams.language`](./params.md#RuntimeParams.language) to choose a language for one call. To build a language menu, list the engine's [`selectable_languages`](./properties.md#BaseProperties.selectable_languages). A second list, [`detectable_languages`](./properties.md#BaseProperties.detectable_languages), tells you what the engine can recognize when the selection is `"auto"`.
 
 ## Check a list of candidates
 
-A candidate list can restrict automatic detection. With `None`, the request inherits the configured list. An empty list clears that restriction for this request. Supplying candidates alone never turns on detection.
+[`RuntimeParams.candidate_languages`](./params.md#RuntimeParams.candidate_languages) can restrict automatic detection. With `None`, the request inherits the configured list. An empty list clears that restriction for this request. Supplying candidates alone never turns on detection.
 
 ```python
 from standard_asr.contract.language import effective_candidate_languages
