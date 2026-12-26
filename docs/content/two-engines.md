@@ -21,7 +21,7 @@ python -m venv .venv
 
 Activate it with `source .venv/bin/activate` on macOS or Linux, or `.\.venv\Scripts\Activate.ps1` in Windows PowerShell. If `venv` or `ensurepip` is missing, [check your Python installation](./installation.md#verify).
 
-Stay in the same directory for the rest of the tutorial. The two paths below install the core and the [example plugin](https://github.com/standard-voice/standard_asr/tree/main/docs/examples/pocketsphinx) from the same checkout.
+Stay in the same directory for the rest of the tutorial. The two paths below install the core and the [example plugin](https://github.com/standard-voice/standard_asr/tree/main/docs/examples/pocketsphinx) from the same checkout. If you already have a copy of the project, skip the clone and replace both occurrences of `./standard_asr` with its path.
 
 ```bash
 git clone https://github.com/standard-voice/standard_asr.git
@@ -50,37 +50,55 @@ For the test recording, look for `go forward ten meters`. You may also see `audi
 
 ## Give the user a choice {#picker}
 
-Save this as `pick.py`. With no arguments it lists the installed model keys. Give it a key to inspect that model. Add a filename to transcribe a recording.
+Save this as `pick.py`. With no arguments it lists the installed model keys. Give it a key to inspect that model. Add a filename to transcribe a recording. The optional `--language` flag lets you pick a language for one recording.
 
 ```python
 import sys
+from argparse import ArgumentParser
 
-from standard_asr import ArtifactAcquisitionError, ArtifactUnavailableError, discover_models
+from standard_asr import (
+    ArtifactAcquisitionError,
+    ArtifactUnavailableError,
+    RuntimeParams,
+    discover_models,
+)
+
+parser = ArgumentParser()
+parser.add_argument("key", nargs="?")
+parser.add_argument("file", nargs="?")
+parser.add_argument("--language")
+args = parser.parse_args()
+if args.language is not None and args.file is None:
+    parser.error("--language needs a recording.")
 
 registry = discover_models(strict=True)
 keys = registry.names()
-if len(sys.argv) == 1:
+if args.key is None:
     if not keys:
         raise SystemExit("Install a plugin in this Python environment.")
     print(*keys, sep="\n")
     raise SystemExit()
 
-if len(sys.argv) > 3 or sys.argv[1] not in keys:
+if args.key not in keys:
     raise SystemExit("Run python pick.py to see the available model keys.")
 
-engine = registry.create(sys.argv[1])
+engine = registry.create(args.key)
 live = engine.supports("streaming_input") and engine.supports("streaming_output")
 choose_language = engine.supports("batch.language.runtime_override")
+languages = engine.properties.selectable_languages if choose_language else []
 print("Live captions:", live)
-print("Offer Spanish:", choose_language and "es" in engine.properties.selectable_languages)
+print("Offer Spanish:", "es" in languages)
 
-if len(sys.argv) == 3:
+if args.file is not None:
     if not engine.supports("batch"):
         raise SystemExit("Choose a model that accepts recordings.")
+    if args.language is not None and args.language not in languages:
+        raise SystemExit(f"{args.key} does not offer {args.language} as a per-recording choice.")
+    options = RuntimeParams(language=args.language)
     try:
-        result = engine.transcribe(sys.argv[2])
+        result = engine.transcribe(args.file, options)
     except (ArtifactUnavailableError, ArtifactAcquisitionError) as error:
-        check = f"standard-asr status {sys.argv[1]}"
+        check = f"standard-asr status {args.key}"
         raise SystemExit(f"Model files: {error.reason}. Run {check} for details.") from error
     print(result.text)
     for diagnostic in result.diagnostics:
@@ -97,6 +115,8 @@ python pick.py my-engine/live
 
 For `my-engine/english` both answers are `False` and you should get the same transcript as in the terminal. For `my-engine/live` the first answer changes to `True`. A recorder could enable its [live captions](./app-developers/streaming.md) button for this preset. Both still recognize only English.
 
+Try `python pick.py my-engine/english speech.wav --language es`. The recorder rejects the choice before it sends any audio. Even `--language en` would request a setting this preset cannot change. Leave the flag out for a fixed-language model.
+
 If no models appear, [check which Python environment runs the program](./installation.md#verify). Strict discovery also stops on invalid registrations or [conflicting plugins](./engine-authors/plugin-entry-points.md#naming-rules).
 
 ## Install a second plugin {#second-plugin}
@@ -109,9 +129,9 @@ python pick.py
 python pick.py faster-whisper/tiny
 ```
 
-The original two entries are still there. New keys start with `faster-whisper/`. For `faster-whisper/tiny` the two answers are `True`. It allows a language choice on each recording and lists `es` as a choice. Your recorder can now [request Spanish](./app-developers/request-options.md#language) with `RuntimeParams(language="es")`. The program itself still transcribes with the default language.
+The original two entries are still there. New keys start with `faster-whisper/`. For `faster-whisper/tiny` the two answers are `True`. It allows a language choice on each recording and lists `es` as a choice.
 
-If you also see `faster-whisper/distil-large-v3`, try it without a filename. It accepts a language option but leaves Spanish out of its list. That is why the picker checks both the capability and the list. Neither check requires the weights.
+If you also see `faster-whisper/distil-large-v3`, try it without a filename. It accepts a language option but leaves Spanish out of its list. That is why the picker checks both the capability and the list. Neither check requires the weights. This picker offers only the exact choices on the list. The [protocol](./specification/language-selection.md#lang-r4) also allows more specific language tags.
 
 To compare the two transcripts, [download the tiny model](./quickstart.md#check-what-the-model-needs-on-disk) from Hugging Face, then run the same program with the new key.
 
@@ -121,10 +141,14 @@ python pick.py faster-whisper/tiny speech.wav
 
 If you see `downloads_disabled` or `missing`, [check the model files](./app-developers/model-files.md#terminal). You can keep using `my-engine/english` while the other model is unavailable.
 
+## Request Spanish {#spanish}
+
+If you have a Spanish interview, save a short excerpt as `interview.wav`. Run `python pick.py faster-whisper/tiny interview.wav --language es`. The picker passes [`RuntimeParams(language="es")`](./app-developers/request-options.md#language) for that recording. Omitting the flag uses the model's default again. The option tells the recognizer which language to listen for. It cannot translate the English sample into Spanish.
+
 The application still passes the same file and reads the same fields. It has no imports from either plugin. The recognition, supported languages, and available settings depend on which model you select.
 
 ## Use this in your own application {#next}
 
-These two plugins can start with default settings and accept a local file. A different plugin may need credentials or send audio to a service. [Inspect the selected model](./app-developers/discover-and-use.md#inspect-declarations) and explain where the recording goes before you send it. Rebuild the registry after installing a plugin in a running application.
+These two plugins can start with default settings and accept a local file. A different plugin may need credentials or send audio to a service. [Build a settings form](./app-developers/settings.md) before you create the engine. Explain where the recording goes before you send it. [Refresh the registry](./app-developers/discover-and-use.md#1-discover-installed-engines) after installing a plugin in a running application.
 
 To make your recognizer appear in this picker, [register a preset and test it](./engine-authors/adapt-an-asr-system.md). To use a plugin from another language, run the [reference server](./tools/http.md).

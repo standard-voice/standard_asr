@@ -446,6 +446,10 @@ def test_picker_discovers_new_presets_without_an_application_edit(
         "Live captions: False",
         "Offer Spanish: False",
     ]
+    for tag in ("en", "es"):
+        with pytest.raises(SystemExit, match=f"does not offer {tag}"):
+            run("my-engine/english", "never-open.wav", "--language", tag)
+    capsys.readouterr()
     with pytest.raises(SystemExit, match="available model keys"):
         run("faster-whisper/tiny")
     entries.append(EntryPoint("faster-whisper/tiny", f"{__name__}:SampleEngine", group))
@@ -461,6 +465,22 @@ def test_picker_discovers_new_presets_without_an_application_edit(
         "Decoded 16000 samples",
     ]
     assert "audio_conversion" in output.err
+
+    requests: list[str | None] = []
+
+    def capture(
+        self: SampleEngine, prepared: PreparedAudio, params: RuntimeParams
+    ) -> TranscriptionResult:
+        assert prepared.array is not None
+        requests.append(params.language)
+        return TranscriptionResult(text="Received the recording")
+
+    monkeypatch.setattr(SampleEngine, "_transcribe", capture)
+    with pytest.raises(SystemExit, match="does not offer fr"):
+        run("faster-whisper/tiny", "never-open.wav", "--language", "fr")
+    run("faster-whisper/tiny", "speech.wav", "--language", "es")
+    run("faster-whisper/tiny", "speech.wav")
+    assert requests == ["es", "auto"]
 
     from standard_asr import ArtifactAcquisitionError
 

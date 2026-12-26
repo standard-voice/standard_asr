@@ -610,3 +610,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 有時間戳不代表可以要求逐字時間
 
 第一輪的 `app-developers/request-options.md:37,63` 用 `supports()` 查實例，卻向類別查值。讓測試引擎從支援逐字與逐段收窄到只接受逐段，兩種配置查 `batch.word_timestamps` 都得到真。範例第二種呼叫在 `runtime/gating.py:335` 拋出 `UnsupportedFeatureError`。依能力規格 §3.1 與 `runtime/interface.py:861–885`，有 `effective_capabilities` 時改讀實例限制，沒有時把宣告當上限。連同作者設定與應用選用指南說明理由。`test_options_respect_limits_on_the_instance` 驗證兩種時間單位與候選語言數從二降為一。相關 205 項通過。另用實際 faster-whisper 驗證參數篩選及 `candidate_languages_ignored`。
+
+## 讓應用真的送出語言設定
+
+`two-engines.md` 第一輪只印選項。依 LANG R2、R4 與 `contract/params.py:118` 新增 `--language`。選單只提供明列值，固定語言時連 `--language en` 也不能用。這個選單比協議允許的語言細化更保守。重跑後 `pick.py` SHA-256 為 `ced4fe327d07aae9ef423cf1b00049bb584042746a370848b0672de8f9d78969`。兩套本機辨識器重跑三段音訊。實際裝入 faster-whisper 後的九個選項都查過，`distil-large-v3` 在開檔前拒絕 `es`，`tiny` 通過選項檢查後停在下載。另以 Qwen3-ASR `0.6b` 的測試端點比對 multipart，只有加旗標才收到 `language=es`。沒有拿這個固定回應當辨識結果。
