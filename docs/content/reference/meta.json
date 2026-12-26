@@ -1,0 +1,16 @@
+{
+  "title": "Python API",
+  "defaultOpen": false,
+  "pages": [
+    "index",
+    "engine",
+    "artifacts",
+    "compliance",
+    "streaming",
+    "results",
+    "capabilities",
+    "exceptions",
+    "wire",
+    "..."
+  ]
+}

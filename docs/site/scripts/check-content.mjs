@@ -1,65 +1,52 @@
-// Build-time guards for the content tree contract.
-//
-// Every meta.json entry must resolve to a real page: Fumadocs silently
-// skips an entry that matches nothing, so a rename leaves the page built
-// but absent from the sidebar with a green build; this restores the loud
-// failure the mkdocs `--strict` nav check used to provide. (New files
-// need no entry: the "..." rest token appends them.)
-//
-// And the tree holds plain Markdown only: the Fumadocs collection would
-// also compile a stray .mdx (JSX, imports, arbitrary JavaScript) into a
-// published page, which the Vale corpus and the raw-HTML guard never see.
-// The one-rule boundary is "every file under docs/content is a published
-// .md page", so anything else fails here.
-import { access, readdir } from 'node:fs/promises';
+// Fumadocs silently skips stale navigation entries. Check each folder's
+// local list before compilation. A file omitted from a list still ships
+// and the "..." entry adds it to the sidebar.
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createRequire } from 'node:module';
 
 const contentDir = fileURLToPath(new URL('../../content/', import.meta.url));
-const require = createRequire(import.meta.url);
-const meta = require(path.join(contentDir, 'meta.json'));
+const pages = new Set();
+const menus = new Map();
+const failures = [];
 
-const foreign = [];
-let fileCount = 0;
 async function walk(dir) {
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    // Editor and OS droppings (.DS_Store and friends) are not content.
+  for (const entry of await readdir(path.join(contentDir, dir), { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
-    const full = path.join(dir, entry.name);
+    const name = path.posix.join(dir, entry.name);
+    const file = path.join(contentDir, name);
     if (entry.isDirectory()) {
-      await walk(full);
+      await walk(name);
+    } else if (entry.name === 'meta.json') {
+      const { pages: entries } = JSON.parse(await readFile(file, 'utf-8'));
+      menus.set(dir, entries);
+    } else if (entry.name.endsWith('.md')) {
+      pages.add(name.slice(0, -3));
     } else {
-      fileCount += 1;
-      if (!entry.name.endsWith('.md') && entry.name !== 'meta.json') {
-        foreign.push(path.relative(contentDir, full));
-      }
+      // In particular, never ship MDX with executable JSX or imports
+      // that the Markdown prose and HTML guards cannot check.
+      failures.push(`unexpected file ${name}. Publish plain .md pages only.`);
     }
   }
 }
-await walk(contentDir);
-if (foreign.length > 0) {
-  console.error(
-    `docs/content holds files that are not published .md pages: ${foreign.join(', ')}. ` +
-      'Published prose is plain Markdown only (no MDX); move anything else out of docs/content.',
-  );
-  process.exit(1);
-}
 
-const missing = [];
-for (const entry of meta.pages) {
-  if (entry === '...' || /^---.*---$/.test(entry) || /^\[.*\]\(.*\)$/.test(entry)) continue;
-  try {
-    await access(path.join(contentDir, `${entry}.md`));
-  } catch {
-    missing.push(entry);
+await walk('');
+if (!menus.has('')) failures.push('missing root meta.json');
+for (const [dir, entries] of menus) {
+  const menu = path.posix.join(dir, 'meta.json');
+  if (!Array.isArray(entries) || !entries.includes('...')) {
+    failures.push(`${menu} needs a pages array with a "..." entry for unlisted pages`);
+    continue;
+  }
+  const seen = new Set();
+  for (const entry of entries) {
+    if (seen.has(entry)) failures.push(`${menu} repeats ${entry}`);
+    seen.add(entry);
+    if (entry === '...' || /^---.*---$/.test(entry) || /^\[.*\]\(.*\)$/.test(entry)) continue;
+    const name = path.posix.join(dir, entry);
+    if (!pages.has(name) && !menus.has(name))
+      failures.push(`${menu} names a missing page or folder: ${entry}`);
   }
 }
-if (missing.length > 0) {
-  console.error(
-    `docs/content/meta.json names pages that do not exist: ${missing.join(', ')}. ` +
-      'Fix the entry or restore the file; a stale entry silently drops the page from the sidebar.',
-  );
-  process.exit(1);
-}
-console.log(`check-content: ${meta.pages.length} meta entries resolve, ${fileCount} files all .md`);
+if (failures.length) throw new Error(failures.join('\n'));
+console.log(`check-content: ${menus.size} menus, ${pages.size} Markdown pages`);

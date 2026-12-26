@@ -69,13 +69,13 @@ function stub(target, module, fragments) {
     ? `const p=${JSON.stringify(`#${module}.`)};if(h.startsWith(p))h='#'+h.slice(p.length);`
     : '';
   const translate = fragments
-    ? `const m=${JSON.stringify(fragments)};const k=m[h.slice(1)];if(k)h='#'+k;`
+    ? `const m=${JSON.stringify(fragments)};let id=h.slice(1);try{id=decodeURIComponent(id)}catch{}if(Object.hasOwn(m,id))h='#'+m[id];`
     : '';
   return `<!doctype html>
 <meta charset="utf-8">
 <title>Redirecting\u2026</title>
 <link rel="canonical" href="${url}">
-<script>let h=location.hash;${strip}${translate}location.replace(${JSON.stringify(url)} + h);</script>
+<script>let h=location.hash;${strip}${translate}location.replace(${JSON.stringify(url)} + location.search + h);</script>
 <meta http-equiv="refresh" content="0; url=${url}">
 <p>This page moved to <a href="${url}">${url}</a>.</p>
 `;
@@ -84,6 +84,12 @@ function stub(target, module, fragments) {
 await writeFile(path.join(outDir, '.nojekyll'), '');
 for (const [from, { to, module }] of Object.entries(redirects)) {
   const file = path.join(outDir, from);
+  const html = await readFile(path.join(outDir, to, 'index.html'), 'utf-8');
+  for (const [id, target] of Object.entries(legacyFragments[from] ?? {})) {
+    if (!html.includes(`id="${target}"`)) {
+      throw new Error(`broken bookmark: ${from}#${id} -> ${to}#${target}`);
+    }
+  }
   // A stub must never shadow a real exported page.
   if (
     await access(file).then(

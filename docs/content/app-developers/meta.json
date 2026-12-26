@@ -1,0 +1,10 @@
+{
+  "title": "Application guides",
+  "defaultOpen": true,
+  "pages": [
+    "discover-and-use",
+    "streaming",
+    "errors",
+    "..."
+  ]
+}

@@ -6,6 +6,8 @@ import {
   ViewOptionsPopover,
 } from 'fumadocs-ui/layouts/docs/page';
 import { notFound } from 'next/navigation';
+import { MovedSections } from '@/components/moved-sections';
+import moves from '@/lib/section-moves.json';
 import { getMDXComponents } from '@/components/mdx';
 import type { Metadata } from 'next';
 import { createRelativeLink } from 'fumadocs-ui/mdx';
@@ -18,6 +20,8 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
   const page = source.getPage(params.slug);
   if (!page) notFound();
 
+  const sections: Record<string, Record<string, string>> = moves;
+  const targets = sections[page.url];
   const MDX = page.data.body;
   const markdownUrl = getPageMarkdownUrl(page).url;
   const apiModule = page.data.api_module ? getApiModule(page.data.api_module) : undefined;
@@ -34,6 +38,7 @@ export default async function Page(props: PageProps<'/docs/[[...slug]]'>) {
           githubUrl={`https://github.com/${gitConfig.user}/${gitConfig.repo}/blob/${gitConfig.branch}/docs/content/${page.path}`}
         />
       </div>
+      {targets && <MovedSections targets={targets} />}
       <DocsBody lang={page.data.lang}>
         <MDX
           components={getMDXComponents({

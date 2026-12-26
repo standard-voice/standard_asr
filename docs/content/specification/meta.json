@@ -1,0 +1,11 @@
+{
+  "title": "Specifications",
+  "defaultOpen": false,
+  "pages": [
+    "protocol",
+    "cli",
+    "server-api",
+    "download-policy",
+    "..."
+  ]
+}

@@ -38,6 +38,41 @@ await expect('docs/specification/protocol/index.html', [`id="${NEW_ID}"`]);
 await expect('for_app_dev/streaming.html', ['"stability-guarantees":"stable-text"']);
 await expect('docs/app-developers/streaming/index.html', ['id="stable-text"']);
 
+// Every moved fragment must still exist in the old document and point
+// directly at a real section. Reject another redirect, including cycles.
+const moves = JSON.parse(
+  await readFile(new URL('../lib/section-moves.json', import.meta.url), 'utf-8'),
+);
+const documents = new Map();
+async function idsFor(url) {
+  if (!documents.has(url)) {
+    const html = await readFile(path.join(outDir, url, 'index.html'), 'utf-8');
+    const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    const unique = new Set();
+    for (const id of ids) {
+      if (unique.has(id)) failures.push(`${url}: duplicate fragment #${id}`);
+      unique.add(id);
+    }
+    documents.set(url, unique);
+  }
+  return documents.get(url);
+}
+for (const [from, sections] of Object.entries(moves)) {
+  const old = await idsFor(from);
+  for (const [id, target] of Object.entries(sections)) {
+    const [to, fragment] = target.split('/#');
+    if (
+      !old.has(id) ||
+      !to.startsWith('/docs') ||
+      !fragment ||
+      !(await idsFor(to)).has(fragment) ||
+      moves[to]?.[fragment]
+    ) {
+      failures.push(`broken section move: ${from}#${id} -> ${target}`);
+    }
+  }
+}
+
 // Every machine-readable page URL is canonical: the export serves
 // trailing-slash URLs, so a slashless page link costs a 301 on Pages
 // before the content arrives. File URLs (dotted final segment) are the

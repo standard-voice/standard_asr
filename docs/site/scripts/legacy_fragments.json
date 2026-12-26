@@ -22,7 +22,7 @@
     "standard-asr-compliance-run-enginemodel": "standard-asr-compliance-run-enginemodel-"
   },
   "spec/download-policy.html": {
-    "download-lazy-loading-policy": "download--lazy-loading-policy"
+    "download-lazy-loading-policy": "download-and-lazy-loading-policy"
   },
   "spec/server.html": {
     "1-security-limits": "1-security--limits",
@@ -46,7 +46,7 @@
     "31": "31-接口方法两个转写入口--派生协议成员",
     "31-audioinput": "31-音频输入类型-audioinput",
     "31-declared-effective": "31-两层能力模型declared--effective",
-    "31-v1": "31-v1-可移植标准集",
+    "31-v1": "31-可移植标准集当前世代",
     "32": "32-两个正交能力轴",
     "32-mode": "32-层级结构与-mode-域",
     "32-properties": "32-引擎声明--properties",
@@ -96,10 +96,10 @@
     "72": "72-语音助手利用稳定文本",
     "73-openai-audio-sse": "73-openai-audio-sse整段输入--流式输出",
     "8": "8-附注与理由",
-    "9-v1-capabilities": "9-能力清单v1-流式-capabilities",
+    "9-v1-capabilities": "9-能力清单流式-capabilities",
     "a-openai": "示例-a本地数组--openai只接受文件上传",
     "b-faster-whisper": "示例-b本地文件--faster-whisper只接受数组",
-    "caudiourl-v1-fail": "示例-caudiourl--只接受数组的引擎v1-fail",
+    "caudiourl-v1-fail": "示例-caudiourl--只接受数组的引擎当前-fail",
     "daudiourl-elevenlabs-url": "示例-daudiourl--elevenlabs接受-url",
     "dep1": "dep1-核心依赖",
     "dep2": "dep2-稳定子集强制",
