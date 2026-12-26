@@ -45,3 +45,9 @@
 待修：舊 IC.3 要求例外摘要逐節限長且合併換行。`runtime/redaction.py:413–440` 只對一般例外呼叫 `_one_line`，校驗錯誤直接接上 `sanitized_validation_message`，而且只比對去掉首尾空白後至少 16 個字元的原文行。以 `field_validator` 對數字 2 拋出含換行與 501 個 a 的訊息，實測 `safe_exception_summary` 為 544 字元、兩行。保留協議義務，註明現況和插件注意事項。建議另外修正此分支並加上不同換行符號、長訊息與多項校驗錯誤的迴歸測試。未改日誌或安全政策。
 
 IC.8 的路徑工具仍屬可選，檔案與完整性以引擎為準，依 `docs/internal/feat_plan/model-management.md:1559,1689` 的第 12 項決定。IC.9–11 區分工件和程序內預熱。舊 `runtime.allow_downloads()` 無法從該套件匯入，公開來源為 `standard_asr.engine`。`toolchain/cli.py:890–947` 除了檢查協程函式，也拒絕回傳可等待物件的同步方法。五組相關測試共 741 項通過。
+
+## AR.1 獨立成章
+
+原協議第 962 行把協議版本語法、相容性、建構和合規檢查、發行凍結與 HTTP 版本放在單一段落。獨立為 `protocol-version.md`，保留 AR.1，工件章和協議索引都能直達。以 `contract/protocol_version.py:14–190`、`runtime/interface.py:810–849`、`plugins/discovery.py:769–847`、`compliance.py:2086–2110,2271–2285,2416–2446` 為現行實作依據。特別保留未經註冊表取得物件時宿主的檢查責任，以及工廠回傳子類仍然不合約的限制。
+
+`docs/internal/feat_plan/engine-metadata-surface.md` 與 `model-management.md` 使用早期 1.0/1.1 版本名稱，且當時打算讓舊引擎繼續辨識。這項過渡設計已由現行 AR.1 取代。保留文件的日期與原始推論。現在只允許列出不相容的引擎。1.0 晉升時的別名、最低功能版本和台帳是未來維護義務。核對七組測試共 929 項，包含模擬穩定版本的測試。英文 Vale 範圍自我測試通過。

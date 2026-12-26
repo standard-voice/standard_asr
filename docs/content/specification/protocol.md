@@ -8,7 +8,7 @@ lang: zh-Hans
 
 本规范定义应用与引擎之间的约定。各章标有 NORMATIVE。`MUST`、`MUST NOT`、`SHOULD`、`MAY` 按 [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) 解释。示例和实现说明帮助读者理解条款，不另设协议义务。
 
-协议版本由引擎的 `properties.protocol_version` 声明。当前协议为 `0.2.0`。判断两个版本能否协作，请查 [AR.1](./artifact-lifecycle.md#ar-1)。Python 包的版本和 HTTP 路径中的 `v1` 各自独立。
+协议版本由引擎的 `properties.protocol_version` 声明。当前协议为 `0.2.0`。判断两个版本能否协作，请查 [AR.1](./protocol-version.md#ar-1)。Python 包的版本和 HTTP 路径中的 `v1` 各自独立。
 
 查规则时请带上章名。例如，语言选择的 [LANG R3](./language-selection.md#lang-r3) 规定候选语言如何生效，请求参数的 [RT R3](./runtime-parameters.md#rt-r3) 规定引擎专用参数的错误处理。两者的编号都是 R3。
 

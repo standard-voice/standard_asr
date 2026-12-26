@@ -149,3 +149,9 @@
 | `docs/content/specification/streaming-events.md` | 事件与稳定文本 | 原第 1117–1284 行 | 事件字段、稳定文本的边界、心跳及音频时间。 | 已拆頁，待核 |
 | `docs/content/specification/streaming-segments.md` | 分段与替换 | 原第 1287–1370 行 | 分段状态、替换顺序、终态及关闭后的限制。 | 已拆頁，待核 |
 | `docs/content/specification/streaming-sessions.md` | 会话与错误处理 | 原第 1373–1476 行 | 发送与结束、超时、错误、重连、背压和同步接口。 | 已拆頁，待核 |
+
+## 協議版本
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/content/specification/protocol-version.md` | 引擎、核心及 HTTP 相容性 | 原協議第 962 行 | 分開查現行檢查和日後的凍結義務 | 已核對 AR.1 與模擬晉升測試 |

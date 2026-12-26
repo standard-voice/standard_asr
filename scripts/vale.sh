@@ -80,6 +80,7 @@ EXEMPT_DIRS=(docs/internal docs/site work)
 # Keep English specifications in the same directory under the gate.
 EXEMPT_FILES=(
     docs/content/specification/protocol.md
+    docs/content/specification/protocol-version.md
     docs/content/specification/audio-input.md
     docs/content/specification/language-selection.md
     docs/content/specification/capabilities.md
