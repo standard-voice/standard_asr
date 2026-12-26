@@ -419,6 +419,35 @@ def test_guide_live_preset(live_preset: dict[str, Any], capsys: pytest.CaptureFi
     asyncio.run(short_inputs())
 
 
+def test_installable_example_matches_the_two_recognizers(
+    live_preset: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The installable plugin omits the test preset but keeps both real examples."""
+    directory = _GUIDE.parents[2] / "examples" / "pocketsphinx"
+    project = (directory / "pyproject.toml").read_text(encoding="utf-8")
+    entries = project.split('[project.entry-points."standard_asr.models"]')[1].split("[")[0]
+    assert dict(re.findall(r'^"(.*?)" = "(.*?)"$', entries, re.MULTILINE)) == {
+        "my-engine/english": "my_engine:English",
+        "my-engine/live": "my_engine:LiveEnglish",
+    }
+    monkeypatch.delitem(sys.modules, "my_engine")
+    monkeypatch.setattr(sys, "path", [str(directory), *sys.path])
+    registry = discovery.discover_models(strict=True)
+    for key, name in (("my-engine/english", "English"), ("my-engine/live", "LiveEnglish")):
+        copy = registry.create(key)
+        expected = live_preset[name]()
+        assert type(copy) is not type(expected)
+        assert copy.properties.model_dump() == expected.properties.model_dump()
+        assert copy.declared_capabilities == expected.declared_capabilities
+        assert copy.declared_metadata == expected.declared_metadata
+        assert copy.config.public_dump() == expected.config.public_dump()
+        assert copy.transcribe("speech.wav").text == "6400 meters"
+    _append_example({}, "streaming", "## Try both paths")
+    assert capsys.readouterr().out.splitlines().count("Result 6400 meters") == 2
+
+
 def test_guide_replacement_events() -> None:
     from standard_asr.compliance import assert_stable_text_invariant, check_event_sequence
     from standard_asr.runtime.streaming import reduce_event

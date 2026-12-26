@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: The Standard ASR Authors
+# SPDX-License-Identifier: Apache-2.0
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "std-my-engine"
+version = "0.1.0"
+description = "Standard ASR documentation example for short US English recordings"
+classifiers = ["Private :: Do Not Upload"]
+requires-python = ">=3.10"
+dependencies = ["standard-asr>=0.2.0.dev0,<0.3", "pocketsphinx==5.1.1"]
+
+[project.entry-points."standard_asr.models"]
+"my-engine/english" = "my_engine:English"
+"my-engine/live" = "my_engine:LiveEnglish"
+
+[tool.setuptools]
+py-modules = ["my_engine"]
