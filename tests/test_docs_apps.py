@@ -325,6 +325,44 @@ def test_request_options_match_the_selected_model(recording: None) -> None:
     assert any(d.code == "unsupported_parameter_ignored" for d in result.diagnostics)
 
 
+def test_options_respect_limits_on_the_instance(
+    recording: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The model can still support timing and language selection with fewer choices."""
+    from standard_asr.engine import CandidateLanguagesCapability, CandidateLanguagesConstraints
+
+    def limits(maximum: int, *, include_word: bool) -> Capabilities:
+        return Capabilities(
+            batch=BatchCapabilities(
+                language=LanguageCapabilities(
+                    runtime_override=LanguageOverrideCapability(supported=True),
+                    candidate_languages=CandidateLanguagesCapability(
+                        supported=True, constraints=CandidateLanguagesConstraints(max=maximum)
+                    ),
+                ),
+                word_timestamps=WordTimestampsCapability(
+                    supported=True,
+                    granularities=["word", "segment"] if include_word else ["segment"],
+                ),
+            )
+        )
+
+    declared = limits(2, include_word=True)
+    effective = limits(1, include_word=False)
+    assert declared.covers(effective)
+    monkeypatch.setattr(SampleEngine, "declared_capabilities", declared)
+    full = _run_guide("request-options")
+    assert full["can_limit"]
+    assert full["timed_result"].words
+    capsys.readouterr()
+
+    monkeypatch.setattr(SampleEngine, "effective_capabilities", property(lambda self: effective))
+    example = _run_guide("request-options")
+    assert not example["can_limit"]
+    assert "timed_result" not in example
+    assert "Choose a different model for word times." in capsys.readouterr().out
+
+
 def test_selection_and_switching(recording: None) -> None:
     example = _run_guide("discover-and-use")
     assert example["registry"].names() == ["faster-whisper/tiny"]

@@ -65,7 +65,9 @@ The schema must describe all the data a dump can emit. Declare concrete types th
 
 ## Match declarations to behavior {#capabilities}
 
-Declare the maximum the preset can deliver in `declared_capabilities`. Set `batch` and `streaming` separately. If the instance can do less, override the `effective_capabilities` property. For example, disable word timing if this instance has no aligner. Never add a capability or raise a limit beyond the class declaration.
+Declare the maximum the preset can deliver in `declared_capabilities`. Set `batch` and `streaming` separately. If the instance can do less, override the [`effective_capabilities` property](../reference/engine-base.md#EngineBase.effective_capabilities). Return a narrower tree. Leave the class declaration intact for other instances.
+
+For example, suppose a model can time segments on its own and needs an aligner to time words. Declare both units on the class. Without the aligner, keep `batch.word_timestamps.supported=True` and set `granularities=["segment"]` on the instance. An [application that checks the units](../app-developers/request-options.md#timestamps) can still offer subtitles. Verify `engine.declared_capabilities.covers(engine.effective_capabilities)` in each configuration.
 
 Use the class specified for each node, such as `LanguageOverrideCapability` for `language.runtime_override`. It supplies the role automatically. A caller can request a feature such as `diarization`. A trait such as `streaming_input` describes behavior. Constraints describe limits, such as the number of phrases. See the [complete list of paths and roles](../specification/capabilities.md#c-3-2).
 

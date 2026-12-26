@@ -176,7 +176,7 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/app-developers/model-files.md` | 部署和下載（原選用指南 §2 和工件參考前七節） | 捕捉錯誤後未傳回，未顯示新動作 | 依實際操作順序區分檢查、取得、重試和離線 | 報告與失敗流程。實測 DashScope 無金鑰，檔案檢查退出 0，轉錄拋 ConfigError |
 | `docs/content/app-developers/audio.md` | 音訊輸入（原選用指南 §3） | 檔案、PCM 和網址未分清 | 六種表示、前置檢查與能力邊界 | 五種本機輸入和遠端路徑判斷，478 項測試 |
-| `docs/content/app-developers/request-options.md` | 每次請求（原選用指南 §4、§5） | 原選定引擎無法執行整組參數 | 依功能查能力與限制，明列例外 | 七種請求各試兩種策略，測試引擎跑全文 |
+| `docs/content/app-developers/request-options.md` | 每次請求（原選用指南 §4、§5） | 原選定引擎無法執行整組參數 | 按實例決定候選語言與時間單位，保留不提供能力樹的路徑 | 成功與縮限測試，實測七種請求兩種策略。未取得 Whisper 權重 |
 | `docs/content/app-developers/results.md` | 讀取結果、輸出字幕（原選用指南 §6） | 型別複本、字幕失敗前就覆寫檔案 | 以雙人對話示範欄位和輸出 | SRT 測試及 Chromium 實際讀取兩條 WebVTT |
 | `docs/content/app-developers/caption-updates.md` | 更新顯示（原串流第 68–187 行） | 分段次序、撤銷與穩定文字混讀 | 可單獨重播的句子修訂和取消工作示範 | 逐行顯示、合規、歸約、空字串改寫 |
 | `docs/content/app-developers/session-control.md` | 控制會話（原串流開頭和第 204–249 行） | 沒有處理傳送中提前結束、輸入與事件佇列 | 完整輸入、手動、同步、連線與逾時分流 | 真實整檔與即時辨識、來源失敗、TaskGroup、清單更動、提早退出及函式庫測試 |

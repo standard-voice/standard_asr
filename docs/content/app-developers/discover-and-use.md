@@ -74,6 +74,8 @@ print("Accepts live audio:", engine.supports("streaming_input"))
 
 Use the full path. Support for `batch.guidance` tells you the group exists. Check `batch.guidance.prompt` to decide whether to offer a prompt. A missing path returns false. If a query surprises you, check the spelling against the [capability paths](../specification/capabilities.md#requestable-paths).
 
+For a choice with several values, check [which values this instance accepts](./request-options.md#timestamps) too. For example, a model may support both word and segment times. If you configure it without the word aligner, `engine.supports("batch.word_timestamps")` can still be true because segment times remain available.
+
 `declared.role_at(path)` explains what the path means.
 
 - A `requestable` feature maps to a request option. It can still have limits. For [timestamps](./request-options.md#timestamps), check whether the engine can time words, segments, or characters.

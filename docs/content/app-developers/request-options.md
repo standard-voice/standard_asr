@@ -27,14 +27,17 @@ Omit `language` to use the engine's default. To set it for one recording, check 
 
 Pick from `engine.properties.selectable_languages`. An empty list means the engine has no language setting. A request can be more specific than a listed language. For example, `"en-US"` can match `"en"`. The engine receives the full tag, so check the plugin's documentation before relying on regional differences.
 
-If the list includes `"auto"`, you can ask the engine to detect the language. Some engines also let you narrow the search.
+If the list includes `"auto"`, you can ask the engine to detect the language. Some engines also let you narrow the search. Before offering two candidates, check that the configured engine accepts at least two.
+
+This example uses the [limits on the instance](../reference/engine-base.md#EngineBase.effective_capabilities). A plugin that implements `StandardASR` directly can omit `effective_capabilities`. In that case, the class declaration tells you the most the plugin could offer. Keep checking `engine.supports()` and handle [rejected options](./errors.md#structured-error-context) at the call.
 
 ```python
 from standard_asr.contract.capabilities import CandidateLanguagesCapability
 
 choices = ["en", "es"]
 path = "batch.language.candidate_languages"
-candidates = engine.declared_capabilities.node_at(path)
+limits = getattr(engine, "effective_capabilities", engine.declared_capabilities)
+candidates = limits.node_at(path)
 can_limit = (
     engine.supports("batch.language.runtime_override")
     and "auto" in engine.properties.selectable_languages
@@ -49,18 +52,21 @@ else:
     print("This model cannot restrict detection to English and Spanish.")
 ```
 
-Candidates must match detectable languages exactly after normalization. The instance can set a lower [limit on the number of candidates](../specification/language-selection.md#lang-r3) than the class declares. Pass `[]` to clear a configured list for this request. Candidates have no effect with a fixed language. During detection, an unsupported list can produce `candidate_languages_ignored` even in strict mode. If the restriction matters, check for that diagnostic before accepting the result.
+With `faster-whisper/tiny`, `can_limit` is false. This model can detect a language but cannot restrict detection to that list. If the restriction matters, stop here or offer another model.
+
+Candidates must [match detectable languages](../specification/language-selection.md#lang-r3) exactly after normalization. Pass `[]` to clear a configured list for this request. Candidates have no effect with a fixed language. During detection, an unsupported list can produce `candidate_languages_ignored` even in strict mode. Check for that diagnostic before accepting the result.
 
 ## Get word or segment times {#timestamps}
 
-The field is called `word_timestamps` even when you want one time span per segment. Check the available units. A model that times segments may have no way to time individual words.
+The field is called `word_timestamps` even when you want one time span per segment. An engine can answer `True` for timing while accepting only `"segment"`. Read the available units before asking for `"word"`.
 
 ```python
 from standard_asr import WordTimestampGranularity
 from standard_asr.contract.capabilities import WordTimestampsCapability
 
 path = "batch.word_timestamps"
-timing = engine.declared_capabilities.node_at(path)
+limits = getattr(engine, "effective_capabilities", engine.declared_capabilities)
+timing = limits.node_at(path)
 if (
     engine.supports(path)
     and isinstance(timing, WordTimestampsCapability)
@@ -76,8 +82,6 @@ if (
 else:
     print("Choose a different model for word times.")
 ```
-
-The class declaration gives an upper bound. An instance can accept fewer units. Engines that inherit from `EngineBase` expose that narrower list through `engine.effective_capabilities`. Be prepared for `UnsupportedFeatureError` when you send the request.
 
 For [subtitles](./results.md#subtitles), look for `"segment"` and use `WordTimestampGranularity.SEGMENT`. This request leaves `words` unset. The protocol reserves `"char"` but defines no separate character result.
 

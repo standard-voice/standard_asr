@@ -606,3 +606,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 沿 `engine-authors/batch.md`、`configuration.md`、`model-files.md` 在乾淨的 CPython 3.13 環境做一個不發佈的測試外掛 `voice-kit/english`。引擎為 `sherpa-onnx==2.0.4` 與[官方 Zipformer 20M 英文模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17.tar.bz2)，依上游使用 int8 編碼器與 joiner、fp32 解碼器。未加入儲存庫依賴。`two-engines.md` 的 `pick.py` 前後 SHA-256 同為 `c575d7ad831b498daf66717ff4bcbdb9d7addf170b792f493dec786854449040`。外掛和 PocketSphinx 各跑三段語音，含同一個 `speech.wav`。前者用貪婪解碼只辨出 `S`，改用 `modified_beam_search` 得到 `O FORWARD TEN METERS`。直接呼叫解碼器也一樣。後者得到 `go forward ten meters`。兩者都通過合規。於批量指南補原生比對步驟。這不能替代尚未成功的 Hugging Face 下載。
 
 外掛只支援管理者提供檔案，故 `can_acquire_now` 在缺件和就緒時都為假。原說明未示範如何告知原因。依 `contract/artifacts.py:294–314`、`toolchain/cli.py:1211–1222` 新增雙方範例與回歸測試。實測空目錄、只有詞表、完整資料夾的 `status --require-ready` 分別為 1、1、0，前兩個印出 `provide_artifacts` 與處置。AR.10 的兩個計畫旗標均退出 2。`doctor` 少 `packaging` 時回 1，照指引裝 26.4 後回 0，`pip check` 也通過。
+
+## 有時間戳不代表可以要求逐字時間
+
+第一輪的 `app-developers/request-options.md:37,63` 用 `supports()` 查實例，卻向類別查值。讓測試引擎從支援逐字與逐段收窄到只接受逐段，兩種配置查 `batch.word_timestamps` 都得到真。範例第二種呼叫在 `runtime/gating.py:335` 拋出 `UnsupportedFeatureError`。依能力規格 §3.1 與 `runtime/interface.py:861–885`，有 `effective_capabilities` 時改讀實例限制，沒有時把宣告當上限。連同作者設定與應用選用指南說明理由。`test_options_respect_limits_on_the_instance` 驗證兩種時間單位與候選語言數從二降為一。相關 205 項通過。另用實際 faster-whisper 驗證參數篩選及 `candidate_languages_ignored`。
