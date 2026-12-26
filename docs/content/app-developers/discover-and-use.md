@@ -37,19 +37,7 @@ require_engine_protocol(engine)  # raises ProtocolCompatibilityError on a mismat
 
 Use the configured engine to [check and download model files](./model-files.md). A model can appear in the registry before you have the weights or permission to download them.
 
-## 3. Pass audio — whatever you have
-
-`transcribe` accepts a discriminated `AudioInput` union; bare values are coerced. A bare `str` is **always** a local path (never a URL — wrap URLs explicitly).
-
-```python
-from standard_asr import AudioArray, AudioUrl
-
-engine.transcribe("meeting.mp3")  # -> AudioPath
-engine.transcribe((samples, 16000))  # -> AudioArray(samples, sr)
-engine.transcribe(AudioUrl("https://.../a.flac"))  # explicit URL (engine-fetched)
-```
-
-The standard layer negotiates and converts to whatever the engine accepts (decode, encode-to-WAV, read-file, resample) and reports any lossy step in `result.diagnostics`.
+For local files, uploads, samples, or remote references, [choose an audio input](./audio.md).
 
 ## 4. Per-request parameters (portable + escape hatch)
 

@@ -129,5 +129,8 @@
     "explicit-acquisition": "/docs/app-developers/model-files/#acquire",
     "where-artifacts-land": "/docs/app-developers/model-files/#cache",
     "progress": "/docs/app-developers/model-files/#progress"
+  },
+  "/docs/app-developers/discover-and-use": {
+    "3-pass-audio--whatever-you-have": "/docs/app-developers/audio/#audio-inputs"
   }
 }

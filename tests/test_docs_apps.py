@@ -71,7 +71,7 @@ def recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     with wave.open("speech.wav", "wb") as audio:
         audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-        audio.writeframes(bytes(32000))
+        audio.writeframes(b"\x00\x80\x00\x40" + bytes(31996))
 
     # Override only entry point enumeration. The examples still import the
     # library, discover the model, load its class and negotiate the audio.
@@ -163,3 +163,23 @@ def test_download_example_reports_partial_success(
     output = capsys.readouterr().out
     assert "Weights ready" in output and "Dictionary missing" in output
     assert output.count(terms.message) == 1
+
+
+def test_audio_examples_use_the_original_recording(recording: None) -> None:
+    import base64
+
+    import numpy as np
+
+    example = _run_guide("audio")
+    source = Path("speech.wav").read_bytes()
+    assert example["upload"].data == source
+    assert base64.b64decode(example["encoded"].value, validate=True) == source
+    waveform = example["waveform"]
+    pcm = example["audio"]
+    assert waveform.sample_rate == pcm.sample_rate == 16000
+    assert waveform.samples.shape == (16000,)
+    np.testing.assert_array_equal(pcm.samples, waveform.samples)
+    np.testing.assert_array_equal(pcm.samples[:2], [-1.0, 0.5])
+    assert example["engine"].transcribe(pcm).text == "Decoded 16000 samples"
+    for name in ("url", "obj"):
+        assert not example["can_accept"](example[name], example["accepted"])
