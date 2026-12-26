@@ -11,8 +11,6 @@ _ReadingOrderLedger
 __anext__
 _check_prepare_hook
 _cues
-_iter_paths
-_node_narrows
 _pick_sub_constraint_probe
 _run_producer
 _shutdown

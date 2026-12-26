@@ -170,6 +170,8 @@ Python 的 `EngineBase` 默认返回声明能力，插件可以覆盖 `effective
 - 约束子模型保留各项限制和 `role: "constraints"`，不增加 `supported`。
 - 扩展字典按 R4 解读。只有作者写了 `role` 才有这个键，不能根据是否有 `role` 来判定扩展是分组还是能力。
 
+实现限制：请勿向根对象或约束子模型额外传入 `supported`。Python 目前会保留这个键，但不会用它判断支持与否。例如，传入 `{"supported": true}` 后，根对象仍会带着这个键输出。给已知的分组或枚举模式传入同名键时，输出则以计算结果为准。
+
 这是供客户端读取的文档，不保证有适合逐字节比较或计算哈希的固定编码。
 
 Python 的 `Capabilities.model_json_schema(mode="serialization")` 描述声明类的输出字段，包含默认值，所以这些字段都列在 `required` 中。节点的 `role` 还有 `const` 指明唯一合法值。输入校验用的 schema 则允许省略带默认值的 `role`。

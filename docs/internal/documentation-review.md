@@ -342,3 +342,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 原 `contract/properties.py:82–131,558–597` 把最接近值稱作重採樣目標，沒有說清楚一般宣告先用硬性或原生值。依 AI R7.1、R7.2 與 `audio/conversion.py:185–200` 更正。實測直接呼叫 `sample_rate_accepted("any", -1)` 為真，所以補上正值前提。對 `[48000, 16000]` 和 32000 則得到 16000。另以 `engine_id="my_engine"` 確認 `model_id` 保留底線，類別應自行給出和登錄表相同的標準名稱。`protocol_version=" 0.2.0 "` 在宣告中先去空白，與直接把同一字串送到版本解析函式有別。
 
 工件的類別宣告不等於當前可取得或就緒。依 `contract/metadata.py:15–77` 和 AR §3.2 以手動安裝為例，驗證 `applicable=True` 與兩種取得方式均為假可以同時成立。
+
+## 能力文件額外的 supported 欄位
+
+原 C R6 和 `tests/test_capabilities.py:726–743` 都說根物件沒有 `supported`。一般宣告確實如此。另試 `Capabilities.model_validate({"supported": True})` 時，Python 允許該鍵，`to_protocol_dict()` 保留它，但 `supports("supported")` 為假。提示詞的 `constraints` 也能保留同名額外鍵，本身仍不受支援。已知分組及模式的輸出改由計算結果覆蓋，例如 `timestamps.mode="none"` 搭配額外 `supported=True` 仍輸出假。`role` 有容器專屬檢查（同測試檔第 1551 行起），`supported` 沒有對等規則。
+
+依 `contract/capabilities.py` 的 `_get_child`、`_derive_supported` 和 `_to_canonical`，分開寫出規格和現況。另一例是非 `x_*` 的未知欄位若為含 `mode` 的字典，輸出也可能有推算的 `supported`，查詢仍會忽略該路徑。建議另案釐清 C R2 保留未知內容與 C R6 產生衍生欄位的邊界。未改序列化。

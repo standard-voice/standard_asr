@@ -1,68 +1,16 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Hierarchical capability system for Standard ASR engines.
+"""Find out which features a preset offers and which a request can use.
 
-Engines declare what they support with a single hierarchical tree grouped by
-mode domain (``batch`` / ``streaming``), plus engine-global orthogonal flags
-(``streaming_input`` / ``streaming_output``). This module implements the
-normative capability model (spec, section "Capabilities").
+A class declares the widest set of features any configuration may offer. An instance can offer
+fewer features or tighter limits. Check ``engine.supports(path)`` on the instance. When you have its
+effective capability tree, use :meth:`Capabilities.can_request` to check whether the application
+can ask for the feature.
 
-:class:`Capabilities` is the capability tree, and the same class types both
-layers:
-
-* ``declared_capabilities`` -- the class-level (``ClassVar``) instance: the
-  full capability set, discoverable without instantiating or authenticating
-  the engine. Used by ``show``, the registry, UI generation and REST.
-* ``effective_capabilities`` -- the configured engine instance's tree, a
-  subset that may *narrow* the declared set based on runtime configuration
-  (``EngineBase`` returns the declared set unless the engine overrides it).
-  The invariant ``effective ⊆ declared`` is enforced by compliance tests
-  (see :meth:`Capabilities.covers`).
-
-The tree holds three sorts of object. A *capability node*
-(``_CapabilityNode``) states ``supported`` or ``mode``, and it may
-still carry children such as ``diarization.always_on`` or ``constraints``.
-A ``constraints`` *submodel* (``_ConstraintNode``) holds the
-machine-checkable bounds of one requestable feature; it is not a capability
-node. A *container* (``_Container``) only groups nodes: the root, the
-mode domains ``batch`` and ``streaming``, and groups such as ``language``.
-
-Every capability node has one of three shapes -- **flag**, **bounded**, or
-**enum/mode** -- and all expose a uniform ``is_supported`` boolean so that
-strict / best_effort gating is consistent across the tree.
-
-Every typed capability node, one built from a class of this module, also
-states its role (:data:`CapabilityRole`) in a ``role`` field whose value
-its class fixes; an engine does not set it. The role says what the node is
-for, and it is a separate axis from the shape. ``requestable`` means an
-application can ask for the feature in a request through one
-``RuntimeParams`` field, such as ``diarization`` or ``word_timestamps``.
-``trait`` means the node states a property, a behavior, or a promise of
-the engine that no standard ``RuntimeParams`` field requests, such as
-``streaming_input`` (the engine accepts incremental audio),
-``self_resamples`` (it resamples audio internally),
-``streaming.emits_partials`` (it sends interim results),
-``streaming.finality_level`` (a promise about ``final`` events), or
-``diarization.always_on`` (it applies diarization to every request).
-
-Each ``constraints`` submodel states the role ``constraints``. Under each
-mode, the standard bounds are ``language.candidate_languages.constraints.max``
-(how many candidate languages a request may list);
-``guidance.prompt.constraints.max_tokens`` (the most tokens a prompt may
-have, checked against an estimated count); ``max_terms``,
-``max_chars_per_term``, and ``max_words_per_term`` in
-``guidance.phrase_hints.constraints``; and
-``diarization.constraints.max_speakers``. A container states no role. A raw
-``x_*`` node, a plain dict under a vendor's ``x_<vendor>_<feature>`` key,
-states a role only when its declaration writes one.
-
-Applications query the tree with a dot-path, and a missing key is
-*fail-closed*. :meth:`Capabilities.supports` answers whether the
-engine has a feature. :meth:`Capabilities.can_request` answers
-whether a request can ask for it, which is ``True`` only for a supported
-``requestable`` node. :meth:`Capabilities.role_at` returns a node's
-role.
+Start a path with the mode, for example ``"batch.guidance.prompt"``. Three traits live at the root
+and apply across modes. They describe incremental input, incremental output and resampling inside
+the engine.
 """
 
 from __future__ import annotations
@@ -165,30 +113,17 @@ def _reject_separator_keys_on_node_surface(extras: Mapping[str, object]) -> None
 
 
 def granularity_offers_all(granularities: Sequence[str]) -> bool:
-    """Return whether a declared ``granularities`` list means "unbounded (all)".
+    """Check whether a declaration leaves the choice of timestamp unit open.
 
-    An empty enumeration on a bounded node is the "engine did not enumerate" /
-    unbounded case, not "offers nothing" (on a node of the bounded shape an
-    empty enumeration list does not constrain). The **only** consumer is the
-    capability-narrowing comparison :func:`_node_narrows` /
-    :meth:`Capabilities.covers`, and there only on the **raw dict /
-    ``x_*`` path**: a typed :class:`WordTimestampsCapability` cannot reach this case
-    because its validator makes ``supported=True`` with an empty
-    ``granularities`` unrepresentable, so "empty == all" survives solely for
-    untyped JSON-sourced nodes.
-
-    This is deliberately NOT shared with runtime parameter gating:
-    ``runtime.gating._gate_granularity`` does not call this function and takes the
-    opposite stance (a supported ``WordTimestampsCapability`` *always* enumerates its
-    granularities, so a requested value MUST be one of them -- no "empty => honor
-    anything"). The two modules agree because that typed-validator invariant
-    closes the empty case, not because they share this helper.
+    This convention applies to untyped extension dictionaries when comparing declarations. A
+    supported :class:`WordTimestampsCapability` always lists its units. Use that list to check
+    requests.
 
     Args:
-        granularities: The declared granularity list (possibly empty).
+        granularities: Units from the declaration being compared.
 
     Returns:
-        ``True`` if the list is empty (unbounded -- every granularity offered).
+        Whether the sequence is empty, meaning that the declaration sets no limit.
     """
     return not granularities
 
@@ -259,11 +194,7 @@ class _FlagLikeNode(_CapabilityNode):
 
     @property
     def is_supported(self) -> bool:
-        """Whether this capability is supported (the ``supported`` field).
-
-        Returns:
-            The value of ``supported``.
-        """
+        """Read the node's ``supported`` flag."""
         return self.supported
 
 
@@ -296,31 +227,24 @@ class _ConstraintNode(_JsonExtraModel):
 
 
 class CandidateLanguagesConstraints(_ConstraintNode):
-    """Constraints for the candidate-languages capability.
+    """Limit the number of candidate languages for automatic detection.
 
     Attributes:
-        max: Maximum number of candidate languages accepted.
+        max: Positive maximum after normalization, removal of duplicates and filtering for
+            detectable languages. Omit the entire constraints object for no declared limit.
     """
 
     max: int = Field(..., gt=0, description="Maximum number of candidate languages.")
 
 
 class PromptConstraints(_ConstraintNode):
-    """Constraints for the prompt guidance channel.
+    """Limit prompt length, including any text added from phrase hints.
 
     Attributes:
-        max_tokens: Optional maximum prompt length in tokens. The standard layer
-            has no engine tokenizer, so it enforces this bound against a
-            **conservative, script-aware approximation** -- whitespace-delimited
-            words plus one unit per space-less (CJK, kana, Hangul, Thai, and so on)
-            codepoint -- not the engine's exact token count. Honest scope of the
-            guarantee: the approximation never under-counts relative to that
-            whitespace + no-space-script tokenization, but it MAY under-count an
-            engine's subword (BPE) tokenization of long Latin words / URLs /
-            digit runs (counted as 1 here, often 6-17 BPE tokens), so such a
-            prompt can exceed the engine's true budget despite passing the gate.
-            Declare ``max_tokens`` with headroom below the engine's hard limit
-            rather than at it; the standard never exceeds the declared value.
+        max_tokens: Positive upper bound on the runtime's estimate, or ``None`` for no declared
+            limit. The runtime counts runs of non-whitespace text and adds units for characters in
+            selected scripts. A long URL can count as one unit here but many tokens in the engine.
+            Leave room below the engine's own limit.
     """
 
     max_tokens: int | None = Field(
@@ -335,12 +259,14 @@ class PromptConstraints(_ConstraintNode):
 
 
 class PhraseHintsConstraints(_ConstraintNode):
-    """Constraints for the phrase-hints guidance channel.
+    """Limit the number and size of terms supplied as phrase hints.
+
+    Each limit is a positive integer when set. Omit a limit to leave it open.
 
     Attributes:
-        max_terms: Optional maximum number of phrase-hint terms.
-        max_chars_per_term: Optional maximum characters per term.
-        max_words_per_term: Optional maximum words per term.
+        max_terms: Maximum number of entries in the list.
+        max_chars_per_term: Maximum Unicode code points in one entry.
+        max_words_per_term: Maximum words in one entry, splitting at whitespace.
     """
 
     max_terms: int | None = Field(default=None, gt=0, description="Maximum hint terms.")
@@ -353,10 +279,10 @@ class PhraseHintsConstraints(_ConstraintNode):
 
 
 class DiarizationConstraints(_ConstraintNode):
-    """Constraints for the diarization capability.
+    """Describe how many speakers the engine can distinguish.
 
     Attributes:
-        max_speakers: Optional maximum number of speakers.
+        max_speakers: Positive maximum, if known. The standard request has no speaker count field.
     """
 
     max_speakers: int | None = Field(default=None, gt=0, description="Maximum speakers.")
@@ -366,35 +292,33 @@ class DiarizationConstraints(_ConstraintNode):
 # Capability nodes.
 # --------------------------------------------------------------------------- #
 class TraitFlagCapability(_FlagLikeNode):
-    """A supported / not-supported flag for a property, a behavior, or a promise of the engine.
+    """Describe behavior that the application can observe.
 
-    Its ``role`` is ``trait``: a supported flag tells an application a
-    fact about the engine and grants nothing it can request, as with
-    ``streaming.emits_partials`` or ``diarization.always_on``. A requestable
-    flag has its own class, such as :class:`LanguageOverrideCapability`.
+    Attributes:
+        supported: Whether the behavior is possible, such as producing partial transcripts.
     """
 
     role: Literal["trait"] = "trait"  # pyright: ignore[reportIncompatibleVariableOverride]
 
 
 class LanguageOverrideCapability(_FlagLikeNode):
-    """Whether a request's ``language`` may override the configured ``default_language``.
+    """Allow an application to choose a language for one request.
 
-    The node at ``<mode>.language.runtime_override``. Its ``role`` is
-    ``requestable``, because ``RuntimeParams.language`` is gated on it. It
-    has its own class because :class:`TraitFlagCapability` fixes ``trait``, so a
-    ``TraitFlagCapability`` in this field fails validation.
+    Attributes:
+        supported: Whether ``RuntimeParams.language`` can replace the configured language in this
+            mode. The language must still be selectable.
     """
 
     role: Literal["requestable"] = "requestable"  # pyright: ignore[reportIncompatibleVariableOverride]
 
 
 class CandidateLanguagesCapability(_FlagLikeNode):
-    """Bounded capability for candidate languages.
+    """Restrict automatic detection to a list of languages.
 
     Attributes:
-        supported: Whether candidate languages are supported.
-        constraints: Limits (for example, ``max``) when supported.
+        supported: Whether the engine can use a candidate list in this mode. An unsupported list
+            in automatic mode produces a diagnostic even with strict checking.
+        constraints: Maximum list size, if limited.
     """
 
     role: Literal["requestable"] = "requestable"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -402,21 +326,16 @@ class CandidateLanguagesCapability(_FlagLikeNode):
 
 
 class WordTimestampsCapability(_FlagLikeNode):
-    """Capability for word-level timestamps.
-
-    A supported word-timestamp capability MUST enumerate at least one
-    granularity: an engine that declares ``supported=True`` but lists no
-    granularities is ambiguous -- gating could not tell whether a
-    requested granularity is offered, and silently honoring an unlisted one is
-    the cardinal sin. Requiring explicit enumeration makes the "supported but
-    unenumerated" state unrepresentable, so gating always validates against a
-    real set. When ``supported=False`` the list is ignored (it defaults to
-    empty and carries no meaning).
+    """List the timing units a request can select.
 
     Attributes:
-        supported: Whether word timestamps are supported.
-        granularities: Supported granularities (``word``/``segment``/``char``);
-            MUST be non-empty when ``supported`` is ``True``.
+        supported: Whether this mode accepts a ``word_timestamps`` option.
+        granularities: Every supported unit, once each. The runtime checks membership directly. An
+            unsupported node can leave the list empty.
+
+    Raises:
+        ValidationError: The list contains duplicates or unknown units, or the engine claims
+            support without naming a unit.
     """
 
     role: Literal["requestable"] = "requestable"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -452,11 +371,12 @@ class WordTimestampsCapability(_FlagLikeNode):
 
 
 class PromptCapability(_FlagLikeNode):
-    """Guidance channel: free-text prompt.
+    """Accept a text prompt to guide recognition.
 
     Attributes:
-        supported: Whether prompt guidance is supported.
-        constraints: Limits when supported.
+        supported: Whether this mode can use a prompt. The engine can still choose different
+            words.
+        constraints: Limit on prompt length, if any.
     """
 
     role: Literal["requestable"] = "requestable"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -464,11 +384,12 @@ class PromptCapability(_FlagLikeNode):
 
 
 class PhraseHintsCapability(_FlagLikeNode):
-    """Guidance channel: phrase-hint term boosting.
+    """Accept a list of terms to favor during recognition.
 
     Attributes:
-        supported: Whether phrase hints are supported.
-        constraints: Limits when supported.
+        supported: Whether this mode can use hints directly. An application can separately allow
+            conversion to a supported prompt.
+        constraints: Limits on the list and each term.
     """
 
     role: Literal["requestable"] = "requestable"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -476,40 +397,19 @@ class PhraseHintsCapability(_FlagLikeNode):
 
 
 class DiarizationCapability(_FlagLikeNode):
-    """Capability for speaker diarization (requested via ``RuntimeParams.diarization``).
+    """Describe requested and automatic speaker labeling separately.
 
-    The node's ``role`` is ``requestable``: an application asks for speaker
-    labels with ``RuntimeParams.diarization``. The ``always_on`` child is a
-    :class:`TraitFlagCapability`, whose ``role`` is ``trait``, like ``self_resamples``
-    and the streaming flags ``emits_partials``, ``re_segments``, and
-    ``partial_stability``. A supported ``always_on`` means the engine
-    applies diarization to every request, because its architecture cannot
-    DISABLE diarization. Speaker labels may then appear even when the
-    application did not ask for them (the exemption to request-gated
-    diarization that spec TR.5 names). ``always_on`` grants nothing an application
-    can request.
-
-    ``always_on`` is a **regular queryable flag node**, uniform with
-    ``self_resamples``: ``supports("<mode>.diarization.always_on")``
-    works, it appears in :meth:`~Capabilities.iter_supported_paths` when
-    supported, :meth:`~Capabilities.to_protocol_dict` injects a uniform
-    ``supported`` boolean for it, and :meth:`~Capabilities.covers` treats
-    a declared-unsupported -> effective-supported change as a rejected widening
-    (declaration drift) by plain set containment.
-
-    It is NOT placed inside ``constraints`` (constraints are machine-checkable
-    request bounds, and ``always_on`` is a trait, not a bound). It is
-    reserved for architecturally non-disableable engines: an engine that CAN
-    disable diarization MUST disable it when diarization is not requested
-    (can-disable-must-disable), and MUST NOT declare ``always_on`` for adapter
-    convenience.
+    If the engine can disable speaker labels, leave them off when the application makes no
+    request. Set ``always_on.supported=True`` only when the engine cannot turn labeling off. In
+    that case it can also honor an explicit request.
 
     Attributes:
-        supported: Whether diarization is supported.
-        always_on: Whether diarization is architecturally non-disableable
-            (labels may appear unrequested). May only be supported when
-            ``supported`` is ``True``.
-        constraints: Limits when supported.
+        supported: Whether the application can request speaker labels.
+        always_on: Whether the engine labels speakers even without a request.
+        constraints: Maximum number of distinguishable speakers, if known.
+
+    Raises:
+        ValidationError: ``always_on`` claims support while ``supported`` is false.
     """
 
     role: Literal["requestable"] = "requestable"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -551,10 +451,11 @@ class DiarizationCapability(_FlagLikeNode):
 
 
 class ReconnectCapability(_CapabilityNode):
-    """Streaming reconnect capability.
+    """Describe what the engine can preserve across a reconnect.
 
     Attributes:
-        mode: ``seamless`` / ``lossy`` / ``unsupported``.
+        mode: ``"seamless"`` promises lossless resumption. ``"lossy"`` allows a gap.
+            ``"unsupported"`` offers no reconnect. The adapter handles any reconnect.
     """
 
     role: Literal["trait"] = "trait"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -562,31 +463,18 @@ class ReconnectCapability(_CapabilityNode):
 
     @property
     def is_supported(self) -> bool:
-        """Whether reconnect is supported.
-
-        Returns:
-            ``True`` unless ``mode`` is ``"unsupported"``.
-        """
+        """Whether the mode is ``"seamless"`` or ``"lossy"``."""
         return _mode_supported(self.mode)
 
 
 class FinalityCapability(_CapabilityNode):
-    """Streaming finality level the engine promises.
-
-    The rule lives in the streaming section of the protocol specification,
-    section 4.2, under the list of what may still change at each stage.
+    """State how far a segment must progress before a successful end to the session.
 
     Attributes:
-        mode: ``final`` or ``closed``. With ``final``, the engine does not
-            promise a ``closed`` final for each segment, and it may still
-            send one: a post-processing restatement that changes how the
-            text is written. With ``closed``, the engine MUST bring every
-            segment that reached ``final``, and that no ``supersede``
-            retired, to ``closed`` before the session ends with ``done``. A
-            session that has the engine's capabilities checks this at
-            ``done``, and so does ``check_event_sequence`` when it is given
-            them; both report a segment left ``final`` as
-            ``finality_level_not_reached``.
+        mode: With ``"final"`` the engine may close segments but makes no promise to do so. With
+            ``"closed"`` it must close every final segment still in the transcript before
+            ``done``. Segments retired by ``supersede`` no longer count. A session that knows this
+            promise reports ``finality_level_not_reached`` for a surviving final left open.
     """
 
     role: Literal["trait"] = "trait"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -594,19 +482,16 @@ class FinalityCapability(_CapabilityNode):
 
     @property
     def is_supported(self) -> bool:
-        """Whether a finality level is guaranteed (always ``True`` here).
-
-        Returns:
-            ``True`` (both ``final`` and ``closed`` are supported levels).
-        """
+        """Always true for a declared level. Read ``mode`` to distinguish the guarantees."""
         return _mode_supported(self.mode)
 
 
 class StreamTimestampsCapability(_CapabilityNode):
-    """Source of streaming timestamps.
+    """Identify the source of timing information for streaming results.
 
     Attributes:
-        mode: ``native_frame_aligned`` / ``post_align`` / ``none``.
+        mode: ``"native_frame_aligned"`` for timings aligned to the original frames,
+            ``"post_align"`` for a subsequent alignment step, or ``"none"`` for no timings.
     """
 
     role: Literal["trait"] = "trait"  # pyright: ignore[reportIncompatibleVariableOverride]
@@ -614,11 +499,7 @@ class StreamTimestampsCapability(_CapabilityNode):
 
     @property
     def is_supported(self) -> bool:
-        """Whether streaming timestamps are provided.
-
-        Returns:
-            ``True`` unless ``mode`` is ``"none"``.
-        """
+        """Whether the engine supplies native or subsequently aligned timestamps."""
         return _mode_supported(self.mode)
 
 
@@ -687,14 +568,12 @@ class _Container(_JsonExtraModel):
 
 
 class LanguageCapabilities(_Container):
-    """Language capabilities for one mode.
+    """Group language choices for one mode.
 
     Attributes:
-        runtime_override: Whether a request's ``language`` may override the
-            configured ``default_language``; requestable (see
-            :class:`LanguageOverrideCapability`).
-        candidate_languages: Candidate-language support and limits;
-            requestable, through ``RuntimeParams.candidate_languages``.
+        runtime_override: Whether a request can override the configured language.
+        candidate_languages: Whether automatic detection can use a list of candidates, and how
+            many.
     """
 
     runtime_override: LanguageOverrideCapability = Field(default_factory=LanguageOverrideCapability)
@@ -704,11 +583,11 @@ class LanguageCapabilities(_Container):
 
 
 class GuidanceCapabilities(_Container):
-    """Guidance-family capabilities for one mode.
+    """Describe the two ways to help the engine recognize particular words.
 
     Attributes:
-        prompt: Free-text prompt channel.
-        phrase_hints: Phrase-hint channel.
+        prompt: Support and limits for a text prompt.
+        phrase_hints: Support and limits for individual terms.
     """
 
     prompt: PromptCapability = Field(default_factory=PromptCapability)
@@ -716,41 +595,26 @@ class GuidanceCapabilities(_Container):
 
 
 class StreamingGuidanceCapabilities(GuidanceCapabilities):
-    """Streaming guidance-family capabilities (adds mid-stream mutability).
-
-    Identical to :class:`GuidanceCapabilities` plus ``mutable_mid_stream`` -- the
-    declaration site for the "guidance may change mid-stream" flag. It lives
-    only on the *streaming* guidance family because mid-stream
-    mutability is meaningless for batch (a single shot); batch guidance keeps the
-    plain :class:`GuidanceCapabilities`.
-
-    A supported ``mutable_mid_stream`` means the engine MAY accept updated guidance
-    after ``start_transcription`` (otherwise ``RuntimeParams`` is frozen for the
-    whole session). The current generation reserves the flag as the standard query path
-    (``supports("streaming.guidance.mutable_mid_stream")``) and does NOT promise an
-    ``update_guidance()`` method; default ``supported=False`` coincides with the
-    fail-closed "session-locked" semantics, so the compliance suite requires no
-    behavior for it. Modeled as a :class:`TraitFlagCapability` (not a bare ``bool``) so it
-    derives a uniform ``supported`` and ``covers()`` set-containment auto-rejects a
-    ``declared=false -> effective=true`` widening.
+    """Describe how a streaming engine uses guidance during a session.
 
     Attributes:
-        prompt: Free-text prompt channel.
-        phrase_hints: Phrase-hint channel.
-        mutable_mid_stream: Whether guidance may be updated mid-session.
+        prompt: Support and limits for a text prompt.
+        phrase_hints: Support and limits for individual terms.
+        mutable_mid_stream: Whether the engine can accept new guidance after the session starts.
+            The standard session interface defines no method to send an update.
     """
 
     mutable_mid_stream: TraitFlagCapability = Field(default_factory=TraitFlagCapability)
 
 
 class BatchCapabilities(_Container):
-    """Capability tree for the ``batch`` mode domain.
+    """Group features available when transcribing a recording.
 
     Attributes:
-        language: Language capabilities.
-        word_timestamps: Word-timestamp capability.
-        guidance: Guidance-family capabilities.
-        diarization: Diarization capability.
+        language: Language overrides and restrictions on detection.
+        word_timestamps: Timing units a caller can request.
+        guidance: Prompt and phrase hint support.
+        diarization: Speaker labels on request or throughout inference.
     """
 
     language: LanguageCapabilities = Field(default_factory=LanguageCapabilities)
@@ -760,23 +624,23 @@ class BatchCapabilities(_Container):
 
 
 class StreamingCapabilities(_Container):
-    """Capability tree for the ``streaming`` mode domain.
+    """Group features and event guarantees for a streaming session.
+
+    Check ``streaming_input`` and ``streaming_output`` on :class:`Capabilities` before choosing
+    how to supply audio. The presence of this group alone cannot answer that question.
 
     Attributes:
-        language: Language capabilities (MAY differ from batch).
-        word_timestamps: Word-timestamp capability.
-        diarization: Diarization capability (MAY differ from batch).
-        guidance: Guidance-family capabilities (MAY differ from batch); the
-            streaming variant additionally exposes ``mutable_mid_stream``.
-        emits_partials: Whether partial events are emitted.
-        re_segments: Whether supersede events may occur.
-        partial_stability: Whether a ``partial`` event may carry non-empty
-            ``stable_text``. A ``final`` is outside this capability: it marks
-            its whole text stable on every engine.
-        reconnect: Reconnect capability mode.
-        finality_level: Whether the engine promises a ``closed`` final for
-            each finalized segment (see :class:`FinalityCapability`).
-        timestamps: Source of streaming timestamps.
+        language: Language selection for the session.
+        word_timestamps: Timing units a caller can request.
+        diarization: Speaker labels on request or throughout inference.
+        guidance: Support for prompts, phrase hints and any later updates. The model converts a
+            :class:`GuidanceCapabilities` value to :class:`StreamingGuidanceCapabilities`.
+        emits_partials: Whether a segment can have a provisional transcript.
+        re_segments: Whether ``supersede`` can retire and replace segments.
+        partial_stability: Whether a partial can identify a nonempty stable prefix.
+        reconnect: Availability and possible loss of audio on reconnect.
+        finality_level: Promise about closing final segments before ``done``.
+        timestamps: Source of timing information in this mode.
     """
 
     language: LanguageCapabilities = Field(default_factory=LanguageCapabilities)
@@ -836,33 +700,28 @@ class StreamingCapabilities(_Container):
 
 
 class Capabilities(_Container):
-    """The full capability tree declared by an engine.
+    """Features, limits and guarantees for a preset or an engine instance.
 
-    Mode domains are optional: omitting a domain means the mode is not supported
-    (fail-closed). Engine-global orthogonal flags live at the top level.
+    A present mode such as ``batch`` has its own group of standard nodes. For example,
+    ``Capabilities(batch=BatchCapabilities())`` supports batch transcription. It makes no promise
+    to return word timestamps.
+
+    Use ``x_<vendor>_<feature>`` for an experimental capability. Unknown fields must contain JSON
+    values with string keys. Only names starting with ``x_`` make unknown fields queryable. Do not
+    put dots in keys on a queryable path.
 
     Attributes:
-        batch: Batch-mode capabilities, or ``None`` if batch is unsupported.
-        streaming: Streaming-mode capabilities, or ``None`` if unsupported.
-        streaming_input: Whether the engine accepts incremental audio. May only
-            be supported when a ``streaming`` domain is declared.
-        streaming_output: Whether the engine returns results incrementally. May
-            only be supported when a ``streaming`` domain is declared.
-        self_resamples: Whether the engine resamples audio internally. This is
-            one of the traits (``role`` ``trait``) the spec declares in
-            Capabilities rather than Properties -- alongside the per-mode
-            ``diarization.always_on`` and the streaming trait flags; unlike
-            those it is engine-global (a static property of the engine, not
-            per-mode), so it lives at the top level alongside
-            ``streaming_input`` / ``streaming_output``.
+        batch: Features available for recordings. Omit if the engine cannot process recordings in
+            batch mode.
+        streaming: Features available for sessions. Required for incremental input or output.
+        streaming_input: Whether a session can accept audio one chunk at a time.
+        streaming_output: Whether the engine can return events while processing audio.
+        self_resamples: Whether the engine can resample internally. A required input rate still
+            applies.
 
-            It is **purely informational**: ``accepted_sample_rates`` remains
-            authoritative for every resampling decision, so this
-            flag has no decision power and does NOT change whether the standard
-            resamples. It lets a client-side resampling engine (for example,
-            faster-whisper, which declares ``accepted_sample_rates="any"``)
-            advertise that incoming audio is downsampled inside the engine
-            rather than by the standard. Absent ⇒ ``False`` (fail-closed).
+    Raises:
+        ValidationError: A streaming flag claims support without a streaming group, a node is
+            invalid, an extra value violates the JSON rules or a container declares a role.
     """
 
     batch: BatchCapabilities | None = None
@@ -909,21 +768,21 @@ class Capabilities(_Container):
         return self
 
     def supports(self, dot_path: str) -> bool:
-        """Return whether the capability at ``dot_path`` is supported.
+        """Check whether a path exists and the feature is available.
 
-        The standard support query. It does not say whether a request can
-        ask for the feature; :meth:`can_request` answers that. Walks the tree
-        segment by segment; any missing segment returns ``False``
-        (fail-closed). Resolving a present mode-domain or container also
-        returns ``True``.
+        Use ``"batch.diarization"`` to check for speaker labels. The group ``"batch"`` alone says
+        nothing about speaker labels. A trait such as ``"streaming.emits_partials"`` can be
+        supported even though the application cannot request it.
 
         Args:
-            dot_path: Dotted capability path without the ``capabilities.``
-                prefix (for example, ``"batch.word_timestamps"``,
-                ``"streaming.guidance.phrase_hints"``, ``"streaming_input"``).
+            dot_path: Case-sensitive path from the root, without a leading dot or a final
+                ``.supported``.
 
         Returns:
-            ``True`` if supported, otherwise ``False``.
+            True for a supported capability or a present standard group. Missing paths, scalar
+            fields, constraints and disabled features return false. In extension dictionaries an
+            explicit ``supported`` must be the boolean true. Otherwise a string ``mode`` enables
+            support unless it is ``"none"`` or ``"unsupported"``.
         """
         node: object = self
         for part in dot_path.split("."):
@@ -933,130 +792,86 @@ class Capabilities(_Container):
         return _derive_supported(node)
 
     def role_at(self, dot_path: str) -> CapabilityRole | None:
-        """Return the role of the node at ``dot_path``, or ``None``.
-
-        A capability node answers ``"requestable"`` or ``"trait"``, and a
-        constraint submodel answers ``"constraints"``. ``None`` means the path
-        states no role: a container or mode domain (it groups nodes), an
-        absent path, a bare ``x_*`` grouping dict (it carries neither
-        ``supported`` nor ``mode``), or a raw ``x_*`` node whose ``role`` is
-        missing or is not exactly one of the three values. The role does not depend on
-        support: an unsupported node still has one. To ask whether a request
-        can use the feature, call :meth:`can_request`.
+        """Look up the purpose of a path, regardless of support.
 
         Args:
-            dot_path: Dotted capability path without the ``capabilities.``
-                prefix (for example, ``"batch.diarization.always_on"``).
+            dot_path: Case-sensitive path such as ``"batch.guidance.prompt"``.
 
         Returns:
-            The node's role, or ``None``.
+            ``"requestable"`` for a request option, ``"trait"`` for engine behavior or
+            ``"constraints"`` for limits. A group, a scalar or a missing path has no role and
+            returns ``None``. An extension needs a recognized role and either ``supported`` or
+            ``mode``.
         """
         return _derive_role(self._resolve(dot_path))
 
     def can_request(self, dot_path: str) -> bool:
-        """Return whether a request can ask for the feature at ``dot_path``.
-
-        ``True`` only when the node is supported and its role is
-        ``requestable``. An unsupported requestable node, a supported trait
-        node, a ``constraints`` submodel, a container, and an absent path all
-        answer ``False`` (fail-closed, like :meth:`supports`). A standard feature is
-        requested through its ``RuntimeParams`` field, and an ``x_*`` feature
-        through the engine's ``provider_params``.
+        """Check whether a caller can ask for a supported feature.
 
         Args:
-            dot_path: Dotted capability path without the ``capabilities.``
-                prefix (for example, ``"batch.diarization"``).
+            dot_path: Path to the feature, such as ``"batch.word_timestamps"``.
 
         Returns:
-            ``True`` if a request can ask for the feature, otherwise ``False``.
+            Whether the path is both supported and requestable. Check any limits and allowed units
+            before choosing a value. An experimental request still needs engine-specific
+            parameters.
         """
         node = self._resolve(dot_path)
         return _derive_supported(node) and _derive_role(node) == "requestable"
 
     def node_at(self, dot_path: str) -> _CapabilityNode | None:
-        """Return the typed capability *node* at ``dot_path``, or ``None``.
-
-        Unlike :meth:`supports` (which returns a bool), this returns the capability
-        node object itself so callers can inspect its constraints / enums (for example,
-        a ``WordTimestampsCapability`` to validate a requested granularity against
-        :attr:`WordTimestampsCapability.granularities`). Returns ``None`` if the path
-        is absent or does not resolve to a capability node.
+        """Get the typed node to inspect a feature's limits or mode.
 
         Args:
-            dot_path: Dotted capability path without the ``capabilities.``
-                prefix (for example, ``"batch.word_timestamps"``).
+            dot_path: Path to a standard capability, such as ``"streaming.reconnect"``.
 
         Returns:
-            The capability node, or ``None``.
+            The node, even when disabled. Groups, constraints, extension dictionaries, scalars and
+            absent paths return ``None``. Read ``constraints`` on the parent node when available.
         """
         node = self._resolve(dot_path)
         return node if isinstance(node, _CapabilityNode) else None
 
     def iter_supported_paths(self) -> Iterator[str]:
-        """Yield every dot-path in the tree whose node is supported.
+        """List the supported paths, including standard groups.
 
-        Only the children of a *supported* typed node are descended into, so an
-        unsupported feature's constraint sub-containers (which are always
-        present, never ``None``) do not appear. A raw ``x_*`` dict subtree is
-        walked unconditionally (see :meth:`_iter_paths`) so nested explicit
-        vendor capabilities stay discoverable. Used to verify the
-        ``effective ⊆ declared`` invariant.
+        The iterator skips a disabled standard node and its children. It descends into extension
+        dictionaries even when the dictionary itself has no support flag.
 
         Yields:
-            Dot-paths of supported capability nodes and present containers.
+            Paths suitable for :meth:`supports`. Use :meth:`can_request` to select request
+            options.
         """
         yield from _iter_paths(self, prefix="")
 
     def iter_queryable_paths(self) -> Iterator[str]:
-        """Yield the dot-path of every NODE in the tree -- supported or not.
-
-        The node set is fixed by the two-layer isomorphism: exactly the
-        paths at which :meth:`to_protocol_dict` renders a JSON object and at
-        which :meth:`supports` resolves a model/dict -- capability nodes,
-        containers, constraint submodels, and ``x_*`` extension subtrees
-        (typed or raw-dict; model extras pass the same ``x_*`` gate as every
-        other traversal, so a non-extension unknown key is not a node).
-        Scalar field values (a ``supported`` bool, a ``mode`` token, a
-        ``granularities`` list) are field internals, not nodes: neither
-        yielded nor descended. ``None`` children (an absent mode domain, a
-        ``constraints=None``) are skipped.
-
-        Unlike :meth:`iter_supported_paths` (the supported-only view behind
-        ``effective ⊆ declared``), UNSUPPORTED nodes are yielded and
-        descended, so a consumer can verify the fail-closed ``False`` answers
-        too -- for example, an unsupported feature's ``constraints`` submodel MUST
-        probe ``False``. The compliance suite sweeps this set to assert a
-        hand-written ``supports()`` agrees with the tree on every node.
+        """Visit object paths even when the corresponding features are disabled.
 
         Yields:
-            Dot-paths of every capability node, container, submodel, and
-            extension subtree in the tree.
+            Paths to standard groups, nodes, constraints and queryable extension dictionaries.
+            Absent objects, scalar fields and list items have no entries. Use :meth:`role_at` to
+            classify a path.
         """
         yield from _iter_node_paths(self, prefix="")
 
     def covers(self, other: Capabilities) -> bool:
-        """Return whether ``other`` is a valid narrowing of this tree.
+        """Check whether a configured engine stays within its declaration.
 
-        Enforces the normative ``effective ⊆ declared`` invariant:
-        the effective set may only *close* declared capabilities, never widen
-        them. This checks three things:
+        Call ``declared.covers(effective)`` in that order. The instance can turn a feature off,
+        offer fewer timestamp units, lower limits or weaken a guarantee. For example, a preset
+        that offers lossless reconnects can report lossy reconnects with one configuration.
 
-        * **Set containment** -- every supported path in ``other`` is also
-          supported here (no feature is enabled that this tree did not declare).
-        * **Same role** -- at every path both trees hold, :meth:`role_at`
-          gives the same answer, whether or not the node is supported there.
-          A path that ``other`` omits is a narrowing.
-        * **Constraint narrowing** -- where both trees support a bounded or
-          enum/mode node, ``other``'s limits MUST be no looser than this tree's
-          (for example, a smaller-or-equal ``max``, a subset of ``granularities``, a
-          ``mode`` that is the same or a reduction). A widening (declared
-          ``max=2`` -> effective ``max=999``) is rejected.
+        The comparison uses the supported paths and standard limits. It cannot check arbitrary
+        extension rules. In particular, an extension's empty effective list of units can pass even
+        when the declared list was finite. A supported extension under a disabled standard node
+        can also escape this comparison.
 
         Args:
-            other: A (typically narrowed, effective) capability tree.
+            other: Effective capabilities to compare with this tree.
 
         Returns:
-            ``True`` if ``other`` is a subset narrowing of this tree.
+            False for added support, changed roles on shared paths or a detected increase in a
+            limit, choice of units or mode guarantee. Otherwise true.
         """
         mine = set(self.iter_supported_paths())
         for path in other.iter_supported_paths():
@@ -1090,28 +905,18 @@ class Capabilities(_Container):
         return True
 
     def to_protocol_dict(self) -> dict[str, Any]:
-        """Return the capability JSON document: the tree as a JSON-ready dict.
+        """Build the capabilities document that clients read over HTTP.
 
-        This is the form the protocol defines for clients in other languages,
-        and what ``GET /v1/capabilities/{model}`` returns. Flag and bounded
-        nodes carry ``supported`` as a real field, but enum/mode nodes derive it
-        from ``mode`` (a Python property, absent from ``model_dump``). This method
-        adds the derived boolean to every capability node and every present
-        container below the root, so a client never has to special-case shapes
-        or know the ``"none"``/``"unsupported"`` sentinels (enum/mode nodes'
-        ``supported`` is server-injected). The root object itself carries no
-        ``supported`` key (it is the container of all modes, not a capability),
-        and neither does a ``constraints`` submodel, which is not a capability
-        node; an absent mode domain serializes as ``null`` (fail-closed). A raw
-        ``x_*`` dict gets ``supported`` only when it carries ``supported`` or
-        ``mode``. Every typed capability node and constraint submodel also
-        carries its ``role`` field. A container carries none, and a raw ``x_*``
-        node carries one only when its declaration does.
+        Use this method to include calculated support for groups and mode choices. A Pydantic dump
+        alone can omit those values. Keep extra ``supported`` keys off the root and constraint
+        objects. The serializer can preserve them there even though the protocol gives them no
+        meaning.
 
         Returns:
-            The capability JSON document: ``supported`` on every capability
-            node and present container below the root, none on the root or on
-            a ``constraints`` submodel, and ``null`` for an absent mode domain.
+            A nested dictionary with missing modes set to ``None``, support and roles on standard
+            capability nodes, and limits under ``constraints``. Unknown JSON fields survive.
+            Extension dictionaries with ``supported`` or ``mode`` get a boolean ``supported``
+            value.
         """
         return cast("dict[str, Any]", _to_canonical(self, inject_supported=False))
 
