@@ -25,7 +25,7 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/content/app-developers/discover-and-use.md` | 選用與切換模型 | 音訊、參數、輸出擠在一起 | 保留發現和能力查詢，另寫請求與結果 | 待核 |
+| `docs/content/app-developers/discover-and-use.md` | 選用與切換模型 | 音訊、參數、輸出擠在一起 | 原址保留 §1、§2、§5，設定、音訊、結果各有專頁，§7 接串流教學 | 兩個辨識引擎切換實測與註冊表測試 |
 | `docs/content/app-developers/errors.md` | 定位失敗 | 先列類別，缺少症狀 | 按階段導向處置及完整例外參考 | 待核 |
 | `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 先跑範例，另述事件與工作階段 | 待核 |
 | `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 可安裝的最小專案，另述實作與串流 | 待核 |
@@ -176,3 +176,5 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/app-developers/model-files.md` | 部署和下載（原選用指南 §2 和工件參考前七節） | 捕捉錯誤後未傳回，未顯示新動作 | 依實際操作順序區分檢查、取得、重試和離線 | 十種情境、四種計數及真實外掛禁下載均已驗證 |
 | `docs/content/app-developers/audio.md` | 音訊輸入（原選用指南 §3） | 檔案、PCM 和網址未分清 | 六種表示、前置檢查與能力邊界 | 五種本機輸入和遠端路徑判斷，478 項測試 |
+| `docs/content/app-developers/request-options.md` | 每次請求（原選用指南 §4、§5） | 原選定引擎無法執行整組參數 | 依功能查能力與限制，明列例外 | 七種請求各試兩種策略，測試引擎跑全文 |
+| `docs/content/app-developers/results.md` | 讀取結果、輸出字幕（原選用指南 §6） | 型別複本、字幕失敗前就覆寫檔案 | 以雙人對話示範欄位和輸出 | SRT 測試及 Chromium 實際讀取兩條 WebVTT |

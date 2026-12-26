@@ -1,196 +1,110 @@
 ---
-title: "Discover & Use"
+title: Choose and switch models
+description: List installed presets, inspect an engine before loading it, and check which features an instance supports.
 ---
 
-# Discover and use an engine (app developers)
+# Choose and switch models {#discover-and-use-an-engine-app-developers}
 
-> Authoritative reference: [`docs/content/specification/protocol.md`](../specification/protocol.md). This guide shows the common app-developer flow on the current API.
+Suppose your application lets someone pick a recognizer for a recording. You can list the choices without importing any plugins. Load the plugin they select, check its settings, then create an engine for that selection.
 
-## 1. Discover installed engines
+The examples build on one another and use the plugin from the [first transcription](../quickstart.md).
 
-Engines are pip-installable plugins discovered via entry points — zero config.
+## List installed models {#1-discover-installed-engines}
 
 ```python
 from standard_asr import discover_models
 
 registry = discover_models()
-for name in registry.names():
-    spec = registry.spec(name)
-    print(name, spec.engine_id, spec.model_name)
+for key in registry.names():
+    spec = registry.spec(key)
+    print(key, spec.engine_id, spec.model_name)
 ```
 
-## 2. Create an engine
+A model key such as `faster-whisper/tiny` selects a preset. Use the whole key as the value in your picker. Display the engine ID and preset name separately if you want to group choices by engine. The default preset, when present, has an empty name and a key like `example/`.
 
-```python
-engine = registry.create("faster-whisper/large-v3", device="cpu")
-```
+`registry.names()` returns a sorted list. `registry.keys_by_engine("faster-whisper")` limits the list to one engine. Run `discover_models()` again to refresh the registry after an installation. An empty list means there are no registered models in this environment. [Check your Python environment](../installation.md#verify) if you expected to find one.
 
-`create()` also verifies the plugin and this core share a protocol generation, so a stale installation fails here with a typed `ProtocolCompatibilityError` naming the fix. If you obtain an engine some other way -- direct construction, your own loader, dependency injection -- run that check yourself once before using the object:
+By default, discovery warns about malformed entries and skips them. For a duplicate key, it warns and keeps the first entry. Do not rely on that order. If `registry.shadowed_engine_ids` contains the engine ID you want, resolve the conflicting installations before using it. Use `discover_models(strict=True)` to reject malformed entries and engine IDs claimed by multiple distributions. See the [naming rules](../engine-authors/plugin-entry-points.md#naming-rules).
+
+## Inspect a model before asking for settings {#inspect-declarations}
 
 ```python
 from standard_asr import require_engine_protocol
 
-require_engine_protocol(engine)  # raises ProtocolCompatibilityError on a mismatch
+key = "faster-whisper/tiny"
+engine_class = registry.engine_class(key)
+properties = require_engine_protocol(engine_class)
+declared = engine_class.declared_capabilities
+
+print(properties.selectable_languages)
+print(declared.supports("batch"))
+print(declared.can_request("batch.word_timestamps"))
+
+schema = registry.config_schema(key)
+if schema is not None:
+    print(sorted(schema.get("properties", {})))
 ```
 
-### Inspect and acquire inference artifacts
+`engine_class()` imports the plugin and resolves the class. Before interpreting the class's declarations, call `require_engine_protocol()`. It returns the checked properties or raises an error such as `ProtocolCompatibilityError`. Listing the key alone cannot detect an incompatible plugin.
 
-Use the configured engine to [check and download model files](./model-files.md). A model can appear in the registry before you have the weights or permission to download them.
+`config_schema()` checks compatibility itself. It returns JSON Schema or `None` when the engine declares no configuration type. Use the schema to build a settings form before creating an engine that requires credentials. Treat `writeOnly` password fields as secrets. Never log the form values.
 
-For local files, uploads, samples, or remote references, [choose an audio input](./audio.md).
-
-## 4. Per-request parameters (portable + escape hatch)
+## Create the selected engine {#2-create-an-engine}
 
 ```python
-from standard_asr import DIARIZE, RuntimeParams, WordTimestampGranularity
-
-result = engine.transcribe(
-    "meeting.mp3",
-    RuntimeParams(
-        language="en",  # or "auto"
-        word_timestamps=WordTimestampGranularity.WORD,
-        diarization=DIARIZE,  # "who said what" (presence = enable)
-        prompt="Q3 budget review.",  # free-text guidance
-        phrase_hints=["Anthropic", "Claude"],  # term boosting
-    ),
-)
+engine = registry.create(key, device="cpu")
 ```
 
-`diarization` is an on/off request marker: pass `DIARIZE` (or `DiarizationRequest()`) to enable it, leave it `None` to skip it. Gate it first with `engine.supports("batch.diarization")`.
+This plugin accepts `device`. Check the next plugin's schema before reusing that setting. Configuration belongs to the instance. Keep that instance for subsequent recordings with the same settings. Create another when the user changes the model or its configuration.
 
-Engine-specific options go through `provider_params` (typed, swap-safe — passing the wrong engine's params raises `InvalidProviderParamError`).
+`registry.create()` checks the engine's protocol version. If an application accepts an engine directly, for example through dependency injection, call `require_engine_protocol(engine)` before using it. See the [version checks](../specification/protocol-version.md#version-create).
 
-## 5. Check capabilities before relying on a feature
+Construction does not load the weights. [Check the files](./model-files.md) before starting a job if a download would be disruptive.
+
+## Check what this instance can do {#5-check-capabilities-before-relying-on-a-feature}
+
+The class describes the most the engine can offer. An instance can support less. For example, a plugin might provide speaker labels only with a particular configuration. To enable a control, check that the feature takes a request and that the selected instance supports it.
 
 ```python
-if engine.supports("batch.word_timestamps"):
-    ...
+path = "batch.diarization"
+offer_speaker_labels = declared.can_request(path) and engine.supports(path)
+print("Offer speaker labels:", offer_speaker_labels)
+print("Accepts live audio:", engine.supports("streaming_input"))
 ```
 
-Missing capabilities are **fail-closed** (`supports(...)` returns `False`).
+Use the full path. Support for `batch.guidance` tells you the group exists. Check `batch.guidance.prompt` to decide whether to offer a prompt. A missing path returns false. If a query surprises you, check the spelling against the [capability paths](../specification/capabilities.md#requestable-paths).
 
-`supports()` tells you the engine has a feature, not that you can ask for it. For example, `supports("streaming.re_segments")` is `True` for an engine that may replace segments it already sent, and no parameter asks for that. The capability tree tells the cases apart: each standard capability node, and each `constraints` submodel, states a role, which says what it is for.
+`declared.role_at(path)` explains what the path means.
 
-- `"requestable"`: a feature you can ask for in a request through one `RuntimeParams` field, such as `batch.diarization` (the `diarization` field) or `batch.word_timestamps` (the `word_timestamps` field).
-- `"trait"`: a property, a behavior, or a promise of the engine that no standard `RuntimeParams` field requests, such as `streaming_input` (the engine accepts incremental audio), `streaming.emits_partials` (it sends interim results), `streaming.finality_level` (a promise about `final` events), or `batch.diarization.always_on` (it applies diarization to every request, so speaker labels can appear when you did not ask for them). A supported trait tells you a fact and gives you nothing to ask for.
-- `"constraints"`: the machine-checkable bounds of one requestable feature, held in its `constraints` submodel. Under each mode, `language.candidate_languages.constraints.max` is how many candidate languages a request may list, and `guidance.prompt.constraints.max_tokens` is the most tokens a prompt may have, checked against an estimated count. `guidance.phrase_hints.constraints` holds `max_terms`, `max_chars_per_term`, and `max_words_per_term`: the most terms a request may list, and the most characters and words per term. `diarization.constraints` holds `max_speakers`.
+- A `requestable` feature maps to a request option. It can still have limits. For [timestamps](./request-options.md#timestamps), check whether the engine can time words, segments, or characters.
+- A `trait` such as `streaming.re_segments` describes what the engine might do. If it can replace earlier segments, the display must handle replacements. There is no request switch for that behavior.
+- A `constraints` object describes bounds, such as how many phrase hints you can send. Groups and missing paths have no role.
 
-A container, which only groups nodes (such as `batch`), states no role. Two queries read the roles. `can_request(path)` is `True` only for a supported requestable node: a standard feature, which you request through its `RuntimeParams` field, or a vendor's `x_*` feature, which you request through `provider_params`. `role_at(path)` returns `"requestable"`, `"trait"`, `"constraints"`, or `None`. `None` means the path states no role. That is the answer for a container, for a missing path, and for an `x_*` node that does not state a role. Both queries are methods of the capability tree, `Capabilities`, not of the engine. Call them on `engine.declared_capabilities`, or on `registry.engine_class(key).declared_capabilities` before you create the engine. A configured engine can support less than its class declares, and `engine.supports(path)` answers for the configured engine, so also check it before you send the request. The configured engine keeps each node's role, so the two answers together tell you whether this engine accepts the request.
+An experimental `x_*` feature can omit the role. If the engine marks it as requestable, follow that plugin's instructions for [engine-specific parameters](./request-options.md#provider-options).
 
-## 6. Use the transcription result
+## Switch without reusing the previous settings {#switch}
 
-### What you get
-
-`transcribe()` returns a `TranscriptionResult`, and so does a streaming session's `result()`. The data type is the same for batch and streaming. It is also the same for every engine, whatever its capabilities. `text` is the only required field; any other field the engine cannot give is `None`, except `diagnostics` and `extra`, which default to empty.
+Pass the new key where you make the engine. Keep the code that consumes the result. This example accepts either a different preset or a different engine.
 
 ```python
-class TranscriptionResult:
-    text: str  # the whole transcript, required
-    detected_language: str | None = None  # BCP-47 tag, in auto mode
-    language_confidence: float | None = None  # 0 to 1
-    duration: float | None = None  # audio length in seconds
-    segments: list[Segment] | None = None  # in reading order
-    words: list[Word] | None = None  # every Word, in segment order
-    channels: list[ChannelResult] | None = None  # one entry per channel
-    diagnostics: list[Diagnostic] = []  # non-fatal reports
-    extra: dict[str, JsonValue] = {}  # engine-specific data
+from standard_asr import AudioPath, finalize_result
+from standard_asr.audio.negotiation import can_accept
 
 
-class Segment:
-    start: float | None  # must be given; None if not measured
-    end: float | None  # must be given; None if not measured
-    text: str  # includes its boundary spaces
-    words: list[Word] | None = None  # this segment's own words
-    speaker: str | None = None
-    channel: int | None = None
-    avg_logprob: float | None = None
-    no_speech_prob: float | None = None
-    temperature: float | None = None
-    compression_ratio: float | None = None
-    extra: dict[str, JsonValue] = {}
+def transcribe_file(model_key, filename, **settings):
+    selected = registry.create(model_key, **settings)
+    if not selected.supports("batch"):
+        raise ValueError(f"{model_key} cannot transcribe in batch mode.")
+    audio = AudioPath(filename)
+    if not can_accept(audio, selected.properties.accepted_input):
+        raise ValueError(f"{model_key} cannot accept a local file.")
+    return finalize_result(selected.transcribe(audio))
 
 
-class Word:
-    start: float  # seconds
-    end: float  # seconds
-    text: str
-    probability: float | None = None  # 0 to 1
-    logprob: float | None = None
-    speaker: str | None = None
-    channel: int | None = None
-    extra: dict[str, JsonValue] = {}
-
-
-class ChannelResult:
-    channel: int  # channel index
-    text: str
-    segments: list[Segment] | None = None
-    words: list[Word] | None = None
-
-
-class Diagnostic:
-    level: Literal["info", "warning"] = "info"
-    code: str  # stable, such as "flat_words_missing"
-    message: str
-    param: str | None = None  # the parameter concerned
-    provided: JsonValue = None  # the value the application gave
-    effective: JsonValue = None  # the value that took effect
+result = transcribe_file(key, "speech.wav", device="cpu")
+print(result.text)
 ```
 
-### Which field does what
+To try `faster-whisper/base`, [check its files](./model-files.md) first and pass that key to `transcribe_file`. It has its own weights. A different engine may need credentials or send audio to a remote service. Check those requirements before switching, especially for private recordings.
 
-Read `text` for the transcript. Read `segments` for subtitles and timelines; `to_srt(result)` and `to_vtt(result)` render the top-level segments. A segment renders as a visible cue only if it carries a measured `start`/`end` span. Some engines omit timestamps, so check `seg.timestamp_status`. The span must also survive the output grid: a span that rounds to zero milliseconds fails, because players silently drop `T --> T` cues. When a segment cannot render, the renderers raise `SubtitleRenderingError`. They do not silently drop text, hide text, or fabricate timing. To choose the loss yourself, pass `on_unrenderable="omit"` to keep only the renderable cues, or `"collapse"` for one whole-text cue.
-
-```python
-from standard_asr import to_srt, to_vtt
-
-with open("out.srt", "w", encoding="utf-8") as f:
-    f.write(to_srt(result))
-```
-
-`segment.speaker` carries the speaker label when diarization was requested and supported, and `word.speaker` carries a word's own label. Engines whose diarization is `always_on` may label speakers even without a request. A `None` label means "not attributed", never "unsupported" — capabilities answer support.
-
-Read `words` for word-level timing. Use `channels` to read one audio channel at a time, such as one side of a two-channel call. The top level merges every channel, so an application that ignores `channels` loses nothing.
-
-### What a missing field means
-
-A field that is `None` was not requested or does not apply. A field that is `[]` was requested and is empty, as for silence. In streaming, `session.result()` has `words=None` when none of its segments carries a `words` list, even in a silent session that requested word timestamps. Whether the engine supports a feature is a question for its capabilities (section 5). Do not rebuild one field from another: make no segments from word times, and no word times from a segment's span. The standard layer does neither, because only the engine knows which words belong to a segment.
-
-### How the fields relate
-
-The result's own `words` and each segment's `words` hold the same `Word` values. The result's list follows segment order, not a time merge across channels. A segment may leave its `words` as `None`. A word whose `speaker` is `None` takes its segment's `speaker`, but no list fills that in. So a word's speaker is `word.speaker` when that is not `None`, and otherwise the `speaker` of the segment that holds the word. Find the word in its segment's `words`, and do not guess its segment from timestamps. If the segments carry no `words`, the result does not say which segment holds a word. Each channel's `segments` and `words` are the top-level ones of that channel, with the same values.
-
-### What `result.diagnostics` tells you
-
-`result.diagnostics` holds non-fatal reports: lossy conversions, dropped parameters, and problems with the result itself. Log or show the `warning` entries, and key any handling on `code`, as [Errors & diagnostics](./errors.md) describes. Two codes concern the fields above. Each appears once for the top level and once for each channel with the problem:
-
-- `text_segments_mismatch`: the engine's `text` is not its segment texts joined. Both reach you unchanged, so `text` and the subtitles can differ.
-- `flat_words_missing`: the engine left `words` as `None` beside segments that carry `words`. The standard layer filled `words` from those segments where it could, and the message says so.
-
-For an engine that does not derive from `EngineBase`, the standard layer attaches neither diagnostic and fills nothing. Call `finalize_result()` on each result, as the reference server's batch endpoints and `standard-asr transcribe` do. A result that already went through it comes back unchanged, so you can call it on every result:
-
-```python
-from standard_asr import finalize_result
-
-result = finalize_result(engine.transcribe("meeting.mp3"))
-```
-
-[Spec TR.1 and TR.4](../specification/protocol.md#transcription-result) state these rules, and the [API reference](../reference/results.md) documents each field.
-
-## 7. Streaming
-
-```python
-fmt = engine.recommended_wire_format()  # the engine's preferred PCM wire format
-async with engine.start_transcription(audio_format=fmt) as session:
-    session.feed(microphone)
-    async for event in session:
-        if event.type == "partial":
-            show(event.segment_id, event.text)
-        elif event.type == "final":
-            commit(event.segment_id, event.text)
-        elif event.type == "supersede":
-            for old in event.old_ids:
-                remove(old)
-```
-
-A synchronous bridge (`SyncSession`) is available if you cannot use `async`.
+`can_accept()` checks for a conversion path. It cannot tell whether a file exists or a decoder understands its contents. See [audio inputs](./audio.md) for other ways to supply audio. `finalize_result()` checks the result even when the engine implements the protocol directly. Read [results and subtitles](./results.md) for what to do with diagnostics.

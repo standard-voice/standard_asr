@@ -23,8 +23,18 @@ from standard_asr.engine import (
     DeclaredEngineMetadata,
     DeviceConfigMixin,
     EngineBase,
+    GuidanceCapabilities,
     InputKind,
+    LanguageCapabilities,
+    LanguageConfigMixin,
+    LanguageOverrideCapability,
+    PhraseHintsCapability,
     PreparedAudio,
+    PromptCapability,
+    Segment,
+    Word,
+    WordTimestampGranularity,
+    WordTimestampsCapability,
 )
 from standard_asr.plugins import discovery
 
@@ -36,8 +46,9 @@ def _examples(path: str) -> list[str]:
     return re.findall(r"```python\n(.*?)```", source, re.DOTALL)
 
 
-class _Config(DeviceConfigMixin, BaseConfig[Literal["faster-whisper"]]):
+class _Config(LanguageConfigMixin, DeviceConfigMixin, BaseConfig[Literal["faster-whisper"]]):
     engine: Literal["faster-whisper"] = "faster-whisper"
+    default_language: str | None = "auto"
 
 
 class SampleEngine(EngineBase):
@@ -50,10 +61,24 @@ class SampleEngine(EngineBase):
         accepted_input={InputKind.ARRAY},
         accepted_sample_rates=[16000],
         native_sample_rate=16000,
-        selectable_languages=[],
+        selectable_languages=["auto", "en", "es"],
+        detectable_languages=["en", "es"],
     )
     config_type: ClassVar[type[BaseConfig[str]] | None] = _Config
-    declared_capabilities: ClassVar[Capabilities] = Capabilities(batch=BatchCapabilities())
+    declared_capabilities: ClassVar[Capabilities] = Capabilities(
+        batch=BatchCapabilities(
+            language=LanguageCapabilities(
+                runtime_override=LanguageOverrideCapability(supported=True)
+            ),
+            word_timestamps=WordTimestampsCapability(
+                supported=True, granularities=["word", "segment"]
+            ),
+            guidance=GuidanceCapabilities(
+                prompt=PromptCapability(supported=True),
+                phrase_hints=PhraseHintsCapability(supported=True),
+            ),
+        )
+    )
     declared_metadata: ClassVar[DeclaredEngineMetadata] = DeclaredEngineMetadata(
         artifacts=NO_ARTIFACT_LIFECYCLE
     )
@@ -63,7 +88,18 @@ class SampleEngine(EngineBase):
 
     def _transcribe(self, prepared: PreparedAudio, params: RuntimeParams) -> TranscriptionResult:
         assert prepared.array is not None
-        return TranscriptionResult(text=f"Decoded {prepared.array.size} samples")
+        text = f"Decoded {prepared.array.size} samples"
+        if params.word_timestamps is None:
+            return TranscriptionResult(text=text)
+        duration = prepared.array.size / 16000
+        words = None
+        if params.word_timestamps == WordTimestampGranularity.WORD:
+            words = [
+                Word(start=i * duration / 3, end=(i + 1) * duration / 3, text=word)
+                for i, word in enumerate(text.split())
+            ]
+        segment = Segment(start=0, end=duration, text=text, words=words)
+        return TranscriptionResult(text=text, segments=[segment], words=words)
 
 
 @pytest.fixture
@@ -183,3 +219,47 @@ def test_audio_examples_use_the_original_recording(recording: None) -> None:
     assert example["engine"].transcribe(pcm).text == "Decoded 16000 samples"
     for name in ("url", "obj"):
         assert not example["can_accept"](example[name], example["accepted"])
+
+
+def test_request_options_match_the_selected_model(recording: None) -> None:
+    from standard_asr import DIARIZE, UnsupportedFeatureError
+
+    example = _run_guide("request-options")
+    assert not example["can_limit"]
+    assert [w.text for w in example["timed_result"].words] == ["Decoded", "16000", "samples"]
+    assert example["request"].diarization is None
+    engine = example["engine"]
+    assert engine.transcribe("speech.wav", example["meeting"]).text == "Decoded 16000 samples"
+    with pytest.raises(UnsupportedFeatureError):
+        engine.transcribe("speech.wav", RuntimeParams(diarization=DIARIZE))
+    result = engine.transcribe(
+        "speech.wav", RuntimeParams(language="auto", candidate_languages=example["choices"])
+    )
+    assert any(d.code == "candidate_languages_ignored" for d in result.diagnostics)
+
+    optional = example["registry"].create(example["key"], device="cpu", strict=False)
+    result = optional.transcribe("speech.wav", RuntimeParams(diarization=DIARIZE))
+    assert any(d.code == "unsupported_parameter_ignored" for d in result.diagnostics)
+
+
+def test_selection_and_switching(recording: None) -> None:
+    example = _run_guide("discover-and-use")
+    assert example["registry"].names() == ["faster-whisper/tiny"]
+    assert "device" in example["schema"]["properties"]
+    assert not example["offer_speaker_labels"]
+    assert example["result"].text == "Decoded 16000 samples"
+
+
+def test_subtitles_keep_the_text_and_label_only_webvtt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    example = _run_guide("results")
+    assert capsys.readouterr().out.splitlines() == ["Ready? Yes.", "A Ready", "B Yes"]
+    assert example["first"].speaker is None
+    assert example["result"] == example["checked"]
+    srt = (tmp_path / "speech.srt").read_text(encoding="utf-8")
+    vtt = (tmp_path / "speech.vtt").read_text(encoding="utf-8")
+    assert "00:00:00,000 --> 00:00:00,500\nReady?" in srt
+    assert "00:00:00,700 --> 00:00:01,000\nYes." in srt
+    assert "<v A>Ready?" in vtt and "<v B>Yes." in vtt

@@ -131,6 +131,15 @@
     "progress": "/docs/app-developers/model-files/#progress"
   },
   "/docs/app-developers/discover-and-use": {
-    "3-pass-audio--whatever-you-have": "/docs/app-developers/audio/#audio-inputs"
+    "3-pass-audio--whatever-you-have": "/docs/app-developers/audio/#audio-inputs",
+    "inspect-and-acquire-inference-artifacts": "/docs/app-developers/model-files/#inspect",
+    "4-per-request-parameters-portable--escape-hatch": "/docs/app-developers/request-options/#request-options",
+    "6-use-the-transcription-result": "/docs/app-developers/results/#results",
+    "what-you-get": "/docs/app-developers/results/#fields",
+    "which-field-does-what": "/docs/app-developers/results/#fields",
+    "what-a-missing-field-means": "/docs/app-developers/results/#missing",
+    "how-the-fields-relate": "/docs/app-developers/results/#speakers",
+    "what-resultdiagnostics-tells-you": "/docs/app-developers/results/#diagnostics",
+    "7-streaming": "/docs/app-developers/streaming/#opening-a-session"
   }
 }

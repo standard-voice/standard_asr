@@ -5,6 +5,8 @@
     "discover-and-use",
     "model-files",
     "audio",
+    "request-options",
+    "results",
     "streaming",
     "errors",
     "..."
