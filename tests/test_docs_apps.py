@@ -685,6 +685,39 @@ def test_home_page_replays_a_correction_in_the_middle_of_a_caption() -> None:
     assert reducer.result().text == captions[-1]
 
 
+def test_streaming_spec_examples_agree_on_the_surviving_words(recording: None) -> None:
+    engine = SampleEngine()
+    _, captions, update, transcribe = _examples("specification/streaming.md")
+    _, bridge = _examples("specification/streaming-sessions.md")
+    example: dict[str, Any] = {}
+    for code in (captions, update, transcribe, bridge):
+        exec(code, example)
+    with wave.open("speech.wav", "rb") as source:
+        chunks = list(iter(lambda: source.readframes(1600), b""))
+
+    displayed: list[str] = []
+    errors: list[TranscriptionEvent] = []
+    live, _ = asyncio.run(example["captions"](engine, chunks, displayed.append, errors.append))
+    assert displayed[-2:] == ["Coffee now. Or", "Coffee now."]
+    assert [event.code for event in errors] == ["content_lost"]
+
+    events: list[TranscriptionEvent] = []
+    whole, _ = asyncio.run(example["transcribe_file"](engine, "speech.wav", events.append))
+    collected: list[TranscriptionEvent] = []
+    session = engine.start_transcription(audio_format=engine.recommended_wire_format())
+    sync, _ = example["run_session"](session, chunks, collected.append)
+    assert collected == events
+    assert live == whole == sync
+    assert live.text == displayed[-1]
+
+    acted: dict[str, str] = {}
+    canceled: list[str] = []
+    for event in events:
+        example["update_work"](acted, event, print, canceled.append)
+    assert acted == {"b": " now.", "c": "Coffee"}
+    assert canceled == ["a"]
+
+
 def test_session_controls_receive_the_same_events(recording: None) -> None:
     from standard_asr import discover_models
 

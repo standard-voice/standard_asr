@@ -6,10 +6,13 @@
 from __future__ import annotations
 
 import re
+from inspect import signature
 from itertools import combinations
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import pytest
 
 from standard_asr.audio.input import (
     AudioArray,
@@ -25,6 +28,47 @@ from standard_asr.audio.negotiation import ConversionPlan, NoViablePath, can_acc
 from standard_asr.engine import BatchCapabilities, Capabilities, StreamingCapabilities
 
 _SPEC = Path(__file__).resolve().parents[1] / "docs" / "content" / "specification"
+
+
+def _snippets(page: str) -> list[str]:
+    text = (_SPEC / page).read_text(encoding="utf-8")
+    return re.findall(r"```python\n(.*?)```", text, re.DOTALL)
+
+
+def test_config_and_request_examples(capsys: pytest.CaptureFixture[str]) -> None:
+    from standard_asr import RuntimeParams
+
+    # Compile the examples as standalone programs so Pydantic can resolve the
+    # types in the snippet without this module's future annotations import.
+    (code,) = _snippets("init-config.md")
+    env: dict[str, Any] = {}
+    exec(compile(code, "init-config.md", "exec", dont_inherit=True), env)
+    schema = env["Config"].model_json_schema()
+    assert "key" in schema["required"]
+    assert schema["properties"]["key"]["secret"] is True
+
+    for code in _snippets("runtime-parameters.md"):
+        env = {}
+        exec(compile(code, "runtime-parameters.md", "exec", dont_inherit=True), env)
+        assert isinstance(env["request"], RuntimeParams)
+    assert capsys.readouterr().out == "Pass BasicParams to this engine.\n"
+
+
+def test_capability_and_event_examples() -> None:
+    for page in ("capabilities.md", "streaming-events.md", "streaming-segments.md"):
+        (code,) = _snippets(page)
+        exec(compile(code, page, "exec", dont_inherit=True), {})
+
+
+def test_start_transcription_signature() -> None:
+    from standard_asr import StandardASR
+    from standard_asr.engine import EngineBase
+
+    env: dict[str, Any] = {}
+    exec(_snippets("streaming.md")[0], env)
+    documented = signature(env["start_transcription"])
+    assert documented == signature(StandardASR.start_transcription)
+    assert documented == signature(EngineBase.start_transcription)
 
 
 def test_audio_negotiation_matches_ai_r3() -> None:
@@ -100,6 +144,7 @@ def test_result_fields_and_examples_match_tr() -> None:
     names = re.findall(r"^\| `([a-z_]+)` \|", fields, re.MULTILINE)
     assert len(names) == len(set(names))
     assert set(names) == set(TranscriptionResult.model_fields)
+    join_rule = _snippets("transcription-result.md")[0]
     for anchor in ("channel-views", "cue-escaping"):
         section = page.split("{#" + anchor + "}", 1)[1].split("\n##", 1)[0]
         code = re.search(r"```python\n(.*?)```", section, re.DOTALL)
@@ -110,6 +155,9 @@ def test_result_fields_and_examples_match_tr() -> None:
         assert isinstance(result, TranscriptionResult)
         assert not finalize_result(result).diagnostics
         assert bool(result.channels) == (anchor == "channel-views")
+        for view in [result, *(result.channels or [])]:
+            assert eval(join_rule, {"result": view})
+            assert not eval(join_rule, {"result": view.model_copy(update={"text": "wrong"})})
 
 
 def test_streaming_capability_checks_cover_every_diagnostic_code() -> None:
@@ -142,10 +190,9 @@ def test_streaming_event_tables_cover_all_types_and_fields() -> None:
 
 
 def test_stream_deadlines_match_the_default_session() -> None:
-    from inspect import signature
-
     from standard_asr import StreamDeadlines, TranscriptionSession
 
+    exec(_snippets("streaming-sessions.md")[0], {})
     page = (_SPEC / "streaming-sessions.md").read_text(encoding="utf-8")
     section = page.split("{#stream-deadlines}", 1)[1].split("\n#### ", 1)[0]
     rows = re.findall(r"^\| `([a-z_]+)` \| ([^|]+) \|", section, re.MULTILINE)
