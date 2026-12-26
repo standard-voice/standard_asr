@@ -3,177 +3,197 @@
 
 # Writing standard
 
-Write so a reader understands the behavior and can act on it without reading the implementation. Your reader knows software and has never seen this project. Give them the facts they need, in the order they need them.
+Write for someone who knows software and has just met Standard ASR. They should be able to predict what a call does and decide what to do next without reading the implementation.
 
-Accuracy comes before style: no writing preference justifies changing a fact, hiding a limit, or respelling an identifier. When a writing rule meets a code fact, the code fact wins.
+For example, a caller passes a URL and gets a local file error. Explain the rule and show the fix.
 
-This file governs English writing here and wins wherever it differs from the baseline, the vendored `errata-ai/Google` Vale package under `.vale/styles/Google`, which checks part of the Google developer documentation style guide. The appendix lists every rule in that package. Where neither settles a choice, match what the surrounding text does.
+> `transcribe()` treats a plain string as a local file path, even if it starts with `https://`. To pass a URL, wrap it in `AudioUrl`.
+
+A style preference can never justify changing a fact, dropping a condition, or changing the spelling of an identifier. [Check the source of the claim](#check-facts-and-changes-in-meaning) first. For questions of style, use this file, then the [pinned Google rules](#appendix-the-pinned-baseline-rule-by-rule), then the surrounding text.
 
 ## Scope
 
-This standard covers:
+Apply this standard to the English a reader encounters in these places.
 
-- Docstrings, comments, and assertion messages in `src/` and `tests/`.
-- English comments in the rest of the repository, including scripts, workflows, and configuration files.
-- Text the library or the toolchain shows a person: errors, logs, warnings, diagnostics, CLI help, schema descriptions, server messages. What matters is where a string ends up, not where it is written, so an argument to `raise`, a `Field(description=...)`, and a WebSocket message frame all count.
-- English Markdown under `docs/`, except `docs/internal/` and `docs/site/`.
-- The root documents `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `RELEASING.md`, `TERMINOLOGY.md`, this file, and new `CHANGELOG.md` entries.
-- What you write for this project on GitHub: issues and their comments, pull request descriptions, and commit messages.
+- In `src/` and `tests/`, cover docstrings, comments, and assertion messages. Review English comments everywhere else too, including scripts, workflows, and configuration files.
+- In the library and tools, follow the message to the person who reads it. Errors, logs, warnings, diagnostics, CLI help, schema descriptions, and server messages count. Look inside `raise` statements, `Field(description=...)`, and WebSocket frames.
+- In `docs/`, cover English Markdown outside `docs/internal/` and `docs/site/`. The [website](docs/site/README.md) has its own code conventions. Review the English the site renders, including examples on the home page.
+- At the root, cover `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `RELEASING.md`, `TERMINOLOGY.md`, this file, and new `CHANGELOG.md` entries.
+- On GitHub, cover issues, comments, pull request descriptions, and commit messages.
 
-`README.md`, `docs/content/index.md`, the part of `AGENTS.md` above its first `##` section, and the home page rendered from `docs/site/app/(home)/page.tsx` are the project's **front-door surfaces**: the first thing a reader meets. They may use a longer sentence and a settled figure of speech such as "USB-C for ASR", and the claim underneath still has to be true. The site is its own program with its own rules ([`docs/site/README.md`](docs/site/README.md)): this standard reaches the English it renders, not its code, and review is what checks that.
+Four places introduce the project. They are `README.md`, `docs/content/index.md`, the opening of `AGENTS.md` before the first `##` heading, and the home page in `docs/site/app/(home)/page.tsx`. These front-door surfaces may use longer sentences, contractions, and a familiar figure of speech such as “USB-C for ASR”. Make the claim testable. For instance, show which part of an application stays the same after someone installs a second plugin.
 
-Outside this standard: Chinese documents, the working notes under `docs/internal/` and `work/`, license text, SPDX headers, and the `CHANGELOG.md` entries written before it. Keep a Chinese document in Chinese unless someone approves the translation; a wrong translation of a specification is worse than a late one. The writing rules in [`AGENTS.md`](AGENTS.md#writing) still cover every line you add to one.
-
-Scope and tool coverage are different questions. "Enforcement" says what each tool reads. Text no tool reaches is governed all the same.
+This standard excludes license text, SPDX headers, working notes under `docs/internal/` and `work/`, older changelog entries that predate the standard, and Chinese documents. Keep Chinese documents in Chinese unless a translation has been approved. A translation error can change a rule of the protocol. Apply the [repository writing rules](AGENTS.md#writing) to every line you add.
 
 ## Three tiers
 
-Read the three tiers in order and stop at the first that matches.
+Use the first case that fits.
 
-1. **Exact text.** Identifiers, literal values, cross-reference targets such as a `:class:` role, code spans, fenced blocks, and the lines of an example — the `>>>` and `...` lines and the expected output — keep their exact characters, and a wording pass never touches them. A `#` comment inside an example is the one exception: tier 2 claims it. Correct a wrong example as a deliberate change: run it again and update what its output shows. If a check flags words inside an example, fix the code the example runs; never edit expected output to quiet a checker.
-2. **Comments.** A comment gives the reason, the constraint, or the consequence a reader cannot see in the code beside it. Do not restate the code, and keep the comment next to what it explains. A tool directive such as `# noqa` or `# pragma: no cover` keeps the exact syntax the tool needs; words you add around it are an ordinary comment. A comment inside an example is a comment too: edit it here, then run the example again.
-3. **Everything else.** The rest of this file applies in full. This tier is the default, so anything the first two do not claim lands here: every docstring, public or private, every string a person can see, and every governed Markdown file.
+1. **Exact text.** Preserve identifiers, literal values, cross-reference targets such as a `:class:` role, code spans, fenced blocks, and example input and output. That includes `>>>` and `...` lines. An edit to prose leaves these alone. Correct a wrong example deliberately. Run it again and show what it printed. If the output itself needs fixing, fix the code that produced it. Never edit expected output to silence a checker. Comments inside examples follow the next rule.
+2. **Comments.** Explain a reason, a constraint, or a consequence that the code alone cannot show. Put the comment beside the relevant code. Preserve directive syntax such as `# noqa` or `# pragma: no cover`. Apply this rule to any explanation after the directive. Run an example again after editing its comments.
+3. **Other prose.** Apply the rest of this standard in full. This includes public and private docstrings, strings a person can see, and all Markdown in scope.
 
 ## Write for the reader
 
 ### Lead with the fact the reader came for
 
-Start with the behavior, the result, or the action, then the conditions and the explanation that make it usable. Put an exception next to the rule it qualifies.
+Start with the action or result. Put an exception beside the rule it qualifies. Give prerequisites before the step that needs them.
 
-Name the actor and what it does: the application supplies a parameter, the runtime checks it, the engine transcribes the audio. Use the passive voice when the actor is unknown, already named, or beside the point, and never invent one just to avoid it.
+Name the actor when it helps. The application supplies a parameter, the runtime checks it, and the engine transcribes the audio. Use the passive voice when the actor is unknown, already clear, or irrelevant. Never invent an actor to make a sentence active.
 
-Keep a sentence to one idea. Past about 25 words, look for a place to split it, and keep the long sentence only when splitting it would separate a condition from what it qualifies. Write ordinary grammar, articles included. Two surfaces may drop articles and write a fragment, because they are labels: an `argparse` `help=` string and a pydantic `Field(description=...)`, as in "List discovered models."
+Give each sentence one job. After about 25 words, look for a place to split it. Keep a longer sentence when splitting it would separate a condition from its rule. Use ordinary grammar, including articles. Two kinds of labels can use fragments or omit articles. They are `argparse` help strings and Pydantic field descriptions.
 
 ### Use terms the reader can place
 
-**One word, one meaning.** Use the term [`TERMINOLOGY.md`](TERMINOLOGY.md) gives for each concept, and none of the synonyms it forbids. Some words carry several senses here; that file lists each one, so use a listed sense and write the sentence so the reader can tell which. The controlled code vocabularies, such as the `DIAG_*` codes, live in the code that `TERMINOLOGY.md` points at. Do not rename a concept for variety.
+Use the names in [TERMINOLOGY.md](TERMINOLOGY.md). Avoid the synonyms it forbids. Some terms have several listed senses. Use only those senses and make the meaning clear in context. An engine can serve several models, for example. Calling the engine a model to vary the prose obscures that relationship.
 
-Every term is one your reader knows, one `TERMINOLOGY.md` defines, or a name in the code. Explain anything else where it first appears, or pick a plainer word for it. Naming is not explaining: say what a code name does the first time a reader meets it. Expand an acronym your reader may not know, and leave the common ones alone.
+Use words your reader knows, terms in the glossary, and names from the code. Explain an unfamiliar term at first use or choose a plainer word. Tell readers what a code name does when they first need it. Expand unfamiliar acronyms. Common ones such as API and HTTP need no introduction.
 
-Keep the exact domain word even where a general word list prefers another one; the accepted vocabulary is `.vale/styles/config/vocabularies/StandardASR/accept.txt`, and a word the checker accepts is still not a reason to make a vague or inflated claim.
+Keep the precise domain term even when a general word list suggests another word. Use the [accepted vocabulary](.vale/styles/config/vocabularies/StandardASR/accept.txt) for the checker. Review the claim even if every word passes. For a controlled vocabulary such as the `DIAG_*` codes, follow the glossary to the source in the code.
 
-Unpack a pile of nouns when the relationship between them is unclear; three nouns in a row is the soft cap. "The limit on the size of an audio frame" is easier to read than "the audio frame size limit constraint". A hyphen can tie a modifier together, but it cannot rescue an invented phrase. Keep a settled term such as *streaming* or *diarization* when that is the concept you mean.
+Three consecutive nouns are a useful upper limit. If their relationship is unclear, spell it out. Write “the limit on the size of an audio frame”. Keep established terms such as “streaming” and “diarization”. Do not join unfamiliar words with hyphens to make a term.
 
 ### Cut filler, not meaning
 
-Delete a sentence that announces an explanation, praises the design, or repeats what you just said. Replace a vague benefit with the behavior behind it. Do not manufacture jargon or slogans to make an ordinary fact sound big: "the gate is the enforcement topology for every selected-engine surface" hides the actor and the action, where "the core checks the protocol version the same way everywhere" says the thing.
+Delete sentences that announce an explanation, praise the design, or repeat a conclusion. Replace an unsupported benefit with an example a reader can check. Keep limits, uncertainties, and failure conditions. Avoid jokes, idioms, and cultural references in instructions. Describe an error in proportion to its consequences and leave out blame.
 
-Keep every qualification that affects correctness: a limit, an uncertainty, a failure. A shorter sentence that drops one is worse than the long one. Skip jokes, cultural references, and idioms in an instruction, and keep the tone level: do not blame the reader or call an ordinary error a disaster.
-
-Use a paragraph for connected reasoning, a list for steps or parallel items, and a table for a comparison. Do not turn every sentence into a bullet.
-
-Do not wrap prose at a column width; let the editor wrap it. A docstring and a comment live in code and keep the code's line length.
+Keep related ideas in a paragraph. Use a list for steps or parallel items and a table for a comparison. Let the editor wrap Markdown prose. Docstrings and comments follow the code line length.
 
 ## What each surface needs
 
 ### Docstrings
 
-Follow the Google docstring structure that `pyproject.toml` configures. Open with a short summary of what the thing does, then give what a caller needs to use it correctly: the inputs, the return value, the constraints, the side effects, and the errors. Say who owns a decision, and which rule wins, where a caller has to choose between them. Do not repeat a type annotation unless the sentence adds to it.
+A public docstring tells callers what they can rely on. Use the Google structure configured in [pyproject.toml](pyproject.toml). Open with a short summary. Explain the inputs, return value, limits, side effects, and errors. When options interact, say who decides and which rule wins. Repeat a type annotation only if you can add useful detail.
 
-Describe the promise, not the steps that implement it. A private docstring tells a maintainer what they need. A test docstring says what behavior the test pins; a test needs no docstring just to fill a template.
+For instance, a signature can tell a caller that `Segment.start` accepts `None`. The docstring explains that the caller must still supply the field and cannot supply an end time without a start.
+
+A private docstring should help the next maintainer. A test docstring describes the behavior the test protects. A test needs no docstring just to fill a template.
 
 ### Messages and instructions
 
-An error says what failed and names the input or the operation it failed on, and adds the remedy when one exists and the recipient can reach it. An instruction, a `hint=` field included, names one concrete action, usually with an imperative verb. Never invent a recovery step: when nothing can be done, say what happens instead.
+Name the operation or input that failed. Offer a remedy the recipient can actually use. If there is none, say what happens next. Give one concrete action per instruction, including a `hint=` field. An imperative verb often works well.
 
-A warning says what can go wrong, or what was lost, then what to do about it, in a tone that matches the real risk. Keep a structured diagnostic's fields and codes as they are: a better message never justifies changing the data model.
+Start a warning with the risk or loss, then explain what to do. Keep the data in a structured diagnostic intact when you edit its message. A change to its code or fields is a separate decision.
 
-Uppercase the RFC 2119 words `MUST`, `MUST NOT`, `SHOULD`, and `MAY` only in a sentence that states or quotes a rule of the specification, and make the obligated party plain. Uppercase does not make an ordinary error clearer: for a caller who made a mistake, the validator's `candidate_languages cannot contain 'auto'.` (`effective_candidate_languages`, in `src/standard_asr/contract/language.py`) is the right tone.
+Reserve the uppercase RFC 2119 words `MUST`, `MUST NOT`, `SHOULD`, and `MAY` for stating or quoting a specification rule. Name the party responsible. In an error, state the constraint directly. For example, [the language validator](src/standard_asr/contract/language.py) reports `candidate_languages cannot contain 'auto'.`
 
 ### GitHub writing
 
-Open an issue or a pull request description with the problem and the behavior it produces, and give a reader who was not in the discussion enough to reproduce or check it. Say what you verified, and where that check stops. Leave out the history of your drafts unless it explains a decision. `AGENTS.md` holds the commit rules: one logical change per commit, with a concise imperative subject.
+Start an issue or pull request with the problem and the behavior it produces. Give enough detail for someone outside the discussion to reproduce it. Say what you verified and what remains untested. Include the history of a draft only when it explains a decision.
+
+Follow [AGENTS.md](AGENTS.md#writing) for commits. Use a concise imperative subject. Keep one logical change per commit. [Cite the evidence or explain the decision](#check-facts-and-changes-in-meaning).
 
 ## Spelling and characters
 
 ### Spelling
 
-Use American spelling: `normalize`, `behavior`, `canceled` (`TERMINOLOGY.md`, "Spelling"). Never respell an identifier: the sentence says "canceled" and the symbol stays `CancelledError`. A third-party name keeps its own.
+Use [American spelling](TERMINOLOGY.md#spelling). Keep the original spelling of identifiers and third-party names. For example, “The canceled task raises `CancelledError`.”
 
 ### ASCII runtime strings
 
-Keep the fixed text the library and the toolchain emit in ASCII, so a message survives a console that cannot decode Unicode. The CLI status markers are `[OK]`, `[FAIL]`, `[WARN]`, and `[INFO]`. Data passing through is untouched: a transcript, a path, or a value quoted back to the user keeps whatever characters it has. Show such a value in a code span, which the checker does not read inside.
+Use ASCII for the fixed text the library and tools emit. This keeps messages readable on consoles with limited character support. The CLI status markers are `[OK]`, `[FAIL]`, `[WARN]`, and `[INFO]`. Preserve the original characters in transcripts, paths, and other data you quote back to a user. Show such values in code spans in documentation.
 
-Use no emoji and no pictograph in anything we write or ship. Typographic and mathematical symbols such as →, ⊆, §, ±, and × are fine in documentation, docstrings, and comments. `.vale/styles/StandardASR/Emoji.yml` holds the exact ranges the checker rejects, and it goes wider than emoji: three whole blocks of the Unicode table are out (U+2600 to U+27BF, U+2B00 to U+2BFF, U+1F000 to U+1FAFF), a plain dingbat check mark or multiplication mark (U+2715) included. Write the real multiplication sign (U+00D7) instead of the dingbat, and use the ASCII markers above for a column of passes and failures.
+Leave emoji and pictographs out of everything we write or ship. Documentation, comments, and docstrings can use typographic and mathematical symbols such as →, ⊆, §, ±, and ×.
+
+[The Vale rule](.vale/styles/StandardASR/Emoji.yml) lists individual characters and excludes three entire ranges, U+2600 to U+27BF, U+2B00 to U+2BFF, and U+1F000 to U+1FAFF. These include dingbat check marks and U+2715. Use the ASCII markers above for status and the multiplication sign U+00D7 for multiplication.
 
 ## Check facts and changes in meaning
 
-Check every claim about the code against the code, and take each fact from the source that owns it:
+Find the source that owns each claim.
 
-- The pages under `docs/content/specification/` state what the protocol, the wire API, the CLI, and the download policy require.
-- A type signature and its docstring state what the Python API promises.
-- The implementation shows what the library does; a test is evidence for the behavior it exercises.
-- `TERMINOLOGY.md` owns the terms, and points at the code that owns each controlled vocabulary.
+- [The specifications](docs/content/specification/) define the requirements for the protocol, wire API, CLI, and download policy.
+- A Python signature and its docstring define what the API promises.
+- The implementation shows what this version does. A test gives evidence for the behavior it exercises.
+- [TERMINOLOGY.md](TERMINOLOGY.md) defines the terms and points to the code that owns each controlled vocabulary.
 
-When two disagree, do not settle it by editing whichever is easiest to change. Work out which is wrong: the implementation breaks a requirement, the description is wrong, or the design needs to change. Behavior that contradicts the protocol is a defect until the protocol changes with it; landing the code does not make it the authority. A design note explains intent and never overrides the published contract.
+Check every claim about the code against the code. If the sources disagree, determine whether the description is wrong, the implementation has a defect, or the design needs a decision. A design note can explain intent. The published contract still governs. Treat code that violates the protocol as a defect until the protocol changes.
 
-Where an authority settles the change, name the defect in the commit message and cite that authority by path and line, quoting the original words where that makes the defect clear. Where none does, the change is a decision: state it and its reason, change the source that owns the fact, and carry the change into every description of it.
+If an authority settles the question, name the defect in the commit message and cite the path and line. Quote the original words when that helps. If no source settles it, state the decision and its reason. Change the source that owns the fact and update its other descriptions. An edit that only changes wording needs no such note.
 
-A wording change that keeps the meaning needs no such note. Resolve an ambiguity that affects behavior before you rewrite the claim, and never guess at a contract to make a sentence read better. Where the decision is not yours, say what the open question is, leave that text alone, and make the edits that do not depend on it; open an issue when the question outlives the change.
+Resolve ambiguity about behavior before rewriting a claim. If the decision belongs to someone else, record the open question, leave that passage alone, and continue with independent edits. Open an issue if the question outlives the change.
 
 ## Deltas from the Google guide
 
-A delta is a rule where this file overrides the baseline. Each one below names the Google rule it switches off in `.vale.ini`. Do not switch a rule back on without deleting its delta, and do not add a delta without changing `.vale.ini`.
+These choices take precedence over the [baseline](#appendix-the-pinned-baseline-rule-by-rule). Keep each exception and its setting in [.vale.ini](.vale.ini) together. Add or remove both in the same change.
 
-- **Spaced em dashes.** Write `word — word`, not `word—word`. (`Google.EmDash` off.)
-- **Logical quoting.** Punctuation goes outside the closing quote when the quoted text is an exact string, value, or message, which here it nearly always is. Never misquote a literal to move a period inside. (`Google.Quotes` off.)
-- **Passive voice where it serves.** The baseline asks for active voice everywhere; here the question is whether naming the actor adds anything. "The request is rejected with 422" is fine. (`Google.Passive` off.)
-- **Semicolons and parentheticals.** A semicolon may join two tightly coupled clauses, and a parenthetical may carry a nuance of the contract. Reach for a short sentence first, and never drop a nuance for rhythm. (`Google.Semicolons`, `Google.Parens` off.)
-- **Uncontracted verbs.** Write "is not", not "isn't": a negation in a contract has to be impossible to miss, and the baseline's contractions are warmer than a reference should sound. The front-door surfaces named in "Scope" may contract. (`Google.Contractions` off.)
-- **No first-use expansion for a common acronym.** API, CLI, HTTP, JSON, PCM, URL, WAV, and their peers need none. Expand one that is genuinely obscure. (`Google.Acronyms` off.)
-- **First person inside quotation marks.** A quoted first-person clause voices a stakeholder ("my code drove the session incorrectly"). The document's own voice stays second person. The rule cannot come back in any case: its `i` token also matches a loop index. (`Google.FirstPerson` off.)
-- **Capitals after a label colon.** A run-in bold label (`**Pre-1.0:** Minor releases`), a goal identifier (`G.1: Establish`), and a docstring section key (`Args:`) capitalize the next word. A colon inside an ordinary sentence still takes a lowercase word, and review owns that half. (`Google.Colons` off.)
-- **Project voice.** "We" belongs to the project-voice documents: `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `RELEASING.md`, `TERMINOLOGY.md`, this file, `docs/content/index.md`, the mission and goals pages, and `docs/compatibility-advisories.md`. Everywhere else, say "you" and name the actor. (`Google.We` off for those files.)
-- **Numbered section headings.** A specification page and a step-by-step guide number their headings ("## 3. REST endpoints"), because the number is a stable cross-reference. The exemption is per file: number a heading only in a file `.vale.ini` lists, adding the file there first if it belongs, and keep an existing number when you edit around it. (`Google.HeadingPunctuation` off for those files.)
-- **Split test comments.** In `tests/`, one sentence may span two comments that bracket the code under assertion, so each half sits on the line it verifies. Elided code inside a comment still belongs in a code span. (`Google.Ellipses` off in `tests/`, and in `plugins/discovery.py`, whose doctest continuation lines the checker reads as sentences.)
+### Punctuation and sentence structure
+
+- Leave a space on each side of an em dash, as in `word — word` (`Google.EmDash`).
+- Put punctuation outside a closing quote when quoting an exact string, value, or message. Preserve punctuation that belongs to the literal (`Google.Quotes`).
+- Use passive voice when naming the actor adds nothing. “The request is rejected with 422” is fine (`Google.Passive`).
+- Try a short sentence first. A semicolon may join two closely related clauses. Parentheses may carry a qualification that matters to the contract (`Google.Semicolons` and `Google.Parens`).
+- Spell out verbs such as “is not”. Readers need to see a negation in a contract. The four [introductions](#scope) may use contractions (`Google.Contractions`).
+- Expand an acronym only if readers may not know it. API, CLI, HTTP, JSON, PCM, URL, and WAV can stand alone (`Google.Acronyms`).
+- After a colon within a sentence, start in lowercase. Capitalize the next word after a label such as `**Pre-1.0:**`, a goal ID such as `G.1:`, or a docstring section key such as `Args:` (`Google.Colons`).
+
+### Voice and context
+
+- Address the reader as “you”. A direct quote may use the speaker's first person. The `Google.FirstPerson` rule also matches the loop index `i`.
+- Use “we” only when speaking for the project in the files listed for `Google.We`. These are `README.md`, `CONTRIBUTING.md`, `AGENTS.md`, `RELEASING.md`, `TERMINOLOGY.md`, this file, the documentation overview, the mission and goals pages, and `docs/compatibility-advisories.md`. Elsewhere, name the actor.
+- A numbered heading in a specification or a step-by-step guide gives readers a stable reference. Preserve existing numbers. Before numbering headings in another English file, check that it belongs on the `Google.HeadingPunctuation` exception list and add it there first.
+- In `tests/`, comments on opposite sides of an assertion can form a single sentence. Put any elided code inside a code span. The `Google.Ellipses` exception also covers `plugins/discovery.py` because its doctest continuation lines look like prose to the checker.
 
 ## Enforcement
 
-Run `prek run --all-files` and `uv run pytest` before you call a change done (`AGENTS.md`, and [`CONTRIBUTING.md`](CONTRIBUTING.md#git-hooks-prek)). The test suite is a push hook, so `prek run` does not run it, and neither the checks nor the tests replace review.
+Run both [repository checks](CONTRIBUTING.md#git-hooks-prek) from the root.
 
-- `uv run ruff check` checks docstring structure, with pydocstyle under the Google convention. `pyproject.toml` exempts `tests/` and the sample code under `docs/` from the structure rules; what they say is governed all the same.
-- `scripts/vale.sh --gate` runs the vendored Google rules, the `StandardASR` rules, and Vale's own, and fails on any alert at any level, a suggestion included. The target and exemption arrays in that script are the one statement of what Vale reads.
-- `scripts/vale.sh --selfcheck` plants a violation in a temporary copy of the layout and proves the gate still catches it. Run it whenever you change the Vale configuration, a rule, or the target list.
-- `uv run pytest tests/test_style_baseline.py` checks that the appendix lists the vendored rules with the status `.vale.ini` gives each one.
+```bash
+prek run --all-files
+uv run pytest
+```
 
-Vale reads the governed Markdown plus the comments and docstrings it can extract from `src/` and `tests/`. It cannot see a module docstring that follows the SPDX header, an attribute docstring, or any other Python string literal, and it does not read the site's rendered English, the comments in other file formats, or anything on GitHub. All of that belongs to review, and so does every `CHANGELOG.md` entry: the whole file sits outside the gate, because the gate cannot tell a new entry from the history written before this standard.
+The test suite runs on push. The first command alone misses it. For a focused review, use the following checks.
 
-`.vale.ini` switches a rule off for one of two reasons, and says which: a delta declared above, or a workaround for a checker that misreads what it checks. A workaround leaves the writing rule standing: the serial comma is still required though `Google.OxfordComma` cannot tell a list from a pair, and a sentence still takes one space after its period though `Google.Spacing` misreads a Google-style `Raises:` key. Change this file, `.vale.ini`, and the appendix together. Fix a false positive at the narrowest scope that works, and never damage a correct sentence to quiet a checker.
+| Check | What it covers |
+| --- | --- |
+| `uv run ruff check` | Google docstring structure through pydocstyle. Tests and sample code under `docs/` are exempt from the structure checks. |
+| `uv run ruff format --check` | Code formatting, including Python examples in Markdown. |
+| `scripts/vale.sh --gate` | Google, StandardASR, and Vale rules. Even a suggestion fails the gate. |
+| `scripts/vale.sh --selfcheck` | Temporary violations in a copy of the directory layout. Run this when changing a rule, configuration, or target. |
+| `uv run pytest --no-cov tests/test_style_baseline.py` | Names and status of every Google rule in the appendix. |
 
-Review carries what no regular expression can: the right actor, a claim that matches the code, the rules above about meaning, and every surface the tools cannot reach. A clean run of the checks establishes none of it.
+[The Vale wrapper](scripts/vale.sh) owns the target and exemption lists. It checks Markdown in scope and the Python comments and docstrings it can extract from `src/` and `tests/`. When adding a root Markdown file, account for it in the wrapper. When splitting a Chinese specification, list each Chinese page separately so the English specifications still get checked.
+
+Review the parts Vale misses. These include module docstrings after SPDX headers, attribute docstrings, other Python string literals, comments in other file formats, English rendered by the site, and GitHub text. Review new changelog entries by hand. Vale skips the whole file because it cannot separate those entries from the older ones.
+
+A disabled check can reflect a deliberate [style choice](#deltas-from-the-google-guide) or a limitation of the checker. In the second case, keep applying the rule. Use the serial comma even though `Google.OxfordComma` misreads pairs as lists. Keep one space after a sentence even though `Google.Spacing` misreads dotted names in Python `Raises:` sections.
+
+Fix false positives at the narrowest scope possible. Record the reason in `.vale.ini` and update this file and the appendix together. Preserve an accurate sentence when the checker gets it wrong.
 
 ## Checklist before you commit
 
-Read the sections you need before you write. Use this on what you wrote.
+Read the relevant sections before writing. Check the result from the reader's point of view.
 
-- Does the reader get the useful fact first, and every term they need to place it?
-- Did anything vague, decorative, or invented get in?
-- Is every claim about the code checked against the code, and every limit, condition, and literal still there?
-- Do comments explain reasons, docstrings explain promises, errors name what failed, and warnings state the risk first?
-- Do the conventions hold: American spelling, ASCII in emitted text, house punctuation, "we" only in a project-voice document, no column wrap in Markdown?
-- Is `MUST` or `SHOULD` uppercase only where the sentence states a rule of the specification, with the obligated party named?
-- Does the commit message name the defect and its authority, or state the decision and its reason?
-- Did `prek run --all-files` pass, along with the tests the change needs?
+- Can the reader find the action or result first and understand each term?
+- Could you replace a vague claim or invented expression with a checkable fact?
+- Did you check the code, limits, conditions, and exact values? Did you run any example you changed?
+- Do comments explain reasons, docstrings describe promises, errors name the failure, and warnings explain the risk?
+- Did you check spelling, punctuation, use of “we”, ASCII in emitted text, and line wrapping in Markdown?
+- Does each uppercase requirement state a specification rule and name who must follow it?
+- Does the commit name the defect and its authority or explain the decision and its reason?
+- Did `prek run --all-files` and `uv run pytest` pass? Did you run any other checks the change needs?
 
 ## Appendix: the pinned baseline, rule by rule
 
-The baseline is the vendored `errata-ai/Google` Vale package, v0.7.1, under `.vale/styles/Google`. It checks part of the Google developer documentation style guide, not the whole of it, and the published website is background reading, never the authority. The table is here so a contributor, or an agent with no network access, can read the baseline without leaving the repository.
+The repository includes [errata-ai/Google v0.7.1](.vale/styles/Google/). This package implements part of the Google developer documentation style guide. Use the pinned rules below. The online guide provides background.
 
-**Off** means the checker is disabled everywhere, as a delta declared above or because it misreads what it checks; `.vale.ini` gives the reason in each case. **Off in Python only** and **minus named files** mark narrower exceptions. A disabled checker does not retire the writing rule, and `.vale/styles/StandardASR` adds what `TERMINOLOGY.md` requires on top. The accepted vocabulary subtracts too: `accept.txt` holds `sees` and `tells`, the only two words `Anthropomorphism` looks for, so that checker catches nothing here; it also holds `best`, `guarantee`, and `latest`. Review owns every word the vocabulary lets through.
+“Off” means the checker is disabled everywhere. “Off in Python only” and “minus named files” narrow that exception. Read `.vale.ini` for the reason and [the project rules](.vale/styles/StandardASR/) for additional checks.
 
-Upgrade the vendored package in its own commit: re-vendor it, record the version in `.vale/styles/README.md` and here, and update this table. `tests/test_style_baseline.py` fails when the table and the package disagree on a rule or a status; only review can check that a summary is true.
+The [accepted vocabulary](.vale/styles/config/vocabularies/StandardASR/accept.txt) also affects coverage. It accepts `sees` and `tells`, the only two verbs `Anthropomorphism` checks. It also allows `best`, `guarantee`, and `latest`. Review each use.
+
+Follow the [upgrade instructions](.vale/styles/README.md) in a separate commit. Record the version there and here, then update this table. [The baseline tests](tests/test_style_baseline.py) check rule names and status. Review the summaries against the rule files.
 
 | Rule | What it asks for | Status here |
 | --- | --- | --- |
 | `AMPM` | Write clock times as `9:00 AM`, with a space before it. | Enforced |
 | `Acronyms` | Expand an unfamiliar acronym on first use. | Off |
-| `Anthropomorphism` | Do not give software human qualities; the copy checks only `sees` and `tells`. | Enforced |
+| `Anthropomorphism` | Do not give software human qualities. This checks only `sees` and `tells`. | Enforced |
 | `Colons` | Start lowercase after a colon. | Off |
 | `Contractions` | Prefer a contraction to the spelled-out form. | Off |
 | `DateFormat` | Write dates as `July 31, 2016`. | Off in Python only |
 | `Ellipses` | Avoid an ellipsis in a sentence. | Enforced, minus named files |
 | `EmDash` | Set em dashes tight, with no surrounding spaces. | Off |
-| `ExcessiveClaims` | Drop an unverifiable claim: `best`, `simplest`, `fastest`, `guarantee`. | Enforced |
+| `ExcessiveClaims` | Avoid unverifiable claims such as `best`, `simplest`, `fastest`, `guarantee`. | Enforced |
 | `Exclamation` | No exclamation points. | Enforced |
 | `FirstPerson` | Avoid first-person singular pronouns. | Off |
 | `Gender` | Do not use a gendered pronoun as the neutral one. | Enforced |
@@ -181,7 +201,7 @@ Upgrade the vendored package in its own commit: re-vendor it, record the version
 | `HeadingPunctuation` | No period at the end of a heading. | Off in Python only, minus named files |
 | `Headings` | Use sentence-style capitalization in headings. | Off in Python only |
 | `Jargon` | Avoid jargon the audience may not share. | Enforced |
-| `Latin` | Write `for example` and `that is`, not the Latin abbreviations. | Enforced |
+| `Latin` | Write out `for example` and `that is`. | Enforced |
 | `LyHyphens` | No hyphen after an adverb ending in *-ly*. | Enforced |
 | `OptionalPlurals` | No parenthesized plurals (`file(s)`). | Enforced |
 | `Ordinal` | Spell out ordinals in text. | Enforced |
@@ -190,12 +210,12 @@ Upgrade the vendored package in its own commit: re-vendor it, record the version
 | `Passive` | Prefer active voice, naming the actor. | Off |
 | `Periods` | No periods inside an acronym. | Enforced |
 | `Quotes` | Put commas and periods inside quotation marks. | Off |
-| `Ranges` | Do not mix range forms: no `from` or `between` before a hyphenated range. | Enforced |
+| `Ranges` | Omit `from` and `between` before a hyphenated range. | Enforced |
 | `Semicolons` | Use semicolons judiciously. | Off |
 | `Slang` | No internet slang abbreviations. | Enforced |
 | `Spacing` | One space after sentence-ending punctuation. | Off in Python only |
 | `Spelling` | Use American spelling. | Enforced |
-| `Timeless` | Avoid a time-bound word: `currently`, `latest`, `soon`. | Enforced |
+| `Timeless` | Avoid time-bound words such as `currently`, `latest`, `soon`. | Enforced |
 | `Units` | No-break space between a number and its unit. | Enforced |
 | `We` | Avoid first-person plural. | Enforced, minus named files |
 | `Will` | Prefer the present tense over `will`. | Enforced |

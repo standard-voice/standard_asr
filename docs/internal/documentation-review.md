@@ -564,3 +564,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 根據回傳型別區分術語
 
 原 `TERMINOLOGY.md` 把 segment 定義成帶時間範圍的文字，會讓讀者直接相減。`contract/results.py:291` 與規格允許 `start`、`end` 同時未知，只有 `Word` 必有兩者。保留 31 個詞條和五個入口，按情境分組。將範例和 API 裡的 `stable prefix` 統一為 `stable text`，讓人能以欄位名找到規則。另依 `runtime/interface.py:1402–1424` 補上取得選用檔案後仍未就緒和整項消失的不同例外。重新比對 38 個來源檔的非文件 AST 相同，文件、API 匯出與檔案生命週期共 181 測試通過。
+
+## 寫作與檢查範圍
+
+`.vale/styles/README.md` 以為規則放在庫內，CI 就完全不需要網路。`scripts/fetch_vale.py:126` 在快取未命中時仍下載工具。分清規則、執行檔和離線路徑。`STYLE.md` 保留原規則及例外，補上具體的 API 寫法、Markdown 格式檢查和中文分頁時的檢查責任。逐條比對 36 份規則與 `.vale.ini`，保留 19 個舊錨點，三個基準測試、`scripts/vale.sh --selfcheck` 與 `--gate` 通過。
