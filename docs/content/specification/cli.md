@@ -1,132 +1,189 @@
 ---
-title: CLI
+title: CLI reference
+description: Commands, flags, output streams, and exit codes for standard-asr.
 ---
 
-# CLI specification
+# Command-line reference {#cli-specification}
 
-Standard ASR provides a built-in CLI for discovery, compliance checks, and quick transcription.
+Run `standard-asr` with no arguments to print help and exit 0. Use `-h` or `--help` after a command to see its syntax. Spell out long flags. The parser rejects abbreviations.
 
-## 1. Commands
+## 1. Commands {#1-commands}
 
-### `standard-asr list`
-List all discovered models.
+Use a model key from `standard-asr list` wherever a command takes `MODEL`. A key such as `faster-whisper/tiny` selects one preset. Use lowercase in the engine ID. The CLI normalizes runs of dots, hyphens, and underscores in that ID to a single hyphen. The key `example/` selects an engine's default preset. You can also look it up as `example`. This only works when the plugin registered a default.
 
-Flags:
-- `--strict-discovery`: fail on invalid plugin entry points during discovery (default: keep going, skipping invalid ones). Deliberately NOT named `--strict`: bare `strict` is the engine's strict/best_effort *parameter-gating* policy (an init-config field, `--set strict=...`), a different setting.
-- `--on-conflict {warn_keep_first,replace}`: strategy for duplicate model keys (default: `warn_keep_first`).
-- `--json`: print the list of `ModelInfo` objects that `GET /v1/models` returns ([server API](./server-api.md), section 3.2), sorted by model key. A default preset has the `model_name` `""`. When discovery finds no model, the command prints `[]`.
+| Command | Flags |
+| --- | --- |
+| [`list`](#standard-asr-list) | `--strict-discovery`, `--on-conflict`, `--json` |
+| [`show MODEL`](#standard-asr-show-enginemodel) | `--strict-discovery` |
+| [`transcribe MODEL AUDIO`](#standard-asr-transcribe-enginemodel-audio) | `--strict-discovery`, `--config`, `--set`, `--options`, `--json` |
+| [`status MODEL`](#standard-asr-status-enginemodel) | `--strict-discovery`, `--config`, `--set`, `--require-ready`, `--json` |
+| [`pull MODEL`](#standard-asr-pull-enginemodel) | `--strict-discovery`, `--config`, `--set`, `--refresh`, `--json` |
+| [`prepare MODEL`](#standard-asr-prepare-enginemodel) | `--strict-discovery`, `--config`, `--set` |
+| [`cache`](#standard-asr-cache---ensure) | `--ensure` |
+| [`serve`](#standard-asr-serve) | `--host`, `--port`, `--log-level` |
+| [`doctor`](#standard-asr-doctor) | None |
+| [`compliance entrypoints`](#standard-asr-compliance-entrypoints) | `--strict-discovery`, `--no-instantiate`, `--quiet` |
+| [`compliance run [MODEL ...]`](#standard-asr-compliance-run-enginemodel-) | `--strict-discovery`, `--quiet`, `--include-bridge`, `--bridge-timeout` |
 
-### `standard-asr show <engine/model>`
-Show metadata about a specific model entry point. The output has four sections: identity (engine/model, module, attribute, entry-point value), declared **capabilities**, declared **metadata**, and the init-**config schema**.
+### Global flags {#global-flags}
 
-If the model is registered but its plugin cannot be imported, `show` prints everything it could read plus a sanitized `Capabilities: <unavailable: ...>` line and exits **1** (the installation is broken; the caller's key was fine, so it is neither 0 nor 2).
+Put `--debug` before the command, as in `standard-asr --debug show faster-whisper/tiny`. It prints a traceback to stderr when the command handles an exception, including failures handled inside a command such as missing server dependencies.
 
-The declared capabilities are rendered as **the capability JSON document**, what `Capabilities.to_protocol_dict()` returns and the REST `GET /v1/capabilities/{model}` endpoint serves. Every capability node and every present container below the root carries a derived `supported` boolean; the root and each `constraints` submodel carry none, and an absent mode domain is `null`. CLI output and HTTP API output can therefore be compared field-for-field (spec §C R6; the two layers share one capability model). If an engine mis-declares its `declared_capabilities` (for example, as a raw dict), the capabilities line reports the problem and the rest of the metadata still renders.
+Argument errors are reported by the parser before a command runs. They print usage without a traceback. When an exception chain contains a Pydantic `ValidationError`, the CLI prints a sanitized summary in place of the traceback. This keeps Pydantic from repeating input values. A failed check or a nonzero status based on a report can have no exception to trace.
 
-Declared metadata is rendered as the metadata JSON document (`DeclaredEngineMetadata.to_protocol_dict()`) for supported engines. For an engine on an unsupported protocol line, `show` prints the entry-point identity lines (facts, not interpretations), then stops: capabilities, metadata, and the config schema would all have to be interpreted under this core's contract, which it cannot vouch for on that line, so none renders and the command exits 2 through the shared compatibility arm. A missing or invalid declaration on the supported line is shown as invalid. `show` resolves only the selected plugin. `standard-asr list` remains entry-point-only and does not import plugins.
+### Discovery and engine configuration {#shared-flags}
 
-The config schema is the JSON Schema of the engine's class-level `config_type` — the same schema the REST `GET /v1/config-schema/...` endpoint returns — read from the engine **class** without constructing it, so an author (or a settings UI) can see the init fields (`device`, `compute_type`, credentials) before an engine that needs those very values is built. An engine that declares no `config_type` prints an explicit *no init config* line rather than nothing, so an omission is never mistaken for an empty schema. If the engine class loads but its `config_type` is invalid — not a `BaseConfig` subclass, or un-renderable as JSON Schema — the config-schema line reports it *unavailable* (as the capabilities line does) and the rest of the metadata still renders. An engine class that cannot be loaded at all is reported once, at the capabilities line, and `show` exits **1** before the config-schema section: the schema needs that same class, so a second unavailable line would only restate the fault already given.
+Discovery reads installed entry points. By default, it warns about invalid names and skips them. It also warns if two distributions claim the same engine ID. `--strict-discovery` rejects either problem, even when it affects a different model from the one you selected. See [IC.2](./init-config.md#ic-2) for the naming rules.
 
-`show` encodes the capability JSON document, the metadata JSON document, and the config schema as JSON with finite numbers only, as the reference server does before it serves them. JSON has no `NaN` or `Infinity`, and a value such as a Python set is not JSON at all. When one of the three documents cannot be encoded, `show` reports on stderr which document failed and why, and exits **1**: the declaration behind the document is the engine's, so the fault is the engine's. It prints no part of that document, not even its section heading. The sections before it stay on stdout, and the sections after it are not printed.
+The four commands that take `--config` construct an engine. Supply a JSON object such as `--config '{"device":"cpu"}'`. Use `--set KEY=VALUE` to add or replace individual fields. The CLI applies all the `--set` values in order after reading `--config`, regardless of where the flags appear. The last value for a key wins.
 
-Flags:
-- `--strict-discovery`: fail on invalid plugin entry points during discovery.
+`--set` splits at the first `=` and passes the value as a string. The engine's configuration can convert a string such as `"5"` to an integer. Use `--config` for arrays and objects. For example, `--set default_candidate_languages='["en","zh"]'` passes a single string and fails validation for a list field. The Python CLI treats an empty `--config ''` as omitted. Pass `{}` for an empty object.
 
-### `standard-asr cache [--ensure]`
-Display and optionally create (`--ensure`) the Standard ASR fallback cache directory. This path is not a claim that every engine stores inference artifacts there. Use `status` to inspect effective locations when an engine can report them.
+Keep credentials out of shell history. For engines that read environment settings, use `STANDARD_ASR_<ENGINE>__<FIELD>`. Explicit fields take precedence. [IC.4](./init-config.md#ic-4) describes name conversion, which fields accept JSON, and which fields cannot come from the environment.
 
-### `standard-asr status <engine/model>`
+`--set strict=false` selects best-effort handling of unsupported request parameters. It has no effect on discovery. A bare `--strict` is invalid.
 
-Construct the selected engine and inspect inference-artifact readiness without acquiring artifacts or running inference.
+### `standard-asr list` {#standard-asr-list}
 
-Flags:
+List model keys in sorted order without importing the plugins. A listing does not establish that the plugin loads, understands this version of the protocol, or has its weights.
 
-- `--strict-discovery`: Fail on invalid plugin entry points during discovery.
-- `--config JSON` and repeatable `--set KEY=VALUE`: Supply init config with the same precedence as `transcribe` and `prepare`.
-- `--json`: Print the canonical `ArtifactReport` JSON.
-- `--require-ready`: Exit 1 unless aggregate readiness is `ready` or `not_applicable`.
+For duplicate keys, `--on-conflict warn_keep_first` keeps the first entry found. This is the default. `--on-conflict replace` keeps the last. Both warn. The choice applies only to this listing. Resolve conflicts before selecting a model in another command.
 
-A valid report exits 0 by default, including one with a `missing` requirement or aggregate readiness of `unavailable` or `unknown`. Status does not use the exit code as a hidden readiness value; scripts that require a ready deployment opt in with `--require-ready` or parse the JSON report.
+`--json` prints the same array of `ModelInfo` records as [`GET /v1/models`](./server-api.md#32-get-v1models). Each record contains `key`, `engine_id`, and `model_name`. A default preset has `model_name` equal to `""`. An empty registry yields `[]` and exit 0.
 
-Both `status` and `pull` render the report's diagnostics to stderr in the default text view, so a caveat about an unreadable cache index is never silent. `--json` omits that stderr rendering: the report on stdout already carries `diagnostics`, and one run must not describe the same diagnostic twice. This is the rule `transcribe` follows for its result.
+### `standard-asr show MODEL` {#standard-asr-show-enginemodel}
 
-### `standard-asr pull <engine/model>`
+Inspect the selected class without constructing the engine. The CLI prints the model key, engine ID, model name, module, attribute, and entry point value. It then prints three documents in order.
 
-Explicitly acquire every non-ready inference artifact that the configured engine can acquire now. The command does not transcribe audio, accept terms, authenticate an account, or open a browser. It prints known external actions for the operator.
+1. Declared capabilities, as returned by `Capabilities.to_protocol_dict()` and `GET /v1/capabilities/{model}`. Every present capability node and container below the root has a derived `supported` flag. The root and `constraints` have none. An absent mode is `null`. See [C R6](./capabilities.md#c-r6).
+2. Declared metadata, as returned by `DeclaredEngineMetadata.to_protocol_dict()` and `GET /v1/metadata/{model}`.
+3. The JSON Schema for `config_type`, as returned by `GET /v1/config-schema/{model}`. An engine without a configuration type gets an explicit notice.
 
-Flags:
+If the class cannot load, `show` reports capabilities as unavailable, omits the rest, and exits 1. If the protocol version is incompatible, it stops after the identity lines and exits 2.
 
-- `--strict-discovery`: Fail on invalid plugin entry points during discovery.
-- `--config JSON` and repeatable `--set KEY=VALUE`: Supply init config.
-- `--json`: Print the final canonical `ArtifactReport` JSON.
-- `--refresh`: Request re-resolution for mutable sources. An immutable revision, digest, operator path, or installed asset is a no-op. Refresh widens the set that reaches the engine hook rather than narrowing it: the non-ready requirements a plain `pull` already targets, plus every unblocked mutable requirement, `ready` ones included. Plain `pull` does not check a ready floating source for updates.
+A missing declaration, capabilities supplied as a plain dictionary, invalid metadata, or an unavailable configuration schema can appear as a note in the corresponding section. The CLI continues with the remaining sections and can exit 0. Use `compliance entrypoints` to check declarations.
 
-Pull exits 0 when every required artifact is ready. An optional blocked artifact produces a warning and still exits 0. A disabled network path or known required operator action exits 2; an unsupported protocol line also exits 2 because the fix is invoker-owned -- install a core and plugin that share a protocol line. A native acquisition failure, busy or unsupported required acquisition, status failure, or progress callback failure exits 1. `pull --refresh` exits 2 when downloads are disabled and a mutable source exists.
+The CLI encodes each document before printing its heading. If a document contains a set, `NaN`, infinity, or anything else the JSON encoder rejects, the command names the failed document on stderr and exits 1. Earlier documents stay on stdout. The failed document and all later ones are absent.
 
-### `standard-asr prepare <engine/model>`
-Flags:
-- `--strict-discovery`: fail on invalid plugin entry points during discovery (the same flag as `list` / `show` / `status` / `pull` / `transcribe` / `compliance`; `serve` deliberately has no discovery flags -- the server always discovers leniently so one broken co-installed plugin cannot take every other engine's endpoint down with it). On this command the name matters doubly: `--set strict=...` configures the engine's parameter-gating policy on the same command line.
+### `standard-asr transcribe MODEL AUDIO` {#standard-asr-transcribe-enginemodel-audio}
 
-Warm up process-local engine state. `prepare` is best-effort and maps onto the optional `prepare()` hook (spec IC.11): an engine that does not override the `EngineBase` default no-op is a reported no-op ("nothing to warm up") and never transcribes, so a remote inference service is never billed for a stand-in request. Persistent inference-artifact acquisition belongs to `pull`. The hook MUST be a synchronous, zero-argument method; a coroutine `prepare` (or a non-callable / parameter-requiring `prepare` attribute) is rejected as an ENGINE fault — `EngineContractError`, exit 1 — because no flag or env var the invoker controls can fix a declaration (it would otherwise be called but never awaited and falsely reported complete). The attribute LOOKUP is engine code too: `prepare` may be a property, so a descriptor that raises is classified at the same seam as the call itself.
+Transcribe one local audio file in batch mode. `AUDIO` is a path. A URL string is also interpreted as a path. For other input types, use Python.
 
-Engine **init-config** flags (also on `transcribe`):
-- `--config JSON`: the engine's init configuration as a JSON object, for example, `--config '{"device": "cpu"}'`. This is the same configuration otherwise supplied via `STANDARD_ASR_<ENGINE>__<FIELD>` env vars, now discoverable from `--help`. Run `standard-asr show <engine/model>` to see the config schema.
-- `--set KEY=VALUE` (repeatable): set one init-config field, for example, `--set device=cpu --set compute_type=int8`.
-- **Precedence / merge:** `--config` supplies the base object; each `--set` then overrides or adds a field, so `--set` **wins** over `--config` for the same key. `--set` values are strings — the engine's pydantic config coerces them (`"5"` → `5`). Scalars behave exactly like the env-var path; composite fields do **not**: the env-var path JSON-decodes a composite value (for example, `'["en","zh"]'` for a `list[str]` field) before validation, while `--set` passes the raw string through, so a composite `--set` value fails validation loudly — use `--config` for composite fields. For secrets (`api_key`, tokens) prefer the `STANDARD_ASR_<ENGINE>__<FIELD>` env vars — command-line values are visible in shell history. These flags carry **init config** (how the engine is constructed), distinct from `--options` on `transcribe` (per-request runtime params).
+`--options` takes a JSON object for this request. For example, `--options '{"language":"en"}'` requires support for overriding the language at runtime. The CLI validates the object against `WireRuntimeParams`. Validation messages omit submitted values and mask details for credential fields. It rejects unknown fields, including `provider_params`, even if you set `strict=false`. For the accepted fields see [request parameters](./runtime-parameters.md#rt-3-1) and the [wire format](./server-api.md#21-runtime-params-portable-only-over-the-wire-d5).
 
-### `standard-asr compliance entrypoints`
-Validate entry points and factories: entry-point metadata, class-level capability and declared-metadata declarations, and — by default — instantiation of each zero-arg factory to verify the instance surface. Instantiation includes one **behavioral probe**: an engine declaring no streaming axis has `start_transcription()` called once with no arguments and MUST raise `UnsupportedFeatureError` (a compliant engine refuses at the capability gate before constructing anything; a returned session is never entered, but a non-compliant implementation may still run arbitrary author code in the method body). Flags:
+The CLI constructs the engine and checks protocol compatibility before transcription. With valid options, it checks artifact status for the request. A Python call to `transcribe()` does not automatically make this extra check.
 
-The class-level pass also checks the two synchronous artifact method signatures, plugin-owned metadata authorship, declaration invariants, and required `EngineBase` hook overrides. The default check never calls `artifact_status()` or `acquire_artifacts()`.
-- `--strict-discovery`: fail on invalid plugin entry points at discovery time.
-- `--no-instantiate`: skip instantiation attempts (avoids loading models — and skips the batch-only refusal probe with them).
-- `--quiet`: suppress warnings in the output.
+- When a required artifact is not ready and the engine can acquire it during inference, stderr points to `pull`.
+- When readiness is `unknown` and a required artifact is not ready, the CLI also considers the class declaration. If either the requirement or the class allows acquisition during inference, the CLI warns that the request may acquire files.
+- If this inspection raises `ArtifactStatusError`, the CLI warns with a sanitized summary and continues. Configuration errors, invalid input, contract violations, and incompatible protocol versions still stop the command.
 
-### `standard-asr compliance run [engine/model ...]`
-Run the full compliance suite for the named models (default: every discovered model). It runs `compliance entrypoints` and then, for each model that constructs without arguments and declares a streaming axis, the streaming **parameter-gating** check — so a streaming engine that bypassed the gating template is caught here, not just at the entry-point level (delivers G.2.1's "one command validates compliance"). An engine that requires constructor arguments (for example, credentials) is reported as *skipped*, not failed — the same verdict whether the requirement shows up in the factory signature or as a `ConfigurationRequiredError` from a zero-arg factory whose credential is absent from the environment (`BaseConfig.from_env` raises that subtype automatically; one run never issues two contradictory verdicts for one engine). Any **other** `ConfigError` — an invalid supplied value, an inconsistent declaration — is a defect and **fails**: skipping it would let a broken plugin read as green-with-warning.
+The CLI finalizes the result, including any [diagnostics about inconsistent text and segments](./transcription-result.md#tr-1). It prints `result.text` by default. `--json` prints the full `TranscriptionResult`, including diagnostics. See [output and exit codes](#2-output-conventions) before processing the result in a script.
 
-**Per-model containment (normative)**: no single model's fault may deny the others their verdict — that aggregate IS the one-command guarantee. A factory raising anything (`RuntimeError` from an SDK that failed to initialize, `OSError` on an unreadable model directory, a plugin's own exception type) is reported for THAT model as `engine_construction_failed` and the run continues; a check implementation that itself falls over is reported as `compliance_check_crashed`, kept distinct so an author can tell "your plugin broke" from "the suite broke on your plugin". Both fail the run's exit code. `KeyboardInterrupt` and `SystemExit` are explicitly NOT contained: they are the operator's own control flow.
+### `standard-asr status MODEL` {#standard-asr-status-enginemodel}
 
-**Probe honesty**: the default run's behavioral checks call public engine entry points with deliberately rejectable inputs. The provider-params swap-safety check invokes `transcribe()` with a one-sample silent probe and a foreign engine's `provider_params`; the streaming gating check invokes `start_transcription()` with an unsupported parameter (the session is constructed but never entered, so the standard layer opens no wire connection — and a best_effort output-only engine is reported as an inconclusive skip rather than probed through real audio); the batch-only refusal probe (part of the entrypoint checks above) invokes a no-argument `start_transcription()` on engines declaring no streaming axis and requires `UnsupportedFeatureError`. A **compliant** engine rejects these at the gate, before any decode, connection, or inference. A **non-compliant** engine — the very thing the probes exist to catch — may execute its real pipeline on the probe (model load; for a cloud engine, a billable call), or run arbitrary method-body code before the missing refusal. Run compliance against staging credentials if that risk matters to you.
+Inspect inference artifacts without acquiring them, loading weights, or transcribing. The engine uses its default artifact context, preferring batch mode when available. Use Python's `ArtifactContext` to check a specific mode or request.
 
-Flags:
-- `--strict-discovery`: fail on invalid plugin entry points at discovery time.
-- `--quiet`: suppress warnings in the output.
-- `--include-bridge`: also run the sync-bridge check. This **opens a streaming session** and is therefore off by default — for a cloud engine that is a billable connection.
-- `--bridge-timeout SECONDS` (default `5.0`): timeout granted to each phase of the sync-bridge check -- session establishment, then the bridged drive (open, end-of-audio, drain, close; it also caps each bridged lifecycle call). Only meaningful with `--include-bridge` -- passing it alone is a usage error (exit 2), never a silent no-op. The check's remediation advice ("re-run with a larger timeout") is actionable through this flag; library callers pass `check_sync_bridge(..., timeout=...)` (finite, `> 0`; validated). An engine that refuses session establishment as unsupported (for example, output-only, no `streaming_input`) is reported as a passing `sync_bridge_not_applicable` warning in the report set -- structured and `--quiet`-respecting; there is deliberately no CLI-side pre-gate, so machine consumers of the reports see the verdict too. The flag's value is granted to each check phase (establishment, then the bridged drive) independently.
+A valid report exits 0, even if a required artifact is missing or its state is unknown. With `--require-ready` the command exits 0 only for `ready` or `not_applicable`. Any other readiness value gives exit 1. Both modes print the report.
 
-Two checks stay library-only because each needs author-recorded data the CLI cannot synthesize: the streaming **event-sequence** check (`standard_asr.compliance.check_event_sequence`, a recorded event stream) and the **transcription-result** check (`standard_asr.compliance.check_transcription_result`, a recorded batch result). `compliance run` prints a note naming **both** — whatever the engine's shape, so a batch-only engine is told about the result check too — so a green run is never mistaken for full coverage.
+`--json` prints the full `ArtifactReport`. Read `requirements` for individual states, locations the engine can disclose, blockers, and actions. See [Inference artifacts](../reference/artifacts.md).
 
-### `standard-asr transcribe <engine/model> <audio>`
-Flags:
-- `--strict-discovery`: fail on invalid plugin entry points during discovery (the same flag as `list` / `show` / `prepare` / `compliance`). Deliberately NOT named `--strict`: this command also carries `--set strict=...` -- the engine's strict/best_effort parameter-gating policy -- and one name meaning two policies invited silent misconfiguration.
+### `standard-asr pull MODEL` {#standard-asr-pull-enginemodel}
 
-Transcribe an audio file and print text or JSON output. `--options` accepts a JSON object mapping onto the portable standard set (`WireRuntimeParams`, for example, `'{"language": "en"}'`). The engine-specific `provider_params` escape hatch is not constructible from untyped JSON and is rejected as a validation error. A validation error **never echoes the submitted value** (a mis-pasted secret is not reflected back; credential-named fields are redacted) — the same scrub the server applies to its 422 body.
+For each artifact that is not ready, the command checks whether the configured engine can acquire it now. It attempts all eligible artifacts, including optional ones. The command never transcribes, accepts terms, signs in, or opens a browser for you. It prints any actions you need to take.
 
-`--config JSON` and `--set KEY=VALUE` supply the engine's **init config** (how the engine is constructed — `device`, `compute_type`, credentials), with the same precedence and coercion as on `prepare` above (`--set` overrides `--config`; `--set` values are strings the config coerces). They are distinct from `--options`, which carries per-request runtime params.
+An ordinary `pull` does not check whether a ready branch or tag has changed. `--refresh` adds all unblocked mutable sources to the work, including ready ones. A pinned revision, digest, operator path, or installed asset needs no refresh. It can still be a target of ordinary acquisition. See the [download policy](./download-policy.md#refresh-policy).
 
-In the default text mode the transcript is printed to stdout. Any `TranscriptionResult.diagnostics` (lossy-conversion / degradation provenance) are rendered to **stderr**, so stdout stays a clean, pipeable transcript while a degrade is never silent. `--json` prints the full result (diagnostics included) to stdout.
+`--json` prints the final `ArtifactReport` when the engine returns one. A raised error can leave stdout empty. Progress, warnings, and completion messages go to stderr in either format.
 
-Before transcribing, the command runs the protocol-line gate and then an advisory artifact status inspection. An engine on an unsupported protocol line exits 2 without transcribing: its inference semantics are not interpretable by this core, so the compatibility error is never downgraded to a warning. If required artifacts are not ready and inference can acquire them, stderr explains that the first transcription can acquire artifacts and points to `standard-asr pull`. An unknown state uses “may acquire” wording. An `ArtifactStatusError` at this advisory step becomes a scrubbed warning and transcription continues; configuration, caller-input, and contract errors keep their normal fail-loud behavior. This advisory is CLI-only: the Python `transcribe()` method does not run a status inspection before every call.
+- Exit 0 means the operation succeeded and every required artifact is ready. Optional artifacts that remain unavailable produce warnings. An error during an attempted acquisition can still fail the operation, even for an optional artifact.
+- Exit 2 covers required operator action and disabled downloads. It also covers `--refresh` with downloads disabled and any mutable source present.
+- Exit 1 covers other unready required artifacts, a failed or busy acquisition, unsupported acquisition of a required artifact, and failures in status inspection or progress reporting.
 
-### `standard-asr serve`
-Launch the FastAPI server (requires `standard-asr[server]`). Flags:
-- `--host` (default `127.0.0.1`), `--port` (default `8000`): bind address.
-- `--log-level` (default `info`): uvicorn log level.
+### `standard-asr prepare MODEL` {#standard-asr-prepare-enginemodel}
 
-### `standard-asr doctor`
-Read-only dependency diagnostic: enumerates installed plugins and reports numpy 1.x-vs-2.x conflicts that cannot share a process (spec §DEP.5). Range satisfiability is three-state: a conflict is asserted only on an exact `UNSAT` from `packaging`'s specifier algebra (`SpecifierSet.is_unsatisfiable()`, `packaging >= 26.1`); on an older `packaging` the fallback witness search can prove satisfiability but never emptiness, so undecidable relations are disclosed as analysis-unavailable — never convicted, never silently passed. Exit code `1` if a conflict is found, or if analysis is unavailable/incomplete with plugins installed (the optional `packaging` distribution is missing, or one or more relations were undecidable) — the environment cannot then be proven conflict-free; else `0` (including when no plugins are installed, since there is nothing to analyze). Does not resolve or install anything.
+Call the optional `prepare()` hook to check warm-up in the current process. Use `pull` to acquire persistent artifacts. No warmed-up instance survives the CLI process.
 
-### Global flags
+If the engine omits the hook or inherits the default `EngineBase` implementation, the command reports that there is nothing to warm up and exits 0. It never substitutes a transcription. A hook must be synchronous, take no required arguments, and return `None`. A non-callable hook, a coroutine, required parameters, or a wrong return value is an engine fault. See [IC.11](./init-config.md#ic-11).
 
-- `--debug`: emit stack traces for unexpected errors. The trace is printed on every error path a command reaches — not only the final generic handler, and including the errors a subcommand catches itself — so a named error (for example, an engine-internal failure) is debuggable too. Two boundaries: argument errors are reported by the parser before any command runs, so they print usage rather than a trace; and when the exception chain carries a pydantic `ValidationError`, the CLI prints a scrubbed one-line summary instead of a trace, because the native traceback would re-echo the rejected input (`input_value=...`), which may be a mis-pasted secret.
+### `standard-asr cache` {#standard-asr-cache---ensure}
 
-## 2. Output conventions
+Print the path to the Standard ASR cache. Add `--ensure` to create it if necessary. An engine can use its own directory or a native library's cache. See [cache selection](./download-policy.md#3-cache-location).
 
-- Human‑readable console output by default; ASCII status markers (`[OK]`/`[FAIL]`/`[WARN]`/`[INFO]`) so a redirected/piped stream never crashes on a decorative character.
-- The output streams are forced to UTF‑8 when not already UTF‑8 (for example, a Windows redirect defaulting to the ANSI code page), so non‑Latin transcripts print losslessly rather than raising `UnicodeEncodeError`. Transcript text is never silently replaced.
-- JSON output for the model list, transcription, artifact status, and artifact pull with `--json`.
-- Clear error messages on failure (stderr).
-- Exit codes: `0` success, `1` runtime/transcription failures **and engine faults**, `2` usage or validation errors *the invoker can fix*. The split follows the same fault ownership the server uses (server-api.md §3.7), applied to the CLI's own caller role -- the invoking user owns the flags AND the environment -- and it is classified **at the seam that knows the source**, never by exception class alone:
-  - **Exit 2 (invoker-actionable).** A mis-typed flag; an unknown/malformed model key; a bad `--options` payload (validated by `_parse_options` before the engine runs); a strict-mode `UnsupportedFeatureError`; a bad audio input; a plugin on an unsupported protocol line selected for transcription or an artifact command; a required `downloads_disabled` or `action_required` artifact state; and every `ConfigError` -- configuration is invoker-owned at the CLI *whichever seam it surfaces at*, including a factory rejecting a supplied value and a deferred credential check raising `ConfigurationRequiredError` at first transcribe. (The same errors are a scrubbed 500/503 on the server, whose clients cannot supply config: ownership follows the supplier, not the exception site.)
-  - **Exit 1 (engine/deployment fault).** A registered model whose plugin fails to import (`FactoryLoadError` -- the server's scrubbed-500 state, never the caller's 404/exit-2) on **every** command that touches the plugin, `show` included: rendering the fault while returning 0 told a script the model was usable, so `show` prints the metadata it has plus a sanitized `Capabilities: <unavailable: ...>` line and still exits 1; anything in the `ValueError` family escaping the **engine execution seam** -- which starts at the ATTRIBUTE LOOKUP, not the call, since `prepare` and `declared_capabilities` may be descriptors whose bodies are plugin code (`transcribe()` / `prepare()` / class-level capability reads): a bare SDK `ValueError`, a raw pydantic `ValidationError` from an engine-internal model (rendered on the operator audience), an `InvalidProviderParamError` the CLI user cannot have caused; every `EngineContractError` (broken sync-call boundary, or a declaration defect -- a coroutine/non-callable/parameter-requiring `prepare`, a malformed declared language tag, a missing IC.6 `default_language`); `ArtifactStatusError`, a native or unsupported artifact acquisition, `ArtifactProgressCallbackError`, and `TranscriptionError` / other runtime failures. The one in-band residual is documented on `ConfigError` itself: an engine that raises it (or lets a non-config internal `ValidationError` escape its factory, which `create()` wraps) for a fault that is NOT about the supplied configuration mis-asserts the type's ownership contract; the compliance suite's zero-arg construction check (`engine_construction_failed`) polices that, not consumer-side guessing.
+### `standard-asr serve` {#standard-asr-serve}
+
+Start the FastAPI [reference server](./server-api.md). Install the `server` extra first. The defaults are `--host 127.0.0.1`, `--port 8000`, and `--log-level info` for Uvicorn.
+
+The server uses lenient discovery and accepts no discovery flags. It has no built-in authentication. Keep it on a trusted network and restrict access before exposing it to other clients.
+
+### `standard-asr doctor` {#standard-asr-doctor}
+
+Check whether the installed plugins and core can share a NumPy version. The command reads distribution metadata. It does not install packages, resolve a complete environment, or test binary compatibility. See [DEP.5](./dependencies.md#dep-5).
+
+The exact check uses `SpecifierSet.is_unsatisfiable()` in `packaging` 26.1 or later. With an older version the command can find a version that satisfies the constraints. Failing to find one leaves the question open.
+
+Exit 0 means the analysis completed without a conflict or there are no plugins to check. Exit 1 means a proven conflict or incomplete analysis. Check the report before reinstalling anything. Missing `packaging`, unreadable metadata, or a relation the tool cannot decide can all prevent a conclusion.
+
+### `standard-asr compliance entrypoints` {#standard-asr-compliance-entrypoints}
+
+Check the installed entry points, factories, class declarations, and, by default, instances. `--no-instantiate` skips construction and all instance checks. The command still imports plugin code.
+
+Class checks include protocol compatibility, capabilities, the plugin's own metadata declaration, its artifact requirements, both synchronous artifact method signatures, and the necessary `EngineBase` overrides. The command never calls `artifact_status()` or `acquire_artifacts()`. See [AR.10](./artifact-lifecycle.md#ar-10).
+
+By default the command calls factories that accept no arguments. For an engine with no streaming capability, it also calls `start_transcription()` without arguments. The engine must raise `UnsupportedFeatureError`. The check never enters a returned session.
+
+An empty registry and a collision between distributions claiming one engine ID both fail compliance. With `--strict-discovery` this command records `entrypoint_invalid` on discovery failure and retries leniently to check the remaining entries. The report still fails with exit 1. `--quiet` hides report warnings.
+
+### `standard-asr compliance run [MODEL ...]` {#standard-asr-compliance-run-enginemodel-}
+
+Run the entry point checks and additional behavioral checks. Without model keys, check all discovered models. Selecting keys limits the engine checks. It does not suppress registry-wide issues. The command can construct the same engine once for each pass.
+
+Use test credentials if a connection could incur charges. The default checks deliberately call public methods with requests a compliant engine can handle without loading weights or running inference. A defective plugin could run real inference, including a billable call.
+
+#### What the checks exercise {#probe-honesty}
+
+In addition to the batch-only refusal check above, the command tests two behaviors.
+
+- It calls `transcribe()` with one silent sample and another engine's `provider_params` type. Both strict and best-effort engines must reject it with `InvalidProviderParamError`.
+- For a streaming engine, the check looks for an unsupported request parameter or constraint. If it finds one, it tries `start_transcription()`. A strict engine must reject that parameter. A best-effort engine must disclose the change in session diagnostics. The check does not enter the session. It skips the call with `gating_probe_skipped_billable` on a best-effort engine that only streams results from whole audio, where the call could start inference.
+
+The command names two checks you still need to run in Python. Use [`check_event_sequence`](../reference/compliance.md#check_event_sequence) on recorded streaming events and [`check_transcription_result`](../reference/compliance.md#check_transcription_result) on a batch result. The CLI has neither recording.
+
+#### Testing the synchronous interface {#bridge-check}
+
+`--include-bridge` also checks `SyncSession` for streaming engines. It can open a real, billable connection. The check establishes a session, opens it through the synchronous interface, ends input without sending audio, reads to a terminal event, and checks shutdown.
+
+`--bridge-timeout SECONDS` requires `--include-bridge`. Supply a finite positive number. The default is 5.0 seconds. Session establishment and the subsequent synchronous run each get the full duration. It also limits each bridged lifecycle call. A timeout can mean slow setup or teardown. Try a larger value before diagnosing a deadlock. Python callers use `check_sync_bridge(..., timeout=...)`.
+
+An unsupported session or an engine with neither incremental input nor a recommended format can yield a passing `sync_bridge_not_applicable` warning. An engine that claims incremental input but recommends no usable format fails the check.
+
+#### Reading a compliance report {#compliance-report}
+
+A skip leaves behavior unverified. Factories with required arguments and factories that raise `ConfigurationRequiredError` because settings are absent skip instance checks. Other configuration failures fail compliance.
+
+Both compliance commands report warnings and errors on stdout. `--quiet` hides report warnings and leaves errors, information, and the verdict visible. An unknown key supplied to `compliance run` gives an `unknown_model` issue. An error in any report gives exit 1. Unlike `compliance entrypoints`, `compliance run --strict-discovery` stops with exit 2 if discovery itself fails.
+
+One model's failure must leave the others their checks. A factory failure can appear as `entrypoint_factory_failed` in the entry point pass and `engine_construction_failed` in the instance pass. An unexpected check failure appears as `engine_check_crashed` or `compliance_check_crashed`, respectively. The per-model handlers let `KeyboardInterrupt` and `SystemExit` propagate.
+
+## 2. Output and exit codes {#2-output-conventions}
+
+Text is the default. The CLI writes results to stdout and command errors to stderr. A compliance report is a result and includes its own failure details. Status markers are plain ASCII, such as `[OK]`, `[FAIL]`, `[WARN]`, and `[INFO]`.
+
+The CLI sets stdout and stderr to UTF-8 when the streams allow reconfiguration. A host that replaces or locks a stream must supply a suitable encoding. The CLI does not silently replace transcript characters.
+
+In text mode, `transcribe`, `status`, and `pull` send result or report diagnostics to stderr. With `--json` the diagnostics appear once, inside the JSON on stdout. Separate progress and advisory messages can still appear on stderr.
+
+### Interpreting failures {#exit-codes}
+
+Check the command-specific rules above first, especially for compliance, `doctor`, and `status --require-ready`. For a command acting on a selected model, the general rules are as follows.
+
+| Exit | Meaning | Examples |
+| --- | --- | --- |
+| `0` | The command completed successfully | A valid status report, a completed transcription |
+| `1` | Execution or engine failure | A plugin that cannot load, an invalid return type, a transcription failure |
+| `2` | A problem the caller can correct | Invalid flags, an unknown key, bad audio, unsupported options, incompatible protocol versions, missing credentials |
+
+The CLI treats `ConfigError` as a configuration problem even if the engine defers validation until transcription. A server client does not supply that configuration, so [HTTP errors](./server-api.md#37-error--http-status-mapping) can differ.
+
+A `ValueError` from parsing `--options` gives exit 2. A `ValueError` from engine execution gives exit 1. This includes failures while looking up a plugin attribute such as `prepare` or `declared_capabilities`, an internal validation failure, and `InvalidProviderParamError`, which a CLI user cannot cause through `--options`. An `EngineContractError`, `FactoryLoadError`, or `TranscriptionError` also gives exit 1.
+
+An engine that reports an internal failure as `ConfigError` can mislead this classification. The registry also wraps a Pydantic validation error escaping a factory as a configuration error. Use compliance checks to find construction failures when no arguments are supplied.

@@ -149,3 +149,14 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 用 14 種環境值驗證去空白、大小寫、缺省、空字串和錯字。測試從不同優先層選路徑，明確的相對路徑保持相對，環境值則依呼叫時的工作目錄轉成絕對路徑。以 `os_name="nt"` 測 Windows 分支，未在 Windows 主機執行。共 94 個相關測試通過。
 
 對 `std-faster-whisper` 的 `faster-whisper/tiny` 指定空快取並禁下載。`cache` 印出目錄，`status --require-ready` 顯示 `missing` 和 `downloads_disabled`，結束碼 1。`pull`、`pull --refresh`、`prepare` 都回 2。全程沒有建立目錄。原 `feat_plan/lazy-load.md` 是較早的設計草案，當時的 `DiscoveryError` 例子不再適用。
+
+## CLI 的查詢、參數與結束碼
+
+原 `specification/cli.md:11–134` 分散重述旗標，且把一般命令對輸入錯誤的處理推廣到合規報告。改為命令表、共用設定、逐命令回傳約定，以及適用於一般執行的錯誤分類。保留原有 15 個片段。新測試從 `toolchain/cli.py:258–585` 的解析器遞迴取得每個命令的本機旗標，比對整張表。CLI 測試連同此表共 212 項通過。
+
+在無外掛、真實批次辨識與 faster-whisper 三套環境中共做 44 次命令呼叫，另加入隔離的錯誤入口點。觀察結果和原文需要補充之處如下。
+
+- `plugins/discovery.py:131–150,575–584,918–1004` 先檢查小寫格式，再正規化分隔符號。`voice_check/english` 找到 `voice-check/english`，大寫形式失敗。命令列允許以引擎 ID 查預設模型，前提是外掛有宣告帶斜線的預設值。
+- `toolchain/cli.py:696–838,1190–1337,2011–2031,2083–2195` 的輸出各有適用範圍。`show` 部分區段可顯示無效而結束碼仍為 0。`pull --json` 拋出例外時可能沒有 stdout。`--config ''` 會被當成省略，`--options ''` 則是錯誤，建議決定是否一致拒絕。`--set` 的值保留為字串，無論次序均覆蓋 `--config`。實際辨識用英文預設值成功，明確送 `language="en"` 卻因引擎不支援覆寫而回 2。要求不支援的詞時間戳，嚴格模式回 2，盡力模式回 0 並在 stderr 說明忽略的參數。
+- `compliance.py:385–405,486–500,530–642,3115–3207` 和 `toolchain/cli.py:1340–1505,1565–1692,1770–1834` 顯示兩種合規檢查的不同範圍和風險。無效入口點搭配 `--strict-discovery` 時，`compliance entrypoints` 記錯後以寬鬆模式重試，回 1；`compliance run` 在探索時就回 2。未知模型在 `run` 是 `unknown_model`，回 1。檢查報告及其中的錯誤都是 stdout 上的結果。`--quiet` 不遮蔽一般日誌或資訊。補齊可能付費的探測與略過條件。建議討論嚴格探索失敗的命令差異是否要保留。
+- `toolchain/doctor.py:715–768` 在無外掛時可直接完成。有外掛但缺 `packaging` 時回 1，沒有證明衝突。`--debug` 的驗證錯誤路徑用虛構憑據測試，未在任一輸出重現該值。重整後不再承諾所有不能重新設定編碼的輸出串流都能強制採用 UTF-8，見 `toolchain/cli.py:2497–2509`。
