@@ -6,6 +6,8 @@
     "batch",
     "configuration",
     "model-files",
+    "streaming",
+    "events",
     "plugin-entry-points",
     "..."
   ]

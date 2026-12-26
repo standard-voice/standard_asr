@@ -5,10 +5,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import sys
 import types
-from importlib.metadata import EntryPoint, EntryPoints
+import wave
+from importlib.metadata import Distribution, EntryPoint, EntryPoints
 from pathlib import Path
 from typing import Any
 
@@ -334,3 +336,96 @@ def test_guide_model_files(
     assert callback.value.report.readiness == "ready"
     assert engine.target.read_bytes() == b"hello"
     assert engine.transcribe(audio).text == "hello"
+
+
+@pytest.fixture
+def live_preset(
+    minimal_engine_namespace: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> dict[str, Any]:
+    """Install both decoder examples with a deterministic native decoder.
+
+    Returns:
+        The module namespace shared by the three presets.
+    """
+    monkeypatch.chdir(tmp_path)
+    with wave.open("speech.wav", "wb") as audio:
+        audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(6400))
+
+    class Decoder:
+        def start_utt(self) -> None:
+            self.complete = False
+            self.size = 0
+
+        def process_raw(self, chunk: bytes, *, full_utt: bool = False) -> None:
+            self.size += len(chunk)
+            if full_utt:
+                assert self.size == 6400
+
+        def end_utt(self) -> None:
+            self.complete = True
+
+        def hyp(self) -> types.SimpleNamespace:
+            word = "meters" if self.complete else "meter"
+            return types.SimpleNamespace(hypstr=f"{self.size} {word}")
+
+    module = types.ModuleType("pocketsphinx")
+    monkeypatch.setattr(module, "Decoder", Decoder, raising=False)
+    monkeypatch.setitem(sys.modules, "pocketsphinx", module)
+    _append_example(minimal_engine_namespace, "batch", "## Try a local recognizer")
+    _append_example(minimal_engine_namespace, "streaming", "## Add a live preset")
+
+    # Discovery needs to know the two presets come from one distribution.
+    metadata = tmp_path / "std_my_engine-0.1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Name: std-my-engine\nVersion: 0.1.0\n", encoding="utf-8")
+    entries = ["[standard_asr.models]"]
+    for page in ("batch", "streaming"):
+        guide = _GUIDE.with_name(f"{page}.md").read_text(encoding="utf-8")
+        entry = re.search(r'```toml\n"(.*?)" = "(.*?)"\n```', guide)
+        assert entry
+        name, target = entry.groups()
+        entries.append(f"{name} = {target}")
+    (metadata / "entry_points.txt").write_text("\n".join(entries), encoding="utf-8")
+
+    def installed(*, group: str) -> EntryPoints:
+        return EntryPoints(Distribution.at(metadata).entry_points.select(group=group))
+
+    monkeypatch.setattr(discovery, "entry_points", installed)
+    return minimal_engine_namespace
+
+
+def test_guide_live_preset(live_preset: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
+    _append_example({}, "streaming", "## Try both paths")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines.count("Result 6400 meters") == 2
+    assert lines.count("final 6400 meters") == 2
+    assert any(line.startswith("audio_conversion ") for line in lines)
+
+    async def incomplete_sample() -> None:
+        engine = live_preset["LiveEnglish"]()
+        async with engine.start_transcription(audio_format=engine.recommended_wire_format()) as s:
+            s.feed(b"\x00")
+            events = [e async for e in s]
+            assert [(e.type, e.code, e.recoverable) for e in events] == [
+                ("error", "incomplete_pcm_sample", False)
+            ]
+
+    asyncio.run(incomplete_sample())
+
+
+def test_guide_replacement_events() -> None:
+    from standard_asr.compliance import assert_stable_text_invariant, check_event_sequence
+    from standard_asr.runtime.streaming import reduce_event
+
+    example = _run_script("events")
+    events = example["events"]
+    assert_stable_text_invariant(events)
+    assert not check_event_sequence(events[:-1], capabilities=example["caps"]).passed
+    order: list[str] = []
+    texts: dict[str, str] = {}
+    for event in events:
+        if event.is_content:
+            reduce_event(order, texts, event)
+    assert order == ["c", "d", "b"]
+    assert [s.text for s in example["reducer"].result().segments] == [texts[i] for i in order]

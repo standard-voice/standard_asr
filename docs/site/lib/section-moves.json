@@ -156,6 +156,12 @@
     "segment-text-and-whitespace": "/docs/engine-authors/batch/#segment-text-and-whitespace",
     "wire-visible-values-extra-diagnostics": "/docs/engine-authors/batch/#wire-visible-values-extra-diagnostics",
     "map-parameters": "/docs/engine-authors/configuration/#request-params",
-    "credentials--environment-fallback-ic4": "/docs/engine-authors/configuration/#credentials"
+    "credentials--environment-fallback-ic4": "/docs/engine-authors/configuration/#credentials",
+    "streaming": "/docs/engine-authors/streaming/#streaming",
+    "session-establishment--the-base-does-the-gating-for-you": "/docs/engine-authors/streaming/#start",
+    "streaming-responsibilities-what-the-base-does-vs-you": "/docs/engine-authors/events/#events",
+    "sequence-invariants-the-guard-enforces-for-free": "/docs/engine-authors/events/#diagnostics",
+    "declare-what-you-emit-capability--stream-consistency": "/docs/engine-authors/events/#declarations",
+    "testing-assert-invariants-not-partial-counts": "/docs/engine-authors/events/#diagnostics"
   }
 }

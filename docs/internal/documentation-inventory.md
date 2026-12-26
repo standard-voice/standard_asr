@@ -28,7 +28,7 @@
 | `docs/content/app-developers/discover-and-use.md` | 選用與切換模型 | 音訊、參數、輸出擠在一起 | 原址保留 §1、§2、§5，設定、音訊、結果各有專頁，§7 接串流教學 | 兩個辨識引擎切換實測與註冊表測試 |
 | `docs/content/app-developers/errors.md` | 定位失敗 | 先列類別，缺少症狀 | 按階段導向處置及完整例外參考 | 匯出例外逐項比對，十種失敗、兩種策略與 666 項測試通過 |
 | `docs/content/app-developers/streaming.md` | 即時字幕 | 混合接線、顯示與生命週期 | 原址改為串流程式。另兩頁分述畫面與會話控制 | 從 WAV 實跑，合規事件與音訊缺口測試，七個舊錨點到達新頁 |
-| `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 可安裝的最小專案，另述實作與串流 | 3.12 與 3.13 新環境、8 項範例測試。其餘章節拆分中 |
+| `docs/content/engine-authors/adapt-an-asr-system.md` | 第一個外掛 | 缺推理函式，責任清單過長 | 首個外掛留在原址。另見 batch、configuration、model-files、streaming、events、compliance 與 plugin-entry-points | 3.12 與 3.13 安裝、15 項外掛教材測試及真實串流 |
 | `docs/content/engine-authors/plugin-entry-points.md` | 登錄與驗證 | 重述 CLI，與封裝混雜 | 聚焦識別、工廠與封裝，獨立驗證指南 | 待核 |
 | `docs/content/goals.md` | 追蹤方向 | 規劃與現況難分 | 保留目標編號，標明界線 | 待核 |
 | `docs/content/index.md` | 選閱讀路徑 | 角色表重複首頁 | 按任務分流 | 待核 |
@@ -196,3 +196,5 @@
 | `docs/content/engine-authors/batch.md` | 接上辨識器 | 音訊交付與辨識責任不清，少可運作實例 | 舊介接指南音訊、分段、JSON 及第二個預設 | 3.13 真實錄音、解碼錯誤與結果測試 |
 | `docs/content/engine-authors/configuration.md` | 設定與請求映射 | 遮罩還原有誤 | 舊介接指南設定、參數、能力 | 憑據及專用參數範例、環境與參數測試 |
 | `docs/content/engine-authors/model-files.md` | 實作工件檢查與取得 | 只有鉤子名稱 | 參考頁作者說明與離線測試 | 缺檔、損毀、同時取得、重試及進度失敗 |
+| `docs/content/engine-authors/streaming.md` | 讓引擎接收即時音訊 | 整段與增量輸入的責任混淆 | 兩種輸入、同一會話類別 | 真實辨識與可控制測試，含不完整取樣 |
+| `docs/content/engine-authors/events.md` | 送出正確更新 | 穩定、替換和錯誤條件散落 | 依時間順序重排，連 ST 與應用重播 | 合規重播、讀序、終態與字元邊界 |
