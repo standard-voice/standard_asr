@@ -1,39 +1,15 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The runtime sync-call boundary of the StandardASR protocol surface.
+"""Check the value a synchronous engine method returned.
 
-Every synchronous protocol member (``transcribe`` / ``start_transcription`` /
-``supports`` / ``recommended_wire_format`` / ``prepare``) is implemented by
-arbitrary third-party plugin code, so its return value is a trust boundary:
-an ``async def`` implementation (or a sync wrapper delegating to one) hands
-back an awaitable that is simultaneously the wrong type for every consumer
-AND a leak (a never-awaited coroutine), and a wrong-typed value would
-otherwise surface only as a confusing secondary ``AttributeError`` deep in
-some other subsystem -- or worse, be silently misread (a truthy non-bool from
-``supports()`` reads as "supported" everywhere).
+An engine can accidentally return a coroutine or the wrong kind of object. For example,
+``supports()`` must return a Boolean. Treating any nonempty string as true would turn ``"no"``
+into a claim of support.
 
-This module is the single owner of the detection rule, shared by every
-consumer of the protocol surface:
-
-* the compliance suite adapts :func:`sync_result_defect` verdicts into stable
-  issue codes (``protocol_member_not_synchronous`` /
-  ``protocol_member_wrong_return_type`` /
-  ``protocol_member_unclassifiable_result`` / ``sync_bridge_invalid_session``);
-* the CLI, the reference server (REST and WebSocket), and any other runtime
-  consumer raise through :func:`require_sync_result`, mapping the resulting
-  :class:`~standard_asr.contract.exceptions.EngineContractError` onto their
-  engine-fault surface (CLI exit 1, scrubbed HTTP 500, ``internal_error``
-  frame) -- never onto a caller-fixable surface.
-
-One owner means a new consumer can never re-invent half of the boundary (the
-exact drift that once left real CLI/server call sites unguarded while the
-compliance probes were). Messages carry type NAMES only -- never
-``repr(value)`` -- so an engine-fabricated object can never smuggle payload
-or credential text into an error surface.
-
-Depends only on the stdlib and the contract layer, so every consumer (the
-near-zero-dependency CLI included) can use it without optional extras.
+Call :func:`require_sync_result` to raise an engine error or :func:`sync_result_defect` to collect
+a finding for a report. Both functions take the result of a call. Neither catches exceptions the
+method raised before returning.
 """
 
 from __future__ import annotations
@@ -148,89 +124,50 @@ SyncDefectKind = Literal["awaitable", "wrong_type", "unclassifiable"]
 
 @dataclasses.dataclass(frozen=True)
 class SyncResultDefect:
-    """The verdict of the sync-call boundary for one return value.
+    """Describe a return value that violates the contract for a synchronous method.
 
-    The verdict is the ONLY thing a consumer may build its report from: the
-    boundary already contained every read of the value's (untrusted) type
-    metadata, and re-reading that metadata on a consumer's error path can
-    raise where the boundary's contained classification succeeded. The
-    clause is fixed vocabulary plus type NAMES only -- never ``repr(value)``
-    -- so it embeds into any error surface unchanged; ``str()`` of the
-    verdict IS the clause, keeping f-string callsites explicit without
-    re-deriving text from the value.
+    Use ``kind`` to decide how to handle the problem. For a message, combine the method name with
+    ``str(defect)``. Inspecting the object again can fail for the same reason as the original
+    check.
 
     Attributes:
-        kind: The classification (see :data:`SyncDefectKind`).
-        clause: The human-readable defect clause (for example, ``"returned an
-            awaitable (async def?)"``), for embedding directly.
+        kind: ``"awaitable"``, ``"wrong_type"`` or ``"unclassifiable"``.
+        clause: Text such as ``"returned str, not bool"``. The check can name types but never
+            includes ``repr(value)``.
     """
 
     kind: SyncDefectKind
     clause: str
 
     def __str__(self) -> str:
-        """Render the defect as its clause (the embedding contract).
-
-        Returns:
-            :attr:`clause`, unchanged.
-        """
+        """Return the message fragment in ``clause``."""
         return self.clause
 
 
 def safe_type_name(value: object) -> str:
-    r"""Name a value's type for an error message, never raising.
-
-    THE shared namer for every consumer that reports a protocol violation
-    (this module's clauses, the compliance suite's issue messages), so a
-    second call site cannot re-derive type metadata with weaker rules than
-    the boundary that already classified the value.
-
-    ``type(value)`` cannot be spoofed, but ``__name__`` / ``__qualname__`` /
-    ``__module__`` are attribute reads like any other, and this helper runs
-    on the error path of a boundary whose whole job is to produce a STABLE
-    verdict. A read that raises here would replace the contract violation
-    being reported with an unrelated exception, so the fallback is a fixed
-    literal.
-
-    A type's ``__name__`` is NOT a trusted string: ``type("A\nB", (), {})``
-    stores a newline in it with no metaclass at all, and a metaclass can hand
-    back arbitrary text on every read. Unescaped, that text embedded straight
-    into an :class:`~standard_asr.contract.exceptions.EngineContractError`
-    message -- a surface that reaches CLI stderr, server logs, and compliance
-    reports with no later escaping pass -- so an engine-fabricated object
-    could forge a second log record or smuggle payload text through a channel
-    documented as "type NAMES only". The read now goes through the
-    interpreter's own getset descriptor (past metaclass dispatch) and the
-    result must be an exact-``str`` identifier within a length bound
-    (:func:`_canonical_metadata_name`); anything else becomes the fixed
-    placeholder.
+    """Name a value's type for a diagnostic.
 
     Args:
-        value: The value whose type is being named.
+        value: Object whose type you want to name. For a class, this names the metaclass. Use
+            :func:`safe_class_name` to name the class itself.
 
     Returns:
-        The type's ``__name__`` when it is a safe identifier, else
-        :data:`_UNNAMEABLE_TYPE`.
+        The short name of the type or ``"<unnameable type>"`` if the name fails the checks in
+        :func:`safe_class_name`. The function never formats the value itself.
     """
     return safe_class_name(type(value))
 
 
 def safe_class_name(cls: type) -> str:
-    """Name a CLASS for an error message, never raising.
-
-    The class-level companion to :func:`safe_type_name` (which names a
-    value's type): consumers that already hold a type object -- the compliance
-    suite naming a declared ``config_type`` / ``provider_params_type`` in an
-    issue message -- name it through the SAME hardened reader instead of a
-    bare ``cls.__name__``, so a plugin-declared class cannot smuggle a line
-    boundary or payload text into a report either.
+    """Read the short name stored on a class without calling its metaclass's attribute lookup.
 
     Args:
-        cls: The class to name.
+        cls: Class to name.
 
     Returns:
-        The class's ``__name__`` when it is a safe identifier, else
-        :data:`_UNNAMEABLE_TYPE`.
+        The name if it is a plain string of at most 200 characters and is a Python identifier or
+        ``"<locals>"``. If the name is missing, unreadable or invalid, the result is
+        ``"<unnameable type>"``.
     """
     return _canonical_metadata_name(_TYPE_NAME_DESCRIPTOR, cls, dotted=False) or _UNNAMEABLE_TYPE
 
@@ -311,41 +248,23 @@ def sync_result_defect(
     *,
     expected_type: type | tuple[type, ...] | None = None,
 ) -> SyncResultDefect | None:
-    """Classify a synchronous call's return value; contain a stray coroutine.
+    """Report a problem with a synchronous result, if any.
 
-    THE single detection half of the sync-call boundary (see the module
-    docstring for the consumer map). Defect shapes classified:
-
-    * **Awaitable**: the member was (or delegated to) an ``async def``. A bare
-      coroutine is CLOSED before returning so nothing leaks as a
-      never-awaited ``RuntimeWarning``.
-    * **Wrong type** (when ``expected_type`` is given): strict ``isinstance``
-      against the protocol-pinned return types -- quacking is not
-      compliance (a ``numpy.bool_`` is NOT a ``bool``).
-    * **Unclassifiable**: the classification's own introspection raised. A
-      value's type can fight inspection through its metaclass or a
-      ``__class__`` property (a proxy with a broken one is an ORDINARY bug,
-      not an adversary); the contained verdict then reports a fixed
-      unclassifiable defect instead of letting the metadata read displace
-      the boundary's verdict with a raw plugin exception.
-
-    TOTAL: every read of the value's type metadata -- the awaitable probe,
-    the coroutine probe, the ``isinstance`` check, the type name -- runs
-    inside containment, and a failed read yields a verdict (fail-closed),
-    never an escape. The classification is formed FIRST and containment
-    (coroutine close) runs after it, so nothing the plugin does on the way
-    out can displace the verdict either.
+    An awaitable always fails, even if it matches the expected type. The check tries to close a
+    coroutine. If cleanup raises, the report still identifies the awaitable and mentions the
+    cleanup failure. The check never awaits the value or cancels a future.
 
     Args:
-        value: The call's return value.
-        expected_type: The pinned return type (or tuple of types), or
-            ``None`` to check only
-            synchronicity. ``type(None)`` is accepted (and rendered as
-            ``"None"``) for members pinned to return nothing.
+        value: Return value to inspect.
+        expected_type: Class or tuple of classes for an ``isinstance`` check. Use ``None`` to
+            check only for an awaitable. Use ``type(None)`` to require the method to return
+            ``None``.
 
     Returns:
-        A :class:`SyncResultDefect` (any bare coroutine CLOSED), or ``None``
-        for a conforming value. The clause never embeds ``repr(value)``.
+        ``None`` if the check passes. Otherwise a :class:`SyncResultDefect` identifies an
+        awaitable, a type mismatch or a value that raised during inspection. Two different classes
+        can have the same name. In that case the report tries to include the actual class's module
+        and qualified name.
     """
     try:
         awaitable = inspect.isawaitable(value)
@@ -397,29 +316,20 @@ def require_sync_result(
     *,
     expected_type: type | tuple[type, ...] | None = None,
 ) -> None:
-    """Enforce the sync-call boundary at a real consumer call site.
+    """Raise an engine error if a synchronous method returned an invalid result.
 
-    The raising wrapper over :func:`sync_result_defect` for consumers outside
-    the compliance suite (the CLI's transcribe/prepare paths, the server's
-    REST and WebSocket paths). A defect raises
-    :class:`~standard_asr.contract.exceptions.EngineContractError` -- an
-    engine/plugin fault by definition, deliberately NOT a ``ValueError``, so
-    transports and the CLI route it onto their engine-fault surface instead
-    of a caller-fixable one.
+    Uses :func:`sync_result_defect`, including its handling of stray coroutines. Keep the original
+    value if you need it after the check.
 
     Args:
-        value: The member's return value (any bare coroutine is closed).
-        member: Display name of the member (for example, ``"transcribe()"``).
-        expected_type: The member's pinned return type (or tuple of types),
-            or ``None`` to
-            check only synchronicity.
+        value: Return value to inspect.
+        member: Method name to include in the error, such as ``"supports"``.
+        expected_type: Class or tuple of classes to accept. Omit it to check only for an
+            awaitable. Pass ``type(None)`` for a method that must return ``None``.
 
     Raises:
-        EngineContractError: If the value is an awaitable, (when
-            ``expected_type`` is given) not an instance of the pinned type, or
-            unclassifiable because its type metadata raised during inspection.
-            The message names the member and type names only -- never the
-            value itself.
+        EngineContractError: The value is awaitable, has the wrong type or could not be checked.
+            Report the error to the plugin author.
     """
     defect = sync_result_defect(value, expected_type=expected_type)
     if defect is None:

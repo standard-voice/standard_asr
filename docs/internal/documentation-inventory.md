@@ -248,3 +248,6 @@
 | `src/standard_asr/contract/metadata.py` | 模型工件行為上限 | 靜態上限與就緒狀態混淆 | 說明適用但不能取得的組合、驗證與未知節 | 宣告與更新後重新驗證的測試 |
 | `src/standard_asr/contract/capabilities.py` | 模式、能力、角色與約束 | 查詢範圍、語言上限、提示估算與擴充例外分散 | 分組說明與範例，區分角色和支援 | 宣告與生效、未知鍵、輸出及查詢差異 |
 | `src/standard_asr/contract/artifacts.py` | 檔案需求、報告和進度回呼 | 就緒、能否取得與實際成功混淆 | 重寫各型別及欄位。說明不認得的代碼和回呼失敗後的報告 | 198 項含工件、參考與產生器測試，手機閱讀 |
+| `docs/content/reference/protocol.md` | 檢查協議與回傳值 | 找不到檢查單一值的方法 | 分開檢查版本、特性、同步呼叫的結果 | 兩個程式區塊、錯誤案例和舊版本測試 |
+| `src/standard_asr/contract/protocol_version.py` | 版本解析與最低版本 | 套件、協議和功能版本混淆 | 說明何時先檢查特性，如何判斷相容 | AR.1、版本解析與功能測試 |
+| `src/standard_asr/runtime/protocol_boundary.py` | 同步回傳值檢查 | 沒有區分略過類別檢查與必須回傳 None | 示範準備方法的錯誤回傳值，說明清理協程和兩種結果 | 104 項含協議、同步呼叫和參考測試 |

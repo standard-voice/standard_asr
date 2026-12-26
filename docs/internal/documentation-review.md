@@ -366,3 +366,7 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 舊的 `reference/artifacts.md` 兼談作者和使用者的工作，讀者難以分辨某個選項缺檔和整個模型無法使用。`specification/artifact-lifecycle.md` 的 AR §3.3、AR.6 和 AR.7 分別規定整體就緒值、回呼和錯誤順序。改用可選醫學詞典示範 `ready` 與 `can_acquire_now=True` 同時成立，並說明回呼失敗後要先看最後的報告。同步補上 `contract/artifacts.py` 的說明和參考頁所有公開型別。
 
 核對 `ArtifactReport._readiness_matches_requirements`、`from_requirements` 及 `tests/test_artifacts.py`。實測直接傳入 `applicable=False, readiness="x_demo_future"` 也可建構。原因是驗證器只比對已知值。規格的推算規則適用於產生報告，轉送端仍須保留未知代碼。這一點沒有改成新的就緒規則。
+
+## 檢查協議與同步呼叫
+
+原本可以從合規報告讀到方法的錯誤，但 `contract.protocol_version` 和 `runtime.protocol_boundary` 沒有參考頁。依 AR.1、IC.11、`tests/test_protocol_version.py` 和 `tests/test_protocol_boundary.py` 補上版本、功能檢查順序，以及同步方法回傳協程時的處理。在 `reference/protocol.md` 執行舊引擎宣告、支援的特性、錯誤回傳值和字串 `"no"`。特別分開 `expected_type=None` 和 `expected_type=type(None)`，後者才能驗證 `prepare()` 是否回傳 `None`。檢查器可能嘗試關閉協程，因此呼叫者應選回報問題或拋例外其中一種做法。未擴大它對任意外掛的安全承諾。

@@ -1,7 +1,12 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Protocol-version parsing and feature compatibility checks."""
+"""Check the protocol version an engine declares in ``properties.protocol_version``.
+
+Use :func:`parse_protocol_version` to read a version, :func:`require_supported_protocol` to check
+compatibility and :func:`require_protocol_feature` to check a particular part of the protocol. The
+package version identifies a software release and can differ from the protocol version.
+"""
 
 from __future__ import annotations
 
@@ -13,33 +18,26 @@ from typing import Final, cast
 from standard_asr.contract.exceptions import ProtocolCompatibilityError
 
 CURRENT_PROTOCOL_VERSION: Final = "0.2.0"
-"""Protocol version implemented by this core contract.
+"""Version of the protocol this core implements.
 
-Protocol major 0 is the pre-stable line: each ``0.MINOR`` generation may
-change the contract incompatibly, so the minor is the breaking axis and the
-core supports exactly one line at a time. The first stable release promotes
-the then-current contract verbatim to ``1.0.0``; from protocol major 1 on,
-a higher minor within the supported major is an additive, compatible change.
-The protocol version and the core package version are independent lines:
-one names the contract generation an engine implements, the other names a
-release of this implementation.
+An engine declares the version it implements. Copying this value at import time would claim
+support for any new rule as soon as a user upgraded the core.
 """
 
 SUPPORTED_PROTOCOL_MAJOR: Final = 0
-"""Protocol major version that this core understands."""
+"""Major version the core accepts. For major zero, the minor must also match."""
 
 PROTOCOL_FEATURE_ARTIFACT_LIFECYCLE: Final = "artifact_lifecycle"
-"""Feature token for inference-artifact status and acquisition."""
+"""Key for the protocol methods that check and acquire artifacts."""
 
 PROTOCOL_FEATURE_MINIMUMS: Mapping[str, str] = MappingProxyType(
     {PROTOCOL_FEATURE_ARTIFACT_LIFECYCLE: "0.2.0"}
 )
-"""Minimum version, within the supported major, for each guarded feature.
+"""Minimum protocol version an engine needs for each feature within the supported major.
 
-Not a historical record: the first stable release rewrites the frozen
-baseline entries to ``1.0.0`` (AR.1), so an entry names the floor an engine
-must declare under THIS core's supported major, not the version that first
-defined the feature.
+The first stable release sets the minimum to ``1.0.0`` for features it retains from major zero.
+Use these values for compatibility checks. To find the first release of a feature, check the
+release history.
 """
 
 _PROTOCOL_VERSION_PATTERN = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
@@ -54,18 +52,18 @@ _MAX_PROTOCOL_VERSION_LENGTH: Final = len(".".join([str(MAX_PROTOCOL_VERSION_COM
 
 
 def parse_protocol_version(protocol_version: str) -> tuple[int, int, int]:
-    """Parse a canonical ``MAJOR.MINOR.PATCH`` protocol version.
+    """Read a protocol version without checking whether this core supports it.
 
     Args:
-        protocol_version: Protocol version to parse.
+        protocol_version: Three decimal numbers separated by periods. Use ASCII digits and omit
+            leading zeros. Whitespace and release suffixes are invalid.
 
     Returns:
-        A ``(major, minor, patch)`` integer tuple.
+        The major, minor and patch numbers, in order.
 
     Raises:
-        ValueError: If the value is not canonical ``MAJOR.MINOR.PATCH``
-            syntax, is longer than the largest canonical token, or a
-            component exceeds :data:`MAX_PROTOCOL_VERSION_COMPONENT`.
+        ValueError: The syntax is invalid, a number exceeds :data:`MAX_PROTOCOL_VERSION_COMPONENT`
+            or the string exceeds the length of the largest valid version.
     """
     if len(protocol_version) > _MAX_PROTOCOL_VERSION_LENGTH:
         # A token this long may still match the grammar (a 33-digit major
@@ -107,27 +105,18 @@ def _remediation(declared: tuple[int, int, int], current: tuple[int, int, int]) 
 
 
 def require_supported_protocol(protocol_version: str) -> None:
-    """Require an engine's declared protocol line to be usable by this core.
+    """Check whether the core can use the engine's protocol version.
 
-    The general version gate, independent of any feature: a different major
-    is incompatible because contracts can change meaning across a
-    major-version boundary, and within protocol major 0 the minor itself is
-    the breaking axis -- each pre-stable ``0.MINOR`` generation may change
-    the contract incompatibly -- so an engine must declare the core's exact
-    ``0.MINOR`` line. The major-0 rule is permanent: it goes dormant on its
-    own once the first stable release promotes the contract to major 1, and
-    within a stable major every minor passes this gate (additive evolution
-    is the feature table's job, see :func:`require_protocol_feature`).
+    The major versions must match. Within major zero the minor versions must also match because a
+    new minor can change existing behavior. This check accepts any patch in the supported series.
+    Use :func:`require_protocol_feature` when a feature needs a particular minimum version.
 
     Args:
-        protocol_version: Protocol version declared by the engine.
-
-    Returns:
-        None.
+        protocol_version: Version declared by the engine.
 
     Raises:
-        ProtocolCompatibilityError: If the version is malformed, has an
-            unsupported major, or is outside the supported pre-stable line.
+        ProtocolCompatibilityError: The version is malformed or incompatible. The exception
+            carries the original declaration in ``protocol_version``.
     """
     try:
         declared = parse_protocol_version(protocol_version)
@@ -161,27 +150,21 @@ def require_supported_protocol(protocol_version: str) -> None:
 
 
 def require_protocol_feature(protocol_version: str, feature: str) -> None:
-    """Require an engine protocol version to define a core feature.
+    """Check whether an engine's protocol version includes a feature.
 
-    Validates the caller's ``feature`` token first (an unknown token is a
-    code bug and fails fast as ``ValueError``), then runs the general line
-    gate (:func:`require_supported_protocol`), then the feature minimum:
-    within a stable major, a later minor remains usable for an older
-    feature, so the minimum -- not the line gate -- is what refuses an
-    engine that predates the feature.
+    The function looks up the feature first. It then calls :func:`require_supported_protocol` and
+    compares all three version numbers against the minimum. A matching version alone cannot tell
+    you whether a model supports a particular option.
 
     Args:
-        protocol_version: Protocol version declared by the engine.
-        feature: Stable feature token from :data:`PROTOCOL_FEATURE_MINIMUMS`.
-
-    Returns:
-        None.
+        protocol_version: Version declared by the engine.
+        feature: Key in :data:`PROTOCOL_FEATURE_MINIMUMS`.
 
     Raises:
-        ProtocolCompatibilityError: If the version is malformed, has an
-            unsupported major, is outside the supported pre-stable line, or
-            predates the requested feature.
-        ValueError: If ``feature`` is not a known core feature token.
+        ValueError: The feature is unknown to this core.
+        ProtocolCompatibilityError: The version is malformed, incompatible or too old for the
+            feature. In the last case the exception also names ``feature`` and
+            ``required_protocol_version``.
     """
     try:
         required_version = PROTOCOL_FEATURE_MINIMUMS[feature]
