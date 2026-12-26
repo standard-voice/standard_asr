@@ -67,8 +67,11 @@ Python 实现说明：用 `TranscriptionEvent.make_error("engine_error")` 创建
 from standard_asr import TranscriptionEvent
 
 event = TranscriptionEvent.partial("a", "I need two", stable_text="I need ")
+assert event.text is not None and event.stable_text is not None
 assert event.text[len(event.stable_text) :] == "two"
 ```
+
+Python 用一个 `TranscriptionEvent` 类型表示六种事件，所以两个字段的类型都是 `str | None`。只有 `partial` 和 `final` 保证这两个值都是字符串。处理任意事件时先检查 `type`。
 
 #### 前缀的含义 {#stable-prefix}
 

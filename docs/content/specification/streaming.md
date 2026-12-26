@@ -73,7 +73,7 @@ def start_transcription(
 
 `streaming_input` 和 `streaming_output` 是两个独立的根节点。前者表示引擎能逐块接收音频并用于识别，后者表示引擎能在整次转写完成之前陆续返回结果。
 
-例如，先上传整个文件、再以服务器发送事件（SSE）返回文字的接口只需要流式输出。实时语音接口则可以同时支持两者。即使有流式输出，也要另查 `streaming.emits_partials`。按静音切段、每次识别一整段的引擎可以只发 `final`，不发 `partial`。
+例如，服务可以先接收整个文件，再通过服务器发送事件（Server-Sent Events，SSE）逐步返回文字。这种接口只需要流式输出。实时语音接口则可以同时支持两者。即使有流式输出，也要另查 `streaming.emits_partials`。按静音切段、每次识别一整段的引擎可以只发 `final`，不发 `partial`。
 
 Python 的 `EngineBase` 还用 `streaming_output` 判断是否允许传入整段 `audio`。它没有另一项能力专门表示能否用整段音频开启会话。接入只收增量音频却能实时返回结果的服务时，适配器作者要特别检查整段输入路径，例如在适配器内把准备好的音频分块送给上游。
 
@@ -103,11 +103,18 @@ Python 的 `EngineBase` 还用 `streaming_output` 判断是否允许传入整段
 下面的 `chunks` 已经按推荐格式编码。`display` 每次替换整个显示区的文字。`notify` 接收需要处理的错误事件，包含可恢复的 `content_lost`。最后一次显示以实际定稿的段为准。
 
 ```python
-from standard_asr import bind_session_capabilities
+from collections.abc import AsyncIterable, Callable, Iterable
+
+from standard_asr import StandardASR, TranscriptionEvent, bind_session_capabilities
 from standard_asr.runtime.streaming import reduce_event
 
 
-async def captions(engine, chunks, display, notify):
+async def captions(
+    engine: StandardASR,
+    chunks: Iterable[bytes] | AsyncIterable[bytes],
+    display: Callable[[str], None],
+    notify: Callable[[TranscriptionEvent], None],
+):
     if not engine.supports("streaming_input"):
         raise ValueError("Choose an engine that accepts live audio.")
     fmt = engine.recommended_wire_format()
@@ -139,10 +146,20 @@ async def captions(engine, chunks, display, notify):
 
 ### 7.2 用稳定文本提前工作 {#st-7-2}
 
-语音助手可以在句子尚未结束时准备候选答案。下面的函数只处理内容事件，`acted` 是每个会话各自的空字典。`start` 和 `cancel` 是应用提供的回调。工作必须能撤销或重做。
+语音助手可以在句子尚未结束时准备候选答案。为每个会话准备一个空字典 `acted`，按段记录已经处理的前缀。每次调用 `update_work` 时传入事件和两个回调。`start` 接收段 ID 和新增的稳定文字，`cancel` 撤销对该段所做的工作。
 
 ```python
-def update_work(acted, event, start, cancel):
+from collections.abc import Callable
+
+from standard_asr import TranscriptionEvent
+
+
+def update_work(
+    acted: dict[str, str],
+    event: TranscriptionEvent,
+    start: Callable[[str, str], None],
+    cancel: Callable[[str], None],
+) -> None:
     if event.type == "supersede":
         for key in event.old_ids:
             if key in acted:
@@ -153,8 +170,9 @@ def update_work(acted, event, start, cancel):
         return
 
     key = event.segment_id
-    previous = acted.get(key, "")
     stable = event.stable_text
+    assert key is not None and stable is not None
+    previous = acted.get(key, "")
     if not stable.startswith(previous):
         cancel(key)
         previous = ""
@@ -172,13 +190,17 @@ def update_work(acted, event, start, cancel):
 
 ### 7.3 对完整文件逐步返回结果 {#st-7-3}
 
-例如，上游使用 OpenAI Audio 的 SSE 接口，上传完成后才开始返回文字。传入完整文件，不另调用 `feed`。下面的函数用收到的每个内容事件更新进度，成功时返回整个结果，避免把可能被撤回的 `final` 直接追加到永久记录中。
+选择能接收[完整文件](#st-3-2)的引擎。传入本地路径，不另调用 `feed`。下面的函数把每个事件交给 `on_event`，正常结束时返回结果与会话诊断。只保存最终结果，就不会把已经撤回的 `final` 写入逐字稿。
 
 ```python
-from standard_asr import bind_session_capabilities
+from collections.abc import Callable
+
+from standard_asr import StandardASR, TranscriptionEvent, bind_session_capabilities
 
 
-async def transcribe_file(engine, path, on_event):
+async def transcribe_file(
+    engine: StandardASR, path: str, on_event: Callable[[TranscriptionEvent], None]
+):
     if not engine.supports("streaming_output"):
         raise ValueError("Choose an engine that streams results for a file.")
     session = engine.start_transcription(audio=path)

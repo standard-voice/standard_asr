@@ -160,10 +160,16 @@ Python 的 `DEFAULT_MAX_GUARD_DIAGNOSTICS` 默认为 1000，包括汇总占用�
 Python 的 `SyncSession` 在自己的后台线程运行事件循环。构造时就会启动线程，直接在 `with` 中使用。离开上下文时尝试停止线程并关闭事件循环，没有单独的公开 `close()` 方法。进入时只向异步会话取得一个迭代器。同步包装器不会拒绝第二次调用 `iter()`，两个读取者可能各自只收到部分事件。应用应只用一个读取者。
 
 ```python
-from standard_asr import SyncSession
+from collections.abc import Callable, Iterable
+
+from standard_asr import SyncSession, TranscriptionEvent, TranscriptionSession
 
 
-def run_session(session, chunks, on_event):
+def run_session(
+    session: TranscriptionSession,
+    chunks: Iterable[bytes],
+    on_event: Callable[[TranscriptionEvent], None],
+):
     with SyncSession(session) as sync:
         sync.feed(chunks)
         for event in sync:

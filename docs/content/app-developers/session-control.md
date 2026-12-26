@@ -7,17 +7,23 @@ description: Choose an input method, stop a sender when a stream ends, and disti
 
 Use `session.feed(chunks)` for most live sources. The session reads the chunks and signals the end of input for you. See the [complete caption program](./streaming.md) to try it.
 
-If you have a complete recording, you can ask the engine to stream results for that recording. If your application manages the microphone, you can send chunks yourself. In both cases keep one event reader running until a terminal event arrives.
+With a complete recording, ask the engine to stream results for the file. With a microphone you control, send chunks yourself. In both cases, keep one event reader running until a terminal event arrives.
+
+The readers below call `on_event` for each update. Pass `print` to inspect the events, or have your callback [record any gaps](#reconnect). On `done`, each reader returns a `TranscriptionResult` and a list of session diagnostics. Keep the gaps you recorded. A successful finish can still leave words missing.
 
 ## Stream results for a complete file {#complete-file}
 
-Check `streaming_output` and pass the recording as `audio`. Leave out `audio_format` and make no calls to `feed`, `send_audio`, or `end_audio`. Pass a callback such as `print` for `on_event` to see each update, including recoverable errors.
+Check `streaming_output` and pass the recording as `audio`. Leave out `audio_format` and make no calls to `feed`, `send_audio`, or `end_audio`. The callback `on_event` sees each update, including recoverable errors.
 
 ```python
-from standard_asr import bind_session_capabilities
+from collections.abc import Callable
+
+from standard_asr import AudioInputLike, StandardASR, TranscriptionEvent, bind_session_capabilities
 
 
-async def watch_recording(engine, audio, on_event):
+async def watch_recording(
+    engine: StandardASR, audio: AudioInputLike, on_event: Callable[[TranscriptionEvent], None]
+):
     if not engine.supports("streaming_output"):
         raise ValueError("Choose a model that streams results.")
     session = engine.start_transcription(audio=audio)
@@ -39,7 +45,10 @@ The `audio` argument follows [batch input rules](./audio.md). Check the plugin's
 Check `streaming_input` before picking a format. An engine can recommend a format even if it cannot take incremental audio. To receive results while recording, check `streaming_output` too.
 
 ```python
-def open_input(engine, limits=None):
+from standard_asr import StandardASR, StreamDeadlines, bind_session_capabilities
+
+
+def open_input(engine: StandardASR, limits: StreamDeadlines | None = None):
     if not engine.supports("streaming_input"):
         raise ValueError("Choose a model that accepts audio in chunks.")
     fmt = engine.recommended_wire_format()
@@ -64,11 +73,16 @@ Call the following function with a fresh session from `open_input`, an asynchron
 
 ```python
 import asyncio
+from collections.abc import AsyncIterable, Callable
 
-from standard_asr import StreamClosedError
+from standard_asr import StreamClosedError, TranscriptionEvent, TranscriptionSession
 
 
-async def run_manual(session, source, on_event):
+async def run_manual(
+    session: TranscriptionSession,
+    source: AsyncIterable[bytes],
+    on_event: Callable[[TranscriptionEvent], None],
+):
     async def send():
         async for chunk in source:
             try:
@@ -148,10 +162,16 @@ If you display progress from `audio_processed_until`, keep the largest value you
 Wrap a fresh session from `open_input` in `SyncSession`. Supply a synchronous iterable of byte chunks. The same input rules apply, with blocking calls instead of `await`.
 
 ```python
-from standard_asr import SyncSession
+from collections.abc import Callable, Iterable
+
+from standard_asr import SyncSession, TranscriptionEvent, TranscriptionSession
 
 
-def run_sync(session, chunks, on_event):
+def run_sync(
+    session: TranscriptionSession,
+    chunks: Iterable[bytes],
+    on_event: Callable[[TranscriptionEvent], None],
+):
     with SyncSession(session) as sync:
         sync.feed(chunks)
         for event in sync:

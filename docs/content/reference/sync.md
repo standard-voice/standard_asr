@@ -20,7 +20,7 @@ from standard_asr import SyncSession, TranscriptionEvent, TranscriptionSession
 
 class EmptyRecording(TranscriptionSession):
     async def _produce(self):
-        async for chunk in self.audio_chunks():
+        async for _ in self.audio_chunks():
             raise ValueError("Expected an empty recording.")
         yield TranscriptionEvent.done()
 

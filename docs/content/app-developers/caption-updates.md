@@ -67,13 +67,16 @@ Check `streaming.finality_level.mode` on the streaming declaration before waitin
 
 ## Use stable text for work you can redo {#stable-text}
 
-In the first event, `"Meet at "` is stable. The user might see `"four"` change to `"five"`. You could start a translation of the stable text while waiting for the number. If you only display the latest caption, use the whole `text` as above.
+In the first event, `"Meet at "` is stable. The user might see `"four"` change to `"five"`. You can start translating the stable words while waiting for the number. To display the latest caption, keep using the whole `text`.
+
+Run the next two examples after [the replay](#the-core-reduce). They reuse the `Event` import and the same nine events.
 
 ```python
-def split_caption(event):
+def split_caption(event: Event) -> tuple[str, str]:
     if event.type not in ("partial", "final"):
         raise ValueError("Choose an event with text.")
     stable = event.stable_text
+    assert stable is not None and event.text is not None
     return stable, event.text[len(stable) :]
 
 
@@ -85,7 +88,15 @@ A `partial` can have empty stable text. It can have nonempty stable text only if
 For work you can cancel, track the stable text you have already used per segment. This function calls `start` with only the new part. A revision can even replace the previous text with an empty string.
 
 ```python
-def update_work(processed, event, start, cancel):
+from collections.abc import Callable
+
+
+def update_work(
+    processed: dict[str, str],
+    event: Event,
+    start: Callable[[str, str], None],
+    cancel: Callable[[str], None],
+) -> None:
     if event.type == "supersede":
         for key in event.old_ids:
             if key in processed:
@@ -96,8 +107,9 @@ def update_work(processed, event, start, cancel):
         return
 
     key = event.segment_id
-    previous = processed.get(key, "")
     stable = event.stable_text
+    assert key is not None and stable is not None
+    previous = processed.get(key, "")
     if not stable.startswith(previous):
         cancel(key)
         del processed[key]
@@ -107,7 +119,7 @@ def update_work(processed, event, start, cancel):
         processed[key] = stable
 
 
-processed = {}
+processed: dict[str, str] = {}
 for event in events:
     update_work(processed, event, print, lambda key: print("Cancel", key))
 ```

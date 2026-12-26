@@ -18,12 +18,18 @@ You can also use the [PocketSphinx example](../two-engines.md#english) and its s
 ```python
 import asyncio
 import wave
+from collections.abc import AsyncIterable, Callable, Iterable
 
-from standard_asr import bind_session_capabilities, discover_models
+from standard_asr import AudioFormat, StandardASR, bind_session_capabilities, discover_models
 from standard_asr.runtime.streaming import reduce_event
 
 
-async def captions(engine, audio_format, chunks, display):
+async def captions(
+    engine: StandardASR,
+    audio_format: AudioFormat,
+    chunks: Iterable[bytes] | AsyncIterable[bytes],
+    display: Callable[[str], None],
+):
     order: list[str] = []
     texts: dict[str, str] = {}
     lost_audio = False

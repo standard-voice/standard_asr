@@ -23,6 +23,7 @@ Save both Python blocks below in order as `stream_client.py`. The first sends on
 import asyncio
 import json
 import wave
+from collections.abc import Awaitable, Callable
 
 from websockets import connect
 from websockets.exceptions import ConnectionClosed
@@ -31,12 +32,14 @@ from standard_asr import TranscriptionEvent
 from standard_asr.runtime.streaming import StreamReducer, reduce_event
 
 
-async def send_audio(socket, source):
+async def send_audio(
+    send: Callable[[str | bytes], Awaitable[None]], source: wave.Wave_read
+) -> bool:
     try:
         while chunk := source.readframes(1600):
-            await socket.send(chunk)
+            await send(chunk)
             await asyncio.sleep(0)  # Let the reader run between sends.
-        await socket.send("end")
+        await send("end")
         return source.tell() == source.getnframes()
     except ConnectionClosed:
         return False  # The reader checks why the connection ended.
@@ -45,10 +48,11 @@ async def send_audio(socket, source):
 The second block checks the format before opening the connection. The reader prints each temporary caption and uses `StreamReducer` to assemble the final result. The server sends events and diagnostics. It does not send a separate final result object.
 
 ```python
-async def transcribe(filename):
+async def transcribe(filename: str):
     url = "ws://127.0.0.1:8000/v1/stream/faster-whisper/tiny"
     fmt = {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1}
-    order, texts = [], {}
+    order: list[str] = []
+    texts: dict[str, str] = {}
     reducer = StreamReducer()
     done = False
     lost = False
@@ -61,7 +65,7 @@ async def transcribe(filename):
         async with connect(url) as socket:
             await socket.send(json.dumps({"audio_format": fmt}))
             async with asyncio.TaskGroup() as tasks:
-                sender = tasks.create_task(send_audio(socket, source))
+                sender = tasks.create_task(send_audio(socket.send, source))
                 async for message in socket:
                     frame = json.loads(message)
                     if frame["type"] == "diagnostics":
