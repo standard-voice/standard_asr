@@ -1,102 +1,86 @@
 # Documentation site
 
-This directory holds the documentation site: a [Next.js](https://nextjs.org)
-application built with [Fumadocs](https://fumadocs.dev), exported as a fully
-static site and deployed to GitHub Pages. It renders the Markdown
-content in `docs/content/`, and that directory is the whole rule: every
-Markdown file under it is published, and nothing outside it is. Internal
-material (design notes, research, working notes, historical pages) lives in
-`docs/internal/`, which the site never sees. Adding a page is adding a file.
+Edit public pages in [docs/content](../content/), Python API descriptions in the [source docstrings](../../src/standard_asr/), and the [home page](app/%28home%29/page.tsx) here. Put research and work in progress in [docs/internal](../internal/). Omitting a Markdown file from the sidebar still publishes it.
 
-Only the docs toolchain uses Node. Regular Python development never needs
-this directory.
+The site uses Next.js and Fumadocs. GitHub Pages serves a static export. Readers need no running Node or Python server. You only need Node to work on the site.
 
 ## Develop
 
+Start at the repository root. Install [uv](../../CONTRIBUTING.md#setup), Node.js 24, and the pnpm version named in [package.json](package.json). Use the locked dependencies so the API generator sees the same Python environment as CI.
+
 ```bash
+uv sync --locked --all-extras --all-groups
 cd docs/site
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-The dev server runs at `http://localhost:3000` with no base path.
+Open [localhost:3000](http://localhost:3000/) for the home page or [the overview](http://localhost:3000/docs/) for the documentation. The development server uses no project prefix. Stop it with Ctrl+C. Run the rest of the commands from `docs/site/`.
 
-`pnpm dev` and `pnpm build` first regenerate `.generated/api.json`, the
-neutral API data the reference pages render. The generator
-(`scripts/dump_api.py`) reads the Python source with Griffe, so the
-repository's `uv` environment must be synced first
-(`uv sync --locked --all-extras --all-groups` at the repository root).
+On a fresh checkout, Next.js can create `AGENTS.md` and `CLAUDE.md` inside `docs/site/` when you start the development server. Check `git status` before staging a page edit and leave those generated files out of the change.
+
+Both `pnpm dev` and `pnpm build` begin with `pnpm generate:api`. This checks the menus, then [dump_api.py](scripts/dump_api.py) reads the Python source with Griffe and writes `.generated/api.json`. After editing Python, restart the development server to regenerate the reference. If the generator cannot import Griffe, repeat the root sync. It runs with `--no-sync`.
+
+## Content rules
+
+Give each `.md` file a frontmatter `title` and a heading. Use the description to tell a reader what the page helps them decide or do. Use plain Markdown. JSX and raw HTML cannot appear in the page body. Put literal tags in code spans. [The compiler configuration](source.config.ts) allows comments and converts `<br>` into a line break.
+
+- Order pages in the folder's `meta.json`. List the file name without `.md` or name a folder with its own menu. Keep `...` for unlisted pages. [The menu check](scripts/check-content.mjs) catches missing names, duplicates, and unexpected files.
+- Use explicit relative links such as `[Install](./installation.md)` and `[Audio](../specification/audio-input.md#ai-1)`. A bare `installation.md` can produce a broken link.
+- For a section readers cite, keep the explicit ID when changing its heading. For example, `## Choose a model {#choose}` keeps `#choose`.
+
+Read [STYLE.md](../../STYLE.md#scope) for prose and [TERMINOLOGY.md](../../TERMINOLOGY.md) for project terms. Review any English rendered from TypeScript by hand. For a new Chinese specification page, update the individual exemptions in [the Vale wrapper](../../scripts/vale.sh) and run its self-check at the root.
+
+### Add a Python reference page
+
+Start with the signature and docstring. Generated members appear after the page's introduction. To document a new module, add it to `MODULE_PAGES` in [dump_api.py](scripts/dump_api.py) and declare its dotted name in the page's `api_module`. See [artifact reports](../content/reference/artifacts.md).
+
+Each module needs one main page. A page can cover several modules by listing them in `api_module` in reading order. To give selected classes or functions their own page, set that page's `api_module` to the single module and list whole member names in `api_members`. See [streaming events](../content/reference/events.md). The build rejects missing or duplicate ownership. Old member bookmarks on the main page lead to the new definitions.
+
+A change to unresolved docstring links fails generation. Check spelling and the documented exports before changing [xref_baseline.txt](scripts/xref_baseline.txt). That list is for targets that intentionally have no page here.
+
+### Keep bookmarks working
+
+When a section moves, keep its old page as an entry point. Link to the new page in the prose. Map the old fragment directly to its new destination in [section-moves.json](lib/section-moves.json). Use site paths without the Pages prefix. For example, the old `/docs/specification/protocol/#audio-input` now leads to `/docs/specification/audio-input/#audio-input`.
+
+Bookmarks from the earlier MkDocs site also use `.html` paths. [postbuild.mjs](scripts/postbuild.mjs) creates those pages, translates old Python module prefixes, and uses [legacy_fragments.json](scripts/legacy_fragments.json) for renamed headings. Test the original URL with its fragment in a browser. An offline link checker cannot verify the final scroll position.
+
+## Checks
+
+Run these in `docs/site/` before building. [CI](../../.github/workflows/ci.yml) also tests the JavaScript examples directly from the guide.
+
+```bash
+pnpm lint
+pnpm format:check
+node --test scripts/client.test.mjs
+pnpm generate:api
+pnpm types:check
+```
+
+The linter is oxlint. Use `pnpm format` to apply oxfmt changes and review the diff. Generating the API first gives the type checker its input even on a clean checkout.
 
 ## Build
+
+Use the same project path as GitHub Pages.
 
 ```bash
 NEXT_PUBLIC_BASE_PATH=/standard_asr pnpm build
 ```
 
-The static site lands in `out/`. `NEXT_PUBLIC_BASE_PATH` carries the GitHub
-Pages project prefix; leave it unset to build for a root domain. The
-post-build step (`scripts/postbuild.mjs`) writes `.nojekyll` and redirect
-stubs for the previous site's URLs.
+For a root domain, leave `NEXT_PUBLIC_BASE_PATH` unset. The build writes `out/`, creates `.nojekyll` and the old URL redirects, then runs [check-export.mjs](scripts/check-export.mjs). It checks moved fragments and selected content in HTML, the search index, and the Markdown exports. For an API change, look up the name in the browser, in `out/api/search`, and in `out/llms-full.txt`. For a single page, open `out/llms.mdx/docs/<page>/content.md`.
 
-To preview the export the way GitHub Pages serves it, the base path has to
-be part of the URL, so serve a directory that contains it:
+### Check links and preview the export
+
+The project path has to exist under the web root. In a POSIX shell, create a temporary directory with a link to the export. Install [lychee](https://github.com/lycheeverse/lychee) for the offline link check.
 
 ```bash
-mkdir -p /tmp/preview && ln -sfn "$PWD/out" /tmp/preview/standard_asr
-python3 -m http.server --directory /tmp/preview 8000
-# then open http://localhost:8000/standard_asr/
-```
-
-Serving `out/` directly at the root would load, but every base-pathed link
-and the search index would resolve differently than in production.
-
-## Checks
-
-`pnpm lint` runs [oxlint](https://oxc.rs) with the React hooks rules
-(`rules-of-hooks`, `exhaustive-deps`, `set-state-in-effect`), configured in
-`.oxlintrc.json`. `pnpm types:check` runs the TypeScript compiler in strict
-mode, and `next build` enforces the App Router rules that matter for
-correctness (server/client boundaries, route exports). The linter is oxlint
-rather than ESLint because ESLint plus `eslint-config-next` pulled 273
-transitive packages into a tree of 502 to lint about a dozen files, and
-three of those packages were the only ones the repository's license gate
-rejected. oxlint ships the same hooks checks as one MIT-licensed binary.
-`pnpm format` runs [oxfmt](https://oxc.rs), the Oxc formatter, with
-Prettier-compatible output, mirroring `ruff format` on the Python side;
-CI enforces it with `pnpm format:check`. Linter and formatter come from
-the same Oxc toolchain.
-
-CI also link-checks the export with [lychee](https://github.com/lycheeverse/lychee):
-every internal link and `#fragment` target in `out/` must resolve, which
-guards the specification's stable anchors. The check runs offline, so
-external links are excluded and the result is deterministic. To reproduce
-locally, run lychee against a directory that mirrors the Pages prefix, the
-same shape the preview uses:
-
-```bash
-mkdir -p /tmp/linkroot && ln -sfn "$PWD/out" /tmp/linkroot/standard_asr
+preview=$(mktemp -d)
+ln -s "$PWD/out" "$preview/standard_asr"
 lychee --offline --include-fragments --index-files index.html \
-  --root-dir /tmp/linkroot 'out/**/*.html'
+  --root-dir "$preview" 'out/**/*.html'
+python3 -m http.server --bind 127.0.0.1 --directory "$preview" 8000
 ```
 
-## Content rules
+Open [the exported site](http://127.0.0.1:8000/standard_asr/). Follow a link from the home page, search for a rule, and open a deep link on a narrow screen. If the text loads but assets or search fail, check the URL prefix first. Lychee checks internal links and fragments offline. Check changed external links separately.
 
-- Published prose lives in `docs/content/` as plain Markdown, governed by
-  `STYLE.md` and the Vale gate. This app directory is exempt from Vale
-  (`scripts/vale.sh`); keep documentation prose in `docs/content/`. The
-  English this app renders on its own pages, such as the home page's copy
-  and code samples, is still governed by `STYLE.md` for accuracy and
-  terminology, by review: a claim there is checked against the code like
-  any other.
-- `docs/content/meta.json` orders the sidebar. An unlisted page still
-  publishes and appends at the end (the `...` entry); a stale entry fails
-  the build (`scripts/check-content.mjs`).
-- Link a sibling page with an explicit relative path (`./other-page.md`,
-  `../section/page.md`). A bare `page.md` is not resolved and ships as a
-  broken link.
-- Markdown files cannot use JSX. Raw HTML fails the build loudly
-  (`source.config.ts`, `remarkHtmlGuard`) instead of being dropped
-  silently; `<br>` is converted.
-- Explicit heading anchors use the mkdocs form `{#id}` in the source and
-  are preserved by `remarkMkdocsAnchors`.
-- API reference pages declare `api_module` in their frontmatter; the generated reference follows the page's prose. Give each module one main page. To share a page, list its modules in reading order. To move whole classes or functions to a separate page, name the same single module there and list the selected names in `api_members`. For an example, see [streaming events](../content/reference/events.md). The build rejects missing or duplicate names. Old member bookmarks on the module's main page follow the move.
+Press Ctrl+C to stop the server. [The deployment workflow](../../.github/workflows/docs.yml) builds its own export using the path configured for Pages.

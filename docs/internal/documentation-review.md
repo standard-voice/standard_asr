@@ -568,3 +568,7 @@ CI 的 `ruff format --check` 也掃 Markdown。單跑 hook 會漏掉七頁。修
 ## 寫作與檢查範圍
 
 `.vale/styles/README.md` 以為規則放在庫內，CI 就完全不需要網路。`scripts/fetch_vale.py:126` 在快取未命中時仍下載工具。分清規則、執行檔和離線路徑。`STYLE.md` 保留原規則及例外，補上具體的 API 寫法、Markdown 格式檢查和中文分頁時的檢查責任。逐條比對 36 份規則與 `.vale.ini`，保留 19 個舊錨點，三個基準測試、`scripts/vale.sh --selfcheck` 與 `--gate` 通過。
+
+## 新副本能否只看網站說明完成建置
+
+`docs/site/README.md:14` 先啟動才交代 Python 環境。依 `package.json` 的 `generate:api` 和 `ci.yml:545–601` 將同步前置，補上子目錄選單、移動章節、API 產生、前綴和匯出檔案。新副本直接跑四段命令（uv 0.11.21、Python 3.13、Node 24.22.3、pnpm 11.15.1）。開發伺服器實讀三頁，靜態站再讀三頁、搜尋檔、全站及單頁 Markdown。型別、三個 JS 測試、格式、建置與 8,210 筆離線連結通過，732 筆排除。`next dev` 在這個版本會另外產生兩個本機指引檔，指南提醒勿誤交。

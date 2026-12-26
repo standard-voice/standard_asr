@@ -127,7 +127,7 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/site/README.md` | 建置與發佈 | 版本與驗證細節不足 | 依 CI 說明導覽、搜尋及連結 | 待核 |
+| `docs/site/README.md` | 建置與發佈 | 版本與驗證細節不足 | 依修改、預覽、檢查、保留書籤重寫。分清產物與來源 | 乾淨副本依序執行四段命令，含 dev、型別、build、lychee、9 次 HTTP 讀取。5 個舊錨點 |
 | `docs/internal/work_doc/sample.py` | 原型程式 | 舊匯入與 options | 標明年代，另給可執行範例 | 待核 |
 | `docs/site/app/(home)/page.tsx` | 首頁 | 範例不完整 | 兩種語言的需求、實測清單、共用呼叫與適用界線 | 實測各入口、九個鍵、兩段程式與手機排版 |
 | `docs/site/components/streaming-timeline.tsx` | 互動字幕 | 空格、終態及顯示順序 | 改為可前進、倒退、跳步的中段替換。明示空位與終態 | 六種寬度、九步與 Python 比對 |
