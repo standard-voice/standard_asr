@@ -1,7 +1,12 @@
 # SPDX-FileCopyrightText: The Standard ASR Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Artifact status, acquisition, action, and progress data models."""
+"""Describe the resources one request needs and the progress of an acquisition.
+
+Pass an :class:`ArtifactContext` to the engine before transcription. Inspect each
+:class:`ArtifactRequirement` when the report says the required files are missing or their state is
+unknown. The report describes only the mode, options and configuration you checked.
+"""
 
 from __future__ import annotations
 
@@ -126,11 +131,19 @@ _KNOWN_BLOCKERS = frozenset(
 
 
 class ArtifactContext(BaseModel):
-    """Request information available before audio reaches an engine.
+    """Identify the request to check before sending audio.
+
+    Use the same mode and options you intend to use for transcription. For example, requesting
+    word timestamps may require an additional model for alignment.
 
     Attributes:
-        mode: Requested inference mode, or ``None`` for engine resolution.
-        params: Per-request parameters that can affect artifact requirements.
+        mode: Select batch or streaming explicitly. If omitted, the engine normally prefers batch
+            when available.
+        params: Options that can change what the engine needs. Each new context gets its own empty
+            request by default.
+
+    Raises:
+        ValidationError: The mode, parameters or other input fields are invalid.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -140,15 +153,18 @@ class ArtifactContext(BaseModel):
 
 
 class ArtifactAction(BaseModel):
-    """Describe an external action needed before artifact acquisition.
+    """Tell an operator what to do before an artifact can become available.
 
     Attributes:
-        kind: Machine-readable action classification.
-        message: Human-readable instructions for the operator.
-        url: Optional HTTPS page that explains or completes the action.
+        kind: Action code. Display the message even if the application does not recognize the
+            code.
+        message: Explanation of the step to take. Keep credentials out of it.
+        url: Optional HTTPS link for display. The core never opens it. Leave out usernames,
+            passwords and tokens.
 
     Raises:
-        ValueError: If ``url`` embeds user information.
+        ValidationError: A field is invalid, including an invalid code or a URL without an HTTPS
+            host or with user information.
     """
 
     # ``revalidate_instances`` because pydantic's default accepts an existing
@@ -185,30 +201,37 @@ class ArtifactAction(BaseModel):
 
 
 class ArtifactRequirement(BaseModel):
-    """Report one logical artifact requirement for a resolved context.
+    """One dependency of a request, which can span several files.
+
+    Match reports and progress updates by ID within the same engine. Several items can share
+    files, so adding the sizes can overstate disk usage. A path or ID does not give permission to
+    delete anything.
 
     Attributes:
-        artifact_id: Engine-scoped identifier used to correlate reports and
-            progress events.
-        label: Human-readable display label.
-        state: Current requirement state.
-        required_for_inference: Whether the selected execution path needs the
-            requirement.
-        can_acquire_now: Whether explicit acquisition can run immediately.
-        may_acquire_during_inference: Whether normal inference can acquire the
-            requirement.
-        source_is_mutable: Whether refresh can re-resolve a mutable source.
-        acquisition_blocker: Reason explicit acquisition cannot run.
-        required_actions: External actions known to block acquisition.
-        location: Absolute logical file or directory root, if known.
-        size_bytes: Present logical size, if known.
-        expected_size_bytes: Complete logical size, if known.
-        artifact_version: Opaque revision or version, if known.
+        artifact_id: Up to 128 characters. Start with an ASCII letter or digit. Later characters
+            may also include ``.``, ``_``, ``:`` and ``-``.
+        label: Display name for this item.
+        state: What the engine knows about the local copy. Treat unfamiliar values like
+            ``"unknown"``.
+        required_for_inference: Whether this item affects readiness for the request.
+        can_acquire_now: Whether the engine can obtain this item on request now.
+        may_acquire_during_inference: Whether transcription itself can obtain the item.
+        source_is_mutable: Whether the source can change, as a branch name can. Refresh can apply
+            even when the item is ready.
+        acquisition_blocker: What prevents explicit acquisition. Treat an unfamiliar blocker as
+            preventing acquisition.
+        required_actions: Steps for the operator. Of the standard blockers, only
+            ``"action_required"`` takes actions and requires at least one.
+        location: Absolute path to a file or directory, if known.
+        size_bytes: Current logical size in bytes, if known.
+        expected_size_bytes: Size of a complete copy in bytes, if known.
+        artifact_version: Revision or version string for the engine to interpret.
 
     Raises:
-        ValueError: If acquisition fields contradict the requirement state, a
-            size is negative, the location is relative, or the identifier is
-            malformed.
+        ValidationError: A field is invalid, a size is negative, the location is relative or the
+            state conflicts with acquisition details. A ready item has no blocker or actions and
+            sets ``can_acquire_now=False``. For other states, the item needs either a blocker
+            or immediate acquisition without actions.
     """
 
     # ``revalidate_instances`` for the reason given on :class:`ArtifactAction`:
@@ -316,18 +339,24 @@ def _derive_readiness(
 
 
 class ArtifactReport(BaseModel):
-    """Report artifact requirements and aggregate inference readiness.
+    """Summarize whether the files needed for one request are available.
+
+    Use :meth:`from_requirements` to compute readiness. Direct construction requires a readiness
+    value. Recognized values must match the requirements. Preserve an unknown value when
+    forwarding a report, and do not assume the model is ready.
 
     Attributes:
-        mode: Concrete inference mode represented by the report.
-        applicable: Whether artifact management applies to the resolved context.
-        requirements: Every logical requirement the resolved context depends on.
-        diagnostics: Non-fatal decisions made while producing the report.
-        readiness: Stored aggregate inference-readiness verdict.
+        mode: Resolved inference mode for this report.
+        applicable: Whether artifact management applies to this request.
+        requirements: Required and optional items in the order reported by the engine.
+        diagnostics: Information such as changes to requested options.
+        readiness: Combined status of required items. This cannot establish whether inference
+            itself succeeds.
 
     Raises:
-        ValueError: If applicability, identifiers, or a recognized readiness
-            value contradicts the requirements.
+        ValidationError: The report contains duplicate IDs, has requirements when
+            ``applicable=False``, gives an inconsistent known readiness value or fails field
+            validation.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -371,16 +400,24 @@ class ArtifactReport(BaseModel):
         requirements: Iterable[ArtifactRequirement] = (),
         diagnostics: Iterable[Diagnostic] = (),
     ) -> ArtifactReport:
-        """Build a report with canonical aggregate readiness.
+        """Compute readiness from the required items and construct a report.
+
+        Any missing, incomplete or corrupt required item makes a request unavailable. Otherwise
+        the state is unknown unless every required item is ready. With no required items the
+        result is ready, provided artifact management applies.
 
         Args:
-            mode: Concrete inference mode represented by the report.
-            applicable: Whether artifact management applies to the context.
-            requirements: Logical artifact requirements.
-            diagnostics: Non-fatal status diagnostics.
+            mode: Resolved batch or streaming mode.
+            applicable: Pass ``False`` with no requirements for ``"not_applicable"``.
+            requirements: Items with unique IDs. The method consumes the iterable once.
+            diagnostics: Diagnostics to keep with the report.
 
         Returns:
-            A validated report with derived readiness.
+            A report with the supplied items and diagnostics stored as tuples.
+
+        Raises:
+            ValidationError: The items or other inputs violate the report's field or consistency
+                checks.
         """
         requirement_tuple = tuple(requirements)
         return cls(
@@ -393,18 +430,22 @@ class ArtifactReport(BaseModel):
 
 
 class ArtifactProgress(BaseModel):
-    """Describe one ordered artifact-acquisition progress update.
+    """One update delivered to a synchronous acquisition callback.
+
+    The callback can run on another thread. Updates arrive in order without overlapping. A count
+    can be useful even when the total is unknown. Show a percentage only when the completed count
+    and a positive total are both available.
 
     Attributes:
-        phase: Current operation phase.
-        artifact_id: Related logical requirement, if the update is specific.
-        completed_units: Completed byte or file count, if known.
-        total_units: Total byte or file count, if known.
-        unit: Unit for the supplied counts.
+        phase: Current step, for example ``"transferring"``. An unfamiliar phase is for display.
+        artifact_id: The item this step concerns, if any.
+        completed_units: Amount completed, if known.
+        total_units: Expected total, if known.
+        unit: What the counts measure, such as ``"bytes"`` or ``"files"``.
 
     Raises:
-        ValueError: If counts and their unit disagree or completed units exceed
-            total units.
+        ValidationError: A count is negative, the completed count exceeds the total, a code or ID
+            is invalid, or a unit is present without a count or missing when a count is present.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -439,7 +480,11 @@ class ArtifactProgress(BaseModel):
 
 
 ArtifactProgressCallback = Callable[[ArtifactProgress], None]
-"""Callback that observes validated artifact progress updates."""
+"""A synchronous callback that accepts one validated update and returns ``None``.
+
+If it raises, the runtime stops sending updates and continues the acquisition. A successful
+operation and final check then raise ``ArtifactProgressCallbackError`` with the final report.
+"""
 
 
 __all__ = [

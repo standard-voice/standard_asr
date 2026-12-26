@@ -360,3 +360,9 @@ Python 3.13 的 Unicode 15.1 和 Node 的 ICU 78.3 / Unicode 17 對照 19 組字
 在 360 像素寬的 Chromium 從搜尋開啟 `RuntimeParams.prompt`，欄位內容正確，目錄按鈕卻顯示下一個類別 `WireRuntimeParams`。欄位有錨點，沒有單獨加入目錄。當下一個標題也出現在畫面內，Fumadocs 會選它。參考頁的行動版按鈕改顯示頁名，展開仍可選章節。另修正長簽名第一行多縮排、方法名在末尾斷字。處理位置是 `docs/site/app/docs/[[...slug]]/page.tsx`、`app/global.css` 和 `components/api.tsx`。
 
 用 320、360 和 390 像素寬度直接進入方法或欄位，再展開目錄選類別。按鈕可辨識，選單收起後，標題在固定列下方。這是瀏覽器模擬，沒有在實體手機上測試。
+
+## 需求狀態、報告與回呼
+
+舊的 `reference/artifacts.md` 兼談作者和使用者的工作，讀者難以分辨某個選項缺檔和整個模型無法使用。`specification/artifact-lifecycle.md` 的 AR §3.3、AR.6 和 AR.7 分別規定整體就緒值、回呼和錯誤順序。改用可選醫學詞典示範 `ready` 與 `can_acquire_now=True` 同時成立，並說明回呼失敗後要先看最後的報告。同步補上 `contract/artifacts.py` 的說明和參考頁所有公開型別。
+
+核對 `ArtifactReport._readiness_matches_requirements`、`from_requirements` 及 `tests/test_artifacts.py`。實測直接傳入 `applicable=False, readiness="x_demo_future"` 也可建構。原因是驗證器只比對已知值。規格的推算規則適用於產生報告，轉送端仍須保留未知代碼。這一點沒有改成新的就緒規則。

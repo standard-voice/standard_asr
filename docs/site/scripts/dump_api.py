@@ -41,6 +41,7 @@ MODULE_PAGES = [
     "standard_asr.audio.wav",
     "standard_asr.audio.wire",
     "standard_asr.compliance",
+    "standard_asr.contract.artifacts",
     "standard_asr.contract.capabilities",
     "standard_asr.contract.exceptions",
     "standard_asr.contract.identifiers",

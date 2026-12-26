@@ -40,7 +40,7 @@
 
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
-| `docs/content/reference/artifacts.md` | 推理工件 | 三種讀者混雜 | 保留報告參考，操作移至 app-developers/model-files.md，作者義務連 AR | 已驗證資料模型、狀態與例外，待補自動產生的欄位 |
+| `docs/content/reference/artifacts.md` | 推理工件 | 三種讀者混雜 | 保留報告參考，操作移至 app-developers/model-files.md，作者義務連 AR。對照必需與選用檔案 | 報告範例、未來狀態碼與自動產生的欄位通過 |
 | `docs/content/reference/capabilities.md` | 能力型別 | 缺少查詢選擇 | 對照開啟識別、支援與可請求，說明依呼叫時機選查詢 | 505 項含合規、路徑與能力測試 |
 | `docs/content/reference/compliance.md` | 合規函式 | 命令與錄製資料界線模糊 | 按檢查時機列輸入 | 待核 |
 | `docs/content/reference/engine.md` | 作者匯入 | 常數淹沒基底類別 | 依實作工作導向方法 | 待核 |
@@ -247,3 +247,4 @@
 | `src/standard_asr/contract/properties.py` | 輸入條件與集合查詢 | 最近取樣率與協商目標容易混淆 | 分開成員、硬性要求、模型原生值與距離 | 反向排列等距、any 負值、底線與編碼名稱 |
 | `src/standard_asr/contract/metadata.py` | 模型工件行為上限 | 靜態上限與就緒狀態混淆 | 說明適用但不能取得的組合、驗證與未知節 | 宣告與更新後重新驗證的測試 |
 | `src/standard_asr/contract/capabilities.py` | 模式、能力、角色與約束 | 查詢範圍、語言上限、提示估算與擴充例外分散 | 分組說明與範例，區分角色和支援 | 宣告與生效、未知鍵、輸出及查詢差異 |
+| `src/standard_asr/contract/artifacts.py` | 檔案需求、報告和進度回呼 | 就緒、能否取得與實際成功混淆 | 重寫各型別及欄位。說明不認得的代碼和回呼失敗後的報告 | 198 項含工件、參考與產生器測試，手機閱讀 |
