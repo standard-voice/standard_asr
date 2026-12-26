@@ -25,7 +25,16 @@ Use a key from `list`. With `show` you can see the plugin's capabilities, what i
 
 If a required file is missing and you want to download it, run `standard-asr pull faster-whisper/tiny --set device=cpu`. If the plugin asks you to accept terms or sign in, follow the [instructions in its report](../app-developers/model-files.md#failures).
 
-In a deployment script, use `status --require-ready` to stop before transcription unless the model is ready. Plain `status` can succeed with a report that says `unavailable`. To prevent downloads during inference, also set [the download policy](../specification/download-policy.md#1-environment-toggle).
+### Check the files in a script {#require-ready}
+
+Plain `status` can exit 0 with a report that says `unavailable`. In Bash, use `--require-ready` and `&&` to run the second command only if the first exits 0.
+
+```bash
+standard-asr status faster-whisper/tiny --set device=cpu --require-ready &&
+  standard-asr transcribe faster-whisper/tiny speech.wav --set device=cpu
+```
+
+The check passes for `ready` and `not_applicable`. A hosted recognizer can have no files to manage and still [need an API key](../app-developers/model-files.md#terminal). Test a short recording to check the whole setup. To prevent downloads during inference, also set [the download policy](../specification/download-policy.md#1-environment-toggle).
 
 ## Pass settings and request options {#options}
 
