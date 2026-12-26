@@ -22,6 +22,7 @@ from standard_asr.audio.input import (
     InputKind,
 )
 from standard_asr.audio.negotiation import ConversionPlan, NoViablePath, can_accept, negotiate
+from standard_asr.engine import BatchCapabilities, Capabilities, StreamingCapabilities
 
 _SPEC = Path(__file__).resolve().parents[1] / "docs" / "content" / "specification"
 
@@ -58,3 +59,15 @@ def test_audio_negotiation_matches_ai_r3() -> None:
                 else:
                     assert isinstance(plan, ConversionPlan)
                     assert plan.target_kind == expected
+
+
+def test_standard_requestable_paths_match_the_capability_table() -> None:
+    page = (_SPEC / "capabilities.md").read_text(encoding="utf-8")
+    section = page.split("{#requestable-paths}", 1)[1].split("\n#### ", 1)[0]
+    rows = re.findall(r"^\| `([^`]+)` \|", section, re.MULTILINE)
+    assert len(rows) == len(set(rows))
+    tree = Capabilities(batch=BatchCapabilities(), streaming=StreamingCapabilities())
+    requestable = {
+        path for path in tree.iter_queryable_paths() if tree.role_at(path) == "requestable"
+    }
+    assert {f"{mode}.{row}" for row in rows for mode in ("batch", "streaming")} == requestable

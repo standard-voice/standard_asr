@@ -73,3 +73,11 @@ IC.8 的路徑工具仍屬可選，檔案與完整性以引擎為準，依 `docs
 ## 用真實語音驗證
 
 獨立的 Python 3.13 環境從工作區安裝 `.[audio,server]`。未裝外掛時清單為空。另在暫存目錄封裝 PocketSphinx 5.1.1 隨附的英語模型，採用符合 0.2 的入口點 `voice-check/english`，不增加此專案的依賴。對照上游 `cmusphinx/pocketsphinx` 的 `test/data/goforward.raw`（SHA-256 `f15c60ec54059d8b66e410d0064945a0b0a04ea56e1ddca1958e493c0cf70e71`），以單聲道 16 kHz、16 位元小端 PCM 封裝成 WAV。外掛安裝、發現和合規檢查皆通過。原生辨識器、Standard ASR Python 和 CLI 的結果都是 `go forward ten meters`。工件隨套件安裝，所以報告 `not_applicable`。這項測試不代表 Faster Whisper 已成功下載或載入。
+
+## 能力樹與查詢結果
+
+原協議第 302–487 行重複敘述 `role`，又以無法直接載入的 YAML 描述結構。依 `contract/capabilities.py:315–925,945–1107` 和 `compliance.py:1163–1215` 改用可查的相對路徑表，測試對照批量與串流兩種模式下全部標準 `requestable` 節點。範例實跑，四組相關測試 545 項通過。`effective_capabilities` 是 `EngineBase` 的便利屬性，直接實作 `StandardASR` 時可不提供。`show` 本身就不建構實例，`--no-instantiate` 屬於合規指令。原設計 `docs/internal/feat_plan/capability-kinds.md` 已在頁首註明早期名稱與現行名稱的對應。
+
+待決：`covers()` 不是任意擴充資料的完整檢查器。兩棵樹都以 `x_demo_align` 宣告 `supported=True` 時，`granularities` 從 `["word"]` 變到 `[]`，`contract/capabilities.py:1481–1487` 仍回傳真，但依 C §3.3 空清單代表無上限。另一個例子是在停用的標準節點下加入受支援的實驗節點，直接 `supports()` 可為真，`iter_supported_paths()` 卻不會走到那裡，`covers()` 也可能放行（第 1338–1353 行）。保留只得收窄的契約，說明迭代範圍，建議決定是否拒絕無法驗證的擴充組合。標準時間戳欄位啟用時不允許空清單，並未套用這個例外。
+
+舊 C R6 已提到序列化 schema 少了衍生的 `supported`。實跑還發現 `streaming.guidance` 在 schema 指向 `GuidanceCapabilities`，但伺服器文件會多一個 `mutable_mid_stream`（第 812–851 行）。保留網路介面與 Python 欄位的區別。
