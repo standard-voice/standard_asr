@@ -97,8 +97,6 @@ lang: zh-Hans
 
 ## 4. 操作规则 {#ar-section-4}
 
-### AR.1 协议版本与兼容性 {#ar-1}
-
 [AR.1 全文](./protocol-version.md)规定版本号、检查时机和冻结规则。检查工件前，先确认可以按当前协议解释该引擎。
 
 ### AR.2 只读检查 `artifact_status()` {#ar-2}

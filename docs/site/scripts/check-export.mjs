@@ -57,6 +57,17 @@ async function idsFor(url) {
   }
   return documents.get(url);
 }
+const lookup = JSON.parse(await readFile(path.join(outDir, 'api/lookup'), 'utf-8'));
+for (const id of ['ar-1', 'lang-r3', 'ai-r7-1', 'st-4-2', FIELD.toLowerCase()]) {
+  if (!lookup[id]) failures.push(`missing search identifier: ${id}`);
+}
+for (const [key, { url }] of Object.entries(lookup)) {
+  const [page, id] = url.split('/#');
+  if (!(await idsFor(page)).has(id) || moves[page]?.[id]) {
+    failures.push(`broken search target for ${key}: ${url}`);
+  }
+}
+
 for (const [from, sections] of Object.entries(moves)) {
   const old = await idsFor(from);
   for (const [id, target] of Object.entries(sections)) {

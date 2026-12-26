@@ -56,7 +56,7 @@
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/cli.md` | 命令與退出狀態 | 長段落中藏有例外 | 按命令整理，另給操作流程 | 待核 |
 | `docs/content/specification/download-policy.md` | 下載與路徑 | 網路與預熱混淆 | 區分檢查、預熱和本機操作 | 待核 |
-| `docs/content/specification/protocol.md` | 協議義務 | 九章共用一頁，編號重複 | 同址保留規則索引，章節逐一對應下表 | 拆分比對完成，分章校訂見下表 |
+| `docs/content/specification/protocol.md` | 協議義務 | 九章共用一頁，編號重複 | 同址保留規則索引，章節逐一對應下表 | 已核對所有分章、111 個移動目標、舊版轉址與條文搜尋 |
 | `docs/content/specification/server-api.md` | 網路協議 | 端點、錯誤和限制混雜 | 分開 HTTP、串流及範例 | 待核 |
 
 ## 設計起點與審查
@@ -155,3 +155,10 @@
 | 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
 | --- | --- | --- | --- | --- |
 | `docs/content/specification/protocol-version.md` | 引擎、核心及 HTTP 相容性 | 原協議第 962 行 | 分開查現行檢查和日後的凍結義務 | 已核對 AR.1 與模擬晉升測試 |
+
+## 瀏覽與搜尋
+
+| 原始位置 | 用途 | 風險與缺口 | 編輯方式與去向 | 驗證 |
+| --- | --- | --- | --- | --- |
+| `docs/site/components/search.tsx` | 從搜尋結果開啟文件 | 精確編號停在頁首或其他頁 | 加上靜態 api/lookup，編號直達段落 | 已實測桌面與 380 像素寬畫面 |
+| `docs/site/lib/section-moves.json` | 保留既有片段連結 | 拆頁後舊書籤失效 | 建置檢查雙端 ID，保留停用腳本時的指引 | 協議 111 項已測，持續補入其他頁 |
